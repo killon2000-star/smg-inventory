@@ -151,7 +151,39 @@ h4.bizname{font-size:1.15em;display:flex;align-items:center;gap:7px}
 .ibs-empty .src{margin:0 0 12px}
 .ibs-next-lab{margin:10px 0 0;font-size:14px;font-weight:700;color:var(--red-ink);letter-spacing:-.02em}
 
-@media(max-width:430px){.ibs-stat.dark .num{font-size:44px}.ibs-auto h1{font-size:30px}.ibs-sdate h1{font-size:28px}}
+
+.ibs-conf{position:fixed;left:0;right:0;bottom:0;z-index:73;background:var(--bg);border-radius:18px 18px 0 0;max-height:86%;display:flex;flex-direction:column;box-shadow:0 -8px 28px rgba(0,0,0,.18);overflow:hidden;width:100%;max-width:720px;margin:0 auto}
+.ibs-cbody{padding:2px 16px 10px;overflow:auto;min-width:0;flex:1}
+.ibs-ckicker{font-size:13px;font-weight:700;color:var(--red-ink);letter-spacing:-.02em;white-space:nowrap}
+.ibs-ctitle{margin:2px 0 0;font-size:28px;font-weight:800;letter-spacing:-.04em;line-height:1.2;word-break:keep-all}
+.ibs-cfile{margin:8px 0 0;font-size:13px;font-weight:700;color:var(--ink);overflow-wrap:break-word;word-break:keep-all;line-height:1.35}
+.ibs-clead{margin:4px 0 0;font-size:14px;font-weight:600;color:var(--ink-2);word-break:keep-all;line-height:1.45}
+.ibs-cstats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:14px 0 12px}
+.ibs-cstat{border-radius:12px;padding:10px 4px 8px;text-align:center;min-width:0}
+.ibs-cstat.add{background:var(--ok-bg);border:1px solid #C9DDD1}
+.ibs-cstat.chg{background:var(--warn-bg);border:1px solid #F0D48A}
+.ibs-cstat.del{background:#F8E8E8;border:1px solid #E8C4C4}
+.ibs-cstat .n{font-family:var(--f-num);font-weight:600;font-size:36px;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:center}
+.ibs-cstat.add .n{color:var(--ok)}.ibs-cstat.chg .n{color:var(--warn)}.ibs-cstat.del .n{color:var(--bad)}
+.ibs-cstat .l{margin-top:4px;font-size:13px;font-weight:700;white-space:nowrap;text-align:center}
+.ibs-cstat.add .l{color:var(--ok)}.ibs-cstat.chg .l{color:#8A5A00}.ibs-cstat.del .l{color:var(--bad)}
+.ibs-dlist{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
+.ibs-dday{padding:10px 12px 8px;border-top:1px solid var(--line-2)}
+.ibs-dday:first-child{border-top:0}
+.ibs-ddate{font-size:16px;font-weight:800;letter-spacing:-.03em;white-space:nowrap;margin-bottom:6px}
+.ibs-ddate .dow{font-weight:700;color:var(--ink-2);margin-left:2px}
+.ibs-drow{display:flex;align-items:center;gap:8px;min-height:28px;min-width:0;margin-top:4px}
+.ibs-dtag{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:22px;padding:0 6px;border-radius:7px;font-size:12px;font-weight:800;color:#fff;white-space:nowrap;line-height:1}
+.ibs-dtag.add{background:var(--ok)}.ibs-dtag.chg{background:var(--warn)}.ibs-dtag.del{background:var(--bad)}
+.ibs-dname{flex:1;min-width:0;font-size:15px;font-weight:600;letter-spacing:-.03em;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ibs-dqty{flex:none;font-family:var(--f-num);font-weight:600;font-size:16px;font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;text-align:right;color:var(--ink)}
+.ibs-dqty .from{color:var(--muted);text-decoration:line-through;margin-right:4px}
+.ibs-dmore{padding:8px 12px 10px;font-size:13px;font-weight:700;color:var(--muted)}
+.ibs-cnote{margin:12px 0 0;background:#FFF8E6;color:#8A5A00;border:1px solid #F0D48A;border-radius:8px;padding:10px 12px;font-size:13px;font-weight:600;word-break:keep-all;line-height:1.45}
+.ibs-cfoot{flex:none;display:grid;grid-template-columns:1fr 1.5fr;gap:8px;padding:10px 16px 16px;background:var(--bg)}
+.ibs-cfoot .btn{min-height:52px;font-size:17px;font-weight:800;padding:8px 10px;white-space:nowrap}
+
+@media(max-width:430px){.ibs-stat.dark .num{font-size:44px}.ibs-auto h1{font-size:30px}.ibs-sdate h1{font-size:28px}.ibs-ctitle{font-size:26px}.ibs-cstat .n{font-size:32px}}
 
 </style>
 <title>온인터내셔널</title>
@@ -1355,9 +1387,9 @@ body.sched-on .pha > .chip{border-radius:8px;justify-content:center}
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<script defer src="firebase.js?v=144"></script>
-<script defer src="app.js?v=144"></script>
-<script defer src="ibsched.js?v=144"></script>
+<script defer src="firebase.js?v=145"></script>
+<script defer src="app.js?v=145"></script>
+<script defer src="ibsched.js?v=145"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
 </body></html>
