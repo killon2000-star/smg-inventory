@@ -140,6 +140,13 @@ service cloud.firestore {
       allow delete: if perm('approve') || isOwner();
     }
 
+    // 매장별 입고 일정 (엑셀 물류 일정). 문서 id = 매장 id
+    match /inboundSchedules/{id} {
+      allow read: if active() && !limitedUser() && store(id);
+      allow create, update: if perm('move') && store(id) && store(request.resource.data.store);
+      allow delete: if perm('approve') || isOwner();
+    }
+
     // 파일 양식 기억 (머리글 모양 → 열 매핑). 상품·수량 자료가 아니라 열 번호만 저장
     // 만들기·고치기: 입출고·실사·승인. 지우기: 대표만 (라이브 규칙과 같음)
     match /importMaps/{id} {
