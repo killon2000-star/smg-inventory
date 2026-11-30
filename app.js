@@ -116,6 +116,7 @@ const S = {
   places: [],
   staff: [],               // 직원 등록 명단. 구글 이메일이 여기 있고 해지되지 않아야 재고를 본다
   uplog: [],               // 올리기·확정·이동·해지 기록. 고치거나 지우지 않는다
+  ibSchedules: {},         // 매장별 입고 일정 {store:{title,dock,notice,rows,batches}}
   inbounds: [],            // 입고 예정: {id, store, date, title, ip, from, items:[{key,pid,name,code,plan,price,actual}], extra:[], status, ...}              // 외부 장소 (행사장·팝업 등): {id, name, kind, start, end, addr, person, memo, q:{pid:qty}}
   zipPw: { suwon: '0000' },
   ui: { q: '', f: 'all', ip: '', salesUnit: 'day', range: null, recType: '', recQ: '', counts: {}, countQ: '', countIp: '', entry: null, imp: null, adminTab: 'pending', showApply: false, posPreview: null, storeMenu: false },
@@ -149,6 +150,8 @@ const DemoBackend = {
   async deleteStaff(email) { S.staff = (S.staff || []).filter(s => String(s.email).toLowerCase() !== String(email).toLowerCase()); try { localStorage.setItem('smg-staff-reg', JSON.stringify(S.staff)); } catch (e) {} return true; },
   async saveUplog(row) { S.uplog = [row, ...(S.uplog || []).filter(x => x.id !== row.id)].slice(0, 400); try { localStorage.setItem('smg-uplog', JSON.stringify(S.uplog)); } catch (e) {} return true; },
   async replaceSchedules() { return true; },
+  async saveInboundSchedule(doc) { S.ibSchedules = S.ibSchedules || {}; S.ibSchedules[doc.store] = doc; try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules)); } catch (e) {} return true; },
+  async deleteInboundSchedule(id) { if (S.ibSchedules) delete S.ibSchedules[id]; try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules || {})); } catch (e) {} return true; },
 };
 function demoUsers() {
   const all = STORES.map(s => s.id);
@@ -299,7 +302,8 @@ function sampleSpec(kind) {
     move: { sheet: '이동', file: '샘플_이동양식.xlsx', headers: ['바코드', '상품명', '이동수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
     entry: { sheet: '입출고', file: '샘플_입출고양식.xlsx', headers: ['바코드', '상품명', '수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
     regular: { sheet: '상설상품', file: '샘플_상설입고양식.xlsx', headers: ['바코드', '상품명', '입고수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 10 : 5, i === 0 ? note : '']) },
-    collab: { sheet: '실입고', file: '샘플_콜라보양식.xlsx', headers: ['바코드', '상품명', '옵션', '예정수량', '실입고수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, r.opt, i === 0 ? 10 : 5, '', i === 0 ? note : '']) }
+    collab: { sheet: '실입고', file: '샘플_콜라보양식.xlsx', headers: ['바코드', '상품명', '옵션', '예정수량', '실입고수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, r.opt, i === 0 ? 10 : 5, '', i === 0 ? note : '']) },
+    ibsched: { sheet: '물류 일정', file: '샘플_입고일정양식.xlsx', headers: ['No', '수령담당자', '입고예정일', '입고방식', '입고시간', '매입거래처', '상품종류', 'IP', '바코드', '상품명', '입고수량', '입고일', '실입고수량', '비고'], rows: [['1', '', '2026-12-01', '화물', '14:00', '샘플거래처', '제작', '샘플 팝업', ex[0].bc, ex[0].name, '52 ea', '', '', '판매수량 : 50\nDP 수량 : 2'], ['2', '', '2026-12-01', '택배', '', '샘플거래처', '제작', '샘플 팝업', (ex[1] || ex[0]).bc, (ex[1] || ex[0]).name, '102 ea', '', '', '판매수량 : 100\nDP 수량 : 2']] }
   };
   return specs[kind] || specs.entry;
 }
@@ -462,8 +466,8 @@ function render() {
   document.body.classList.toggle('in-app', inApp);
   if (!S.user || S.ui.showApply) { app.innerHTML = loginView(); bindLogin(); return; }
   const nav = stockFloor() ? staffNav() : NAV.filter(n => n.show());
-  if (stockFloor() && !['home', 'products', 'inbound', 'transfer', 'count', 'records', 'pull', 'shipout', 'more'].includes(S.view)) S.view = 'home';
-  if (S.view !== 'more' && S.view !== 'mclose' && S.view !== 'pull' && S.view !== 'shipout' && !nav.find(n => n.id === S.view) && S.view !== 'home') S.view = stockFloor() ? 'home' : 'home';
+  if (stockFloor() && !['home', 'products', 'inbound', 'transfer', 'count', 'records', 'pull', 'shipout', 'more', 'plist', 'ibsched'].includes(S.view)) S.view = 'home';
+  if (S.view !== 'more' && S.view !== 'mclose' && S.view !== 'pull' && S.view !== 'shipout' && S.view !== 'ibsched' && S.view !== 'plist' && !nav.find(n => n.id === S.view) && S.view !== 'home') S.view = stockFloor() ? 'home' : 'home';
   document.body.classList.toggle('mclose-on', S.view === 'mclose');
   document.body.classList.toggle('sched-on', S.view === 'sched');
   document.body.classList.toggle('popzoom-on', !!S.ui.popZoom);
@@ -495,7 +499,7 @@ function render() {
   ${popZoomLayer()}
   ${S.ui.toast ? `<div class="toast" role="status">${esc(S.ui.toast)}</div>` : ''}`;
   { const tb = document.querySelector('.tabbar'), z = S.ui.textZoom || 1; if (tb) tb.style.zoom = z === 1 ? '' : String(1 / z); }   // 글자 크기를 바꿔도 아래 메뉴는 화면 폭에 딱 맞게
-  bind(); pinTabbar(); fitPopZoom(); fitTabLabels(); fitTabbarBox(); fitNotice(); markDropZones(); placeClock();
+  bind(); pinTabbar(); fitPopZoom(); fitTabLabels(); fitTabbarBox(); fitNotice(); markDropZones(); placeClock(); if (typeof ibsAfterRender === 'function') ibsAfterRender();
   document.querySelectorAll('[data-popin]').forEach(el => {
     el.focus();
     if (S.ui.popDraft && S.ui.popDraft.key === el.dataset.popin) el.value = S.ui.popDraft.value;
@@ -1069,7 +1073,7 @@ function persistUpBatches() {
 }
 function persistDemoState() {
   if (S.mode !== 'demo') return;
-  try { localStorage.setItem(DEMO_STATE_KEY, JSON.stringify({ products: S.products, stock: S.stock, cab: S.cab, moves: S.moves, inbounds: S.inbounds, transfers: S.transfers, warehouse: S.warehouse })); } catch (e) {}
+  try { localStorage.setItem(DEMO_STATE_KEY, JSON.stringify({ products: S.products, stock: S.stock, cab: S.cab, moves: S.moves, inbounds: S.inbounds, transfers: S.transfers, warehouse: S.warehouse, ibSchedules: S.ibSchedules })); } catch (e) {}
 }
 function restoreDemoState() {
   try {
@@ -1078,6 +1082,7 @@ function restoreDemoState() {
     S.products = d.products; S.stock = d.stock || S.stock; S.cab = d.cab || S.cab;
     S.moves = d.moves || S.moves; S.inbounds = d.inbounds || S.inbounds;
     S.transfers = d.transfers || S.transfers; S.warehouse = d.warehouse || S.warehouse;
+    if (d.ibSchedules) S.ibSchedules = d.ibSchedules;
     return true;
   } catch (e) { return false; }
 }
@@ -1123,6 +1128,7 @@ function ensureProduct(r) {
 }
 async function applyUpEffectReverse(e) {
   if (!e || e.reverted) return;
+  if (e.type === 'ibsched') { if (typeof ibsApplyReverse === 'function') ibsApplyReverse(e); return; }
   if (e.type === 'stock') {
     const st = e.store || S.stores[0];
     const cur = stockOf(st, e.pid);
@@ -1610,6 +1616,7 @@ function pageView() {
     case 'popup': return popupView();
     case 'plist': return S.ui.popId ? popupDetail() : popupHub();
     case 'sched': return schedView();
+    case 'ibsched': return typeof ibsView === 'function' ? ibsView() : '';
     case 'mclose': return mcloseView();
     case 'admin': return adminView();
     case 'more': return moreView();
@@ -3106,6 +3113,7 @@ function inboundView() {
   const ib = S.inbounds.find(x => x.id === S.ui.ib);
   if (ib) { ibDropStale(ib); return ibDetailView(ib); }
   return `${head('입고 확인', '입고 예정과 실재고를 따로, 어떤 순서로든 등록합니다')}
+  <div class="card"><h2>입고 일정</h2><p class="src">날짜별 입고 예정과 화물·택배 시간을 크게 봅니다. 엑셀의 물류 일정 탭을 올리면 됩니다.</p><button type="button" class="btn pri ibs-go" id="ibsGo">입고 일정 보기</button></div>
   <div class="glist">${list.map(x => `<div class="grow" style="display:flex;gap:8px;align-items:stretch"><button type="button" class="grow" data-ib="${esc(x.id)}"><b>${esc(x.title)}</b><div class="code">${esc(storeName(x.store))} · ${x.items.length}종 · ${x.status === 'received' ? '입고 완료' : '실입고 입력'}</div></button><button type="button" class="btn danger" data-ibdel="${esc(x.id)}">삭제</button></div>`).join('') || '<p class="src">아직 입고 예정이 없습니다. 실재고는 바로 입력할 수 있습니다.</p>'}</div>`;
 }
 function ibNewView() {
@@ -4987,6 +4995,7 @@ function popupHub() {
   const admin = popAdmin();
   return `${head('팝업 상품리스트', '팝업 시작 전에 상품·가격·구매제한·확정수량을 미리 봅니다')}
   ${canRegQty() ? `<div class="card"><h2>수량 등록</h2><p class="src">입고 예정과 실재고는 따로, 어떤 순서로든 등록할 수 있습니다. 둘 다 있으면 차이를 보여 줍니다.</p>${actPair('popPlanBtn','popStockBtn')}</div>` : ''}
+  <div class="card"><h2>입고 일정</h2><p class="src">날짜별 입고 예정과 화물·택배 시간을 크게 봅니다. 엑셀의 물류 일정 탭을 올리면 됩니다.</p><button type="button" class="btn pri ibs-go" id="ibsGo">입고 일정 보기</button></div>
   ${upBatchCard(['팝업 상품리스트', '입고예정 등록', '실재고 입력'])}
   <div class="hubgrid">${list.map(p => { const s = popSums(p); return `<article class="hubcard"><div class="hub-kicker">${esc(p.stores || '')}</div><h2>${esc(p.name)}</h2><p class="hub-meta">${esc(p.start || '')} ~ ${esc(p.end || '')}</p><ul class="hub-sum"><li>판매 ${s.saleN}종 · ${popSumText(s.saleQ, s.sale, 'qty')} · DP ${popSumText(s.saleD, s.sale, 'dp')}</li>${s.tokN ? `<li>특전 ${s.tokN}종 · ${popSumText(s.tokQ, s.tok, 'qty')} · DP ${popSumText(s.tokD, s.tok, 'dp')}</li>` : ''}</ul><button type="button" class="btn pri" data-pop="${esc(p.id)}">상품 보기</button></article>`; }).join('') || '<p class="src">등록된 팝업이 없습니다.</p>'}</div>
   <div class="card"><h2>상품 목록 엑셀</h2><p class="src">샘플 양식을 받아 칸에 적은 뒤 올리시면 됩니다. 열 이름이 조금 달라도 찾습니다.</p><div class="actpair xlpair">${admin ? '<button type="button" class="btn pri" id="popFile">엑셀 올리기</button>' : '<span></span>'}<button type="button" class="btn" id="popFileSample" data-sample="popup">샘플 양식 받기</button></div></div>`;
@@ -5374,7 +5383,7 @@ async function readBook(f) { await needX();
   return XLSX.read(await f.arrayBuffer(), { type: 'array' });
 }
 // 파일 끌어다 놓기: 파일 고르기 버튼이 있는 칸 어디에 놓아도 그 버튼을 누른 것과 같게
-const FILE_BTNS = ['fileBtn', 'popFile', 'posFileBtn', 'rulesBtn', 'ibPlanFile', 'ibSheetFile', 'ibPlanImg', 'ibActFile', 'cntFile', 'mvFile', 'pullFile', 'shipFile', 'machFileBtn', 'naverFileBtn', 'schedFile'];
+const FILE_BTNS = ['fileBtn', 'popFile', 'posFileBtn', 'rulesBtn', 'ibPlanFile', 'ibSheetFile', 'ibPlanImg', 'ibActFile', 'cntFile', 'mvFile', 'pullFile', 'shipFile', 'machFileBtn', 'naverFileBtn', 'schedFile', 'ibSchedFile'];
 let pendingDrop = null;
 const okType = (f, accept) => !accept || accept.split(',').some(a => { a = a.trim().toLowerCase(); if (!a) return false; if (a.endsWith('/*')) return (f.type || '').toLowerCase().startsWith(a.slice(0, -1)); if (a.startsWith('.')) return f.name.toLowerCase().endsWith(a); return (f.type || '').toLowerCase() === a; });
 function markDropZones() {
@@ -7288,7 +7297,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { S, render, indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { S, render, esc, needX, head, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }

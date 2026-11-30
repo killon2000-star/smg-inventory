@@ -106,6 +106,7 @@ window.SMG_FIREBASE = function (S, X) {
       }
     }
     if (!S.user.limited) for (const st of mine) unsub.push(db.collection('inbounds').where('store', '==', st).onSnapshot(q => { S.inbounds = S.inbounds.filter(x => x.store !== st).concat(q.docs.map(d => d.data())); R(); }, () => { }));
+    if (!S.user.limited) for (const st of mine) unsub.push(db.collection('inboundSchedules').doc(st).onSnapshot(d => { S.ibSchedules = S.ibSchedules || {}; if (d.exists) S.ibSchedules[st] = d.data(); else delete S.ibSchedules[st]; R(); }, () => { }));
     if (!S.user.limited) unsub.push(db.collection('places').onSnapshot(q => { S.places = q.docs.map(d => d.data()); R(); }, () => { }));
     if (!S.user.limited) unsub.push(db.collection('warehouse').doc('main').onSnapshot(d => { S.warehouse = (d.exists && d.data().q) || {}; }, () => { }));
     if (S.user.perms.sales || S.user.perms.approve || S.user.owner) {
@@ -181,6 +182,8 @@ window.SMG_FIREBASE = function (S, X) {
     async deleteStaff(email) { await db.collection('staff').doc(String(email || '').trim()).delete(); return true; },
     async saveUplog(row) { await db.collection('uplogs').doc(row.id).set(row); return true; },
     async saveInbound(ib) { await db.collection('inbounds').doc(ib.id).set(JSON.parse(JSON.stringify(ib))); },
+    async saveInboundSchedule(doc) { await db.collection('inboundSchedules').doc(doc.store).set(JSON.parse(JSON.stringify(doc))); },
+    async deleteInboundSchedule(id) { await db.collection('inboundSchedules').doc(id).delete(); },
     async deleteInbound(id) { await db.collection('inbounds').doc(id).delete(); },
     async deleteProduct(id) { await db.collection('products').doc(key(id)).delete(); },
     async saveSettleRules(r) { await db.collection('settle').doc('_rules').set(r); },
