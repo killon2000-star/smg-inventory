@@ -81,11 +81,21 @@
   function ibsEmpty(store) {
     return { store: store || ibsStore(), title: '', dock: '', notice: '일정 변동 가능', rows: [], batches: [], updatedAt: '', updatedBy: '', file: '' };
   }
+  function ibsRowDate(r) {
+    if (!r) return '';
+    const d = asDate(r.dateRaw, r.dateText || '');
+    return d || r.date || '';
+  }
+  function ibsFixDocDates(doc) {
+    if (!doc || !Array.isArray(doc.rows)) return doc;
+    doc.rows.forEach(r => { const d = ibsRowDate(r); if (d) r.date = d; });
+    return doc;
+  }
   function ibsDoc(store) {
     const st = store || ibsStore();
     S.ibSchedules = S.ibSchedules || {};
     if (!S.ibSchedules[st]) S.ibSchedules[st] = ibsEmpty(st);
-    return S.ibSchedules[st];
+    return ibsFixDocDates(S.ibSchedules[st]);
   }
   function ibsLoadDemo() {
     if (S.mode !== 'demo') return;
@@ -151,31 +161,50 @@
     }
     return out;
   }
-  function asDate(v) {
-    if (!v && v !== 0) return '';
-    if (v instanceof Date && !isNaN(v)) {
-      const y = v.getFullYear(), m = v.getMonth() + 1, d = v.getDate();
-      if (y < 1990 && typeof XLSX !== 'undefined') { /* maybe excel serial already converted */ }
-      return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-    }
-    if (typeof v === 'number' && v > 20000 && v < 80000) {
-      const epoch = new Date(Date.UTC(1899, 11, 30));
-      const dt = new Date(epoch.getTime() + Math.round(v) * 86400000);
-      return dt.toISOString().slice(0, 10);
-    }
-    const s = String(v).trim();
-    const m = s.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})/) || s.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})/);
-    if (m) return m[1] + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[3]).padStart(2, '0');
-    const m2 = s.match(/(\d{1,2})[./-](\d{1,2})/);
-    if (m2) {
+  function ymd(y, m, d) {
+    if (!y || !m || !d) return '';
+    return String(y) + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+  // 엑셀 1900 날짜 체계(1900-02-29 버그 포함). 25569 = 1970-01-01. 타임존·Date 객체 없이 달력 날짜만 만든다.
+  function excelSerialToYmd(serial) {
+    const n = Math.floor(Number(serial) + 1e-8);
+    if (!isFinite(n) || n < 1 || n > 80000) return '';
+    const dt = new Date(0);
+    dt.setUTCFullYear(1970, 0, 1 + (n - 25569));
+    return ymd(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+  }
+  function parseDateString(s) {
+    s = String(s == null ? '' : s).trim();
+    if (!s) return '';
+    let m = s.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})/) || s.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})/);
+    if (m) return ymd(+m[1], +m[2], +m[3]);
+    m = s.match(/^(\d{1,2})[./-](\d{1,2})$/);
+    if (m) {
       const y = Number((ibsToday() || '2026-01-01').slice(0, 4));
-      return y + '-' + String(+m2[1]).padStart(2, '0') + '-' + String(+m2[2]).padStart(2, '0');
+      return ymd(y, +m[1], +m[2]);
     }
     return '';
   }
-  function asTime(v) {
+  // 엑셀 달력 날짜는 일련번호나 '2026/11/26' 같은 표시 문자열로만 읽는다.
+  // Date.getDate()/toISOString()은 아이폰 사파리에서 자정 직전으로 떨어져 하루가 당겨질 수 있다.
+  function asDate(v, formatted) {
+    const fromText = parseDateString(formatted);
+    if (fromText) return fromText;
+    if (!v && v !== 0) return '';
+    if (typeof v === 'number' && isFinite(v)) {
+      if (v > 20000 && v < 80000) return excelSerialToYmd(v);
+      return '';
+    }
+    if (typeof v === 'string') return parseDateString(v);
+    return '';
+  }
+  function asTime(v, formatted) {
+    const fw = String(formatted == null ? '' : formatted).trim();
+    if (fw) {
+      const fm = fw.match(/(\d{1,2})\s*[:시]\s*(\d{2})/);
+      if (fm) return String(+fm[1]).padStart(2, '0') + ':' + fm[2];
+    }
     if (v == null || String(v).trim() === '') return '';
-    if (v instanceof Date && !isNaN(v)) return String(v.getHours()).padStart(2, '0') + ':' + String(v.getMinutes()).padStart(2, '0');
     if (typeof v === 'number' && v >= 0 && v < 1.5) {
       const mins = Math.round(v * 24 * 60);
       return String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
@@ -259,7 +288,7 @@
     }
     return { dock, notice, title };
   }
-  function ibsParseSheet(rows, sheetName) {
+  function ibsParseSheet(rows, sheetName, ws) {
     const warns = [];
     const header = ibsFindHeader(rows);
     if (!header) return { rows: [], warns: ['머리글을 찾지 못했습니다. 열 이름이 달라도 일정·거래처·상품명·수량이 있으면 읽습니다.'], meta: ibsScanMeta(rows), sheetName };
@@ -270,7 +299,8 @@
       const row = rows[r] || [];
       if (!row.some(v => v != null && String(v).trim() !== '')) continue;
       const name = cellStr(row[map.name]);
-      const date = map.date != null ? asDate(row[map.date]) : '';
+      const dateCell = map.date != null ? ibsCell(ws, r, map.date, rows) : { v: '', w: '' };
+      const date = map.date != null ? asDate(dateCell.v, dateCell.w) : '';
       const qtyRaw = map.qty != null ? row[map.qty] : null;
       const qty = parseQty(qtyRaw);
       const method = map.method != null ? cellStr(row[map.method]) : '';
@@ -288,7 +318,7 @@
         srcLine: r + 1,
         date,
         method,
-        time: map.time != null ? asTime(row[map.time]) : '',
+        time: map.time != null ? asTime((ibsCell(ws, r, map.time, rows).v), ibsCell(ws, r, map.time, rows).w) : '',
         vendor,
         kind,
         ip: map.ip != null ? cellStr(row[map.ip]) : '',
@@ -296,7 +326,9 @@
         name,
         displayName: String(name || '').replace(/^JK_26_/, ''),
         qty,
-        recvDate: map.recvDate != null ? asDate(row[map.recvDate]) : '',
+        recvDate: map.recvDate != null ? asDate(ibsCell(ws, r, map.recvDate, rows).v, ibsCell(ws, r, map.recvDate, rows).w) : '',
+        dateRaw: map.date != null && typeof dateCell.v === 'number' ? dateCell.v : '',
+        dateText: dateCell.w || '',
         recvQty: map.recvQty != null ? parseQty(row[map.recvQty]) : null,
         sale: parsed.sale,
         dp: parsed.dp,
@@ -320,13 +352,23 @@
     }
     return { rows: out, warns, meta, sheetName };
   }
+  function ibsCell(ws, r, c, rows) {
+    const raw = rows && rows[r] ? rows[r][c] : null;
+    let w = '';
+    if (ws && typeof XLSX !== 'undefined' && XLSX.utils) {
+      const cell = ws[XLSX.utils.encode_cell({ r: r, c: c })];
+      if (cell && cell.w != null) w = cell.w;
+    }
+    return { v: raw, w: w };
+  }
   async function ibsReadFile(file) {
     await needX();
     const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+    const wb = XLSX.read(buf, { type: 'array', cellDates: false, cellText: true });
     const pick = ibsChooseSheet(wb);
-    const rows = ibsSheetRows(wb.Sheets[pick.name]);
-    const parsed = ibsParseSheet(rows, pick.name);
+    const ws = wb.Sheets[pick.name];
+    const rows = ibsSheetRows(ws);
+    const parsed = ibsParseSheet(rows, pick.name, ws);
     parsed.warns = (pick.warns || []).concat(parsed.warns || []);
     parsed.file = file.name || '';
     parsed.sheetName = pick.name;
@@ -518,14 +560,22 @@
     const chips = groups.map(g => badgeLabel(g) + ' ' + (g.vendor || '')).filter(Boolean);
     return { date: ymd, items: rows.length, qty: ibsQtyOf(rows), groups, chips, rows };
   }
-  function ibsTodayTomorrow() {
+  function ibsNextInbound(afterYmd) {
+    const doc = ibsDoc();
+    const { order } = ibsByDate(doc.rows || []);
+    const next = order.filter(d => d && d !== '미정' && d > afterYmd).sort()[0];
+    return next ? ibsEventFor(next) : null;
+  }
+  function ibsTodayOrEmpty() {
     const today = ibsToday();
-    const tom = ibsAddDay(today, 1);
     const t = ibsEventFor(today);
-    const n = ibsEventFor(tom);
-    if (t) return { when: '오늘', ev: t };
-    if (n) return { when: '내일', ev: n };
-    return null;
+    if (t) return { when: '오늘', ev: t, empty: false };
+    const next = ibsNextInbound(today);
+    return { when: '오늘 입고 없음', ev: next, empty: true, nextDate: next ? next.date : '' };
+  }
+  function ibsTodayTomorrow() {
+    // 하위 호환: 오늘 일정이 있으면 오늘, 없으면 빈 날 안내(다음 입고일 포함)
+    return ibsTodayOrEmpty();
   }
   function ibsPopKey() { return POP_KEY + '-' + ibsStore() + '-' + ibsToday(); }
   function ibsShouldAuto() {
@@ -533,7 +583,9 @@
     if (S.ui.ibSchedDay) return false;
     if (S.ui.ibSchedPrev) return false;
     try { if (localStorage.getItem(ibsPopKey())) return false; } catch (e) { }
-    return ibsTodayTomorrow();
+    const info = ibsTodayOrEmpty();
+    if (!ibsDoc().rows || !ibsDoc().rows.length) return false;
+    return info;
   }
   function ibsDismissAuto() {
     try { localStorage.setItem(ibsPopKey(), '1'); } catch (e) { }
@@ -575,7 +627,7 @@
       if (d === today) cls.push('today');
       const q = rs.length ? `<div class="q">${fmtN(ibsQtyOf(rs))}</div>` : '';
       const dim = Number(d.slice(8, 10));
-      return `<button type="button" class="${cls.join(' ')}" data-ibs-day="${esc(d)}" ${rs.length ? '' : 'disabled'}><div class="d">${dim}</div>${q}</button>`;
+      return `<button type="button" class="${cls.join(' ')}" data-ibs-day="${esc(d)}"><div class="d">${dim}</div>${q}</button>`;
     }).join('');
 
     const cards = order.map(d => {
@@ -641,12 +693,19 @@
     const doc = ibsDoc();
     const { map, order } = ibsByDate(doc.rows || []);
     const rows = map[ymd] || [];
-    if (!rows.length && ymd !== '미정') return '';
     const groups = ibsGroups(rows);
     const n = rows.length, q = ibsQtyOf(rows);
-    const i = order.indexOf(ymd);
-    const prev = i > 0 ? order[i - 1] : '';
-    const next = i >= 0 && i < order.length - 1 ? order[i + 1] : '';
+    let navOrder = order.filter(d => d && d !== '미정').slice();
+    if (ymd && ymd !== '미정' && !navOrder.includes(ymd)) navOrder = navOrder.concat([ymd]).sort();
+    const i = navOrder.indexOf(ymd);
+    const prev = i > 0 ? navOrder[i - 1] : '';
+    const next = i >= 0 && i < navOrder.length - 1 ? navOrder[i + 1] : '';
+    const nextIn = (!rows.length && ymd && ymd !== '미정') ? ibsNextInbound(ymd) : null;
+    const emptyNote = !rows.length && ymd && ymd !== '미정' ? (
+      `<div class="ibs-empty"><div class="ibs-empty-title">${ymd === ibsToday() ? '오늘 입고 없음' : '이 날 입고 없음'}</div>` +
+      (nextIn ? `<p class="src">다음 입고는 ${esc(ibsTitle(nextIn.date))} (${esc(ibsDow(nextIn.date))}) · ${fmtN(nextIn.items)}품목 ${fmtN(nextIn.qty)}개</p><button type="button" class="btn pri" data-ibs-day="${esc(nextIn.date)}">다음 입고 보기</button>` : '<p class="src">예정된 다음 입고가 없습니다.</p>') +
+      `</div>`
+    ) : '';
     const vendors = groups.map(g => {
       const methodBadge = g.isGift
         ? `<span class="ibs-badge gift">${esc(badgeLabel(g))}</span>`
@@ -670,10 +729,10 @@
       <div class="ibs-sbody">
         <div class="ibs-kicker">${esc(doc.title || '입고 일정')}</div>
         <div class="ibs-sdate"><h1>${esc(ymd === '미정' ? '미정' : ibsTitle(ymd))}</h1><span class="dow">${esc(dow)}</span></div>
-        <div class="ibs-shero">
+        ${rows.length ? `<div class="ibs-shero">
           <div class="ibs-stat dark"><div class="num">${fmtN(n)}</div><div class="lbl">품목</div></div>
           <div class="ibs-stat dark"><div class="num">${fmtN(q)}</div><div class="lbl">입고수량</div></div>
-        </div>
+        </div>` : emptyNote}
         <div class="ibs-notice">일정 변동 가능</div>
         <div class="ibs-swipe">${prev ? `<button type="button" data-ibs-day="${esc(prev)}">← ${esc(ibsMd(prev))} (${esc(ibsDow(prev))})</button>` : '<span></span>'}<span>아래로 닫기</span>${next ? `<button type="button" data-ibs-day="${esc(next)}">${esc(ibsMd(next))} (${esc(ibsDow(next))}) →</button>` : '<span></span>'}</div>
         ${doc.dock && groups.some(g => g.method === '화물') ? `<div class="ibs-dock"><span class="lab">하역장</span>${esc(doc.dock)}</div>` : ''}
@@ -683,7 +742,27 @@
   }
 
   function ibsAutoHtml(info) {
+    if (!info) return '';
+    if (info.empty) {
+      const ev = info.ev;
+      const nextBlock = ev ? `
+        <p class="ibs-next-lab">다음 입고</p>
+        <h1>${esc(ibsTitle(ev.date))} (${esc(ibsDow(ev.date))})</h1>
+        <div class="ibs-shero">
+          <div class="ibs-stat dark"><div class="num">${fmtN(ev.items)}</div><div class="lbl">품목</div></div>
+          <div class="ibs-stat dark"><div class="num">${fmtN(ev.qty)}</div><div class="lbl">입고수량</div></div>
+        </div>
+        <div class="ibs-aline">${(ev.groups || []).map(g => `<span class="ibs-badge ${badgeClass(g)}">${esc(badgeLabel(g))}</span><span class="pill">${esc(g.vendor || '')}</span>`).join('')}</div>` : '<p class="src">예정된 다음 입고가 없습니다.</p>';
+      return `<div class="ibs-scrim" data-ibs-autoclose="1"></div>
+      <div class="ibs-auto" id="ibsAuto">
+        <div class="kicker">오늘 입고 없음</div>
+        ${nextBlock}
+        <p class="src">오늘은 이 창을 닫으면 다시 보이지 않습니다.</p>
+        <button type="button" class="btn pri" id="ibsAutoOk">확인</button>
+      </div>`;
+    }
     const ev = info.ev;
+    if (!ev) return '';
     const chips = (ev.groups || []).map(g => `<span class="ibs-badge ${badgeClass(g)}">${esc(badgeLabel(g))}</span><span class="pill">${esc(g.vendor || '')}</span>`).join('');
     return `<div class="ibs-scrim" data-ibs-autoclose="1"></div>
     <div class="ibs-auto" id="ibsAuto">
@@ -786,6 +865,10 @@
   window.ibsLoadDemo = ibsLoadDemo;
   window.ibsToday = ibsToday;
   window.ibsDoc = ibsDoc;
+  window.ibsAsDate = asDate;
+  window.ibsExcelSerialToYmd = excelSerialToYmd;
+  window.ibsTodayOrEmpty = ibsTodayOrEmpty;
+  window.ibsNextInbound = ibsNextInbound;
 
   document.addEventListener('click', function (ev) {
     if (ibsOnClick(ev)) { ev.preventDefault(); ev.stopPropagation(); }
