@@ -106,7 +106,15 @@ window.SMG_FIREBASE = function (S, X) {
       }
     }
     if (!S.user.limited) for (const st of mine) unsub.push(db.collection('inbounds').where('store', '==', st).onSnapshot(q => { S.inbounds = S.inbounds.filter(x => x.store !== st).concat(q.docs.map(d => d.data())); R(); }, () => { }));
-    if (!S.user.limited) for (const st of mine) unsub.push(db.collection('inboundSchedules').doc(st).onSnapshot(d => { S.ibSchedules = S.ibSchedules || {}; if (d.exists) S.ibSchedules[st] = d.data(); else delete S.ibSchedules[st]; R(); }, () => { }));
+    if (!S.user.limited) for (const st of mine) unsub.push(db.collection('inboundSchedules').doc(st).onSnapshot(d => {
+      S.ibSchedules = S.ibSchedules || {};
+      // 저장본에만 '없음'이면 서버 답을 기다린다. 예전 빈 캐시로 지금 일정을 지워 보이지 않게 하지 않는다.
+      if (!d.exists && d.metadata && d.metadata.fromCache) return;
+      if (d.exists) S.ibSchedules[st] = d.data();
+      else delete S.ibSchedules[st];
+      if (S.ui) S.ui.ibSchedLoadErr = '';
+      R();
+    }, err => { if (S.ui) S.ui.ibSchedLoadErr = '입고 일정을 불러오지 못했습니다. 화면을 새로고침해 주세요.'; R(); }));
     if (!S.user.limited) unsub.push(db.collection('places').onSnapshot(q => { S.places = q.docs.map(d => d.data()); R(); }, () => { }));
     if (!S.user.limited) unsub.push(db.collection('warehouse').doc('main').onSnapshot(d => { S.warehouse = (d.exists && d.data().q) || {}; }, () => { }));
     if (S.user.perms.sales || S.user.perms.approve || S.user.owner) {
@@ -186,8 +194,46 @@ window.SMG_FIREBASE = function (S, X) {
     async deleteStaff(email) { await db.collection('staff').doc(String(email || '').trim()).delete(); return true; },
     async saveUplog(row) { await db.collection('uplogs').doc(row.id).set(row); return true; },
     async saveInbound(ib) { await db.collection('inbounds').doc(ib.id).set(JSON.parse(JSON.stringify(ib))); },
-    async saveInboundSchedule(doc) { await db.collection('inboundSchedules').doc(doc.store).set(JSON.parse(JSON.stringify(doc))); },
-    async deleteInboundSchedule(id) { await db.collection('inboundSchedules').doc(id).delete(); },
+    async refreshInboundSchedule(st) {
+      const id = st || 'suwon';
+      const snap = await db.collection('inboundSchedules').doc(id).get({ source: 'server' }).catch(() => db.collection('inboundSchedules').doc(id).get());
+      S.ibSchedules = S.ibSchedules || {};
+      if (snap && snap.exists) S.ibSchedules[id] = snap.data();
+      else delete S.ibSchedules[id];
+      return !!(snap && snap.exists);
+    },
+    async saveInboundSchedule(doc, opt) {
+      const payload = JSON.parse(JSON.stringify(doc || {}));
+      const id = payload.store;
+      if (!id) throw new Error('매장이 없어 일정을 저장하지 않았습니다.');
+      const ref = db.collection('inboundSchedules').doc(id);
+      let prev = null;
+      try {
+        const cur = await ref.get({ source: 'server' });
+        if (cur && cur.exists) prev = cur.data();
+      } catch (e) {
+        try { const cur = await ref.get(); if (cur && cur.exists) prev = cur.data(); } catch (e2) {}
+      }
+      const prevN = ((prev && prev.rows) || []).length;
+      const nextN = (payload.rows || []).length;
+      if (prevN > 0 && nextN === 0 && !(opt && opt.allowEmpty)) {
+        throw new Error('빈 일정으로 덮어쓰지 않았습니다. 지금 일정은 그대로입니다.');
+      }
+      if (prevN > 0 && (nextN === 0 || (opt && opt.recordHistory))) {
+        const hist = Array.isArray(payload.history) ? payload.history.slice() : (Array.isArray(prev.history) ? prev.history.slice() : []);
+        hist.unshift({ at: new Date().toISOString(), by: (S.user && S.user.name) || '', why: (opt && opt.why) || (nextN === 0 ? '비우기' : '저장'), file: (prev && prev.file) || '', rows: prevN, snapshot: { rows: prev.rows, title: prev.title, dock: prev.dock, notice: prev.notice, file: prev.file, batches: prev.batches } });
+        payload.history = hist.slice(0, 8);
+      }
+      await ref.set(payload);
+    },
+    async deleteInboundSchedule(id) {
+      const ref = db.collection('inboundSchedules').doc(id);
+      let prev = null;
+      try { const cur = await ref.get({ source: 'server' }); if (cur && cur.exists) prev = cur.data(); } catch (e) {}
+      const prevN = ((prev && prev.rows) || []).length;
+      if (prevN > 0) throw new Error('등록된 입고 일정을 통째로 지우지 않습니다. ‘이 파일 등록 취소’로 되돌리거나, 필요하면 기록을 남긴 뒤 비울 수 있습니다.');
+      await ref.delete();
+    },
     async deleteInbound(id) { await db.collection('inbounds').doc(id).delete(); },
     async deleteProduct(id) { await db.collection('products').doc(key(id)).delete(); },
     async saveSettleRules(r) { await db.collection('settle').doc('_rules').set(r); },
