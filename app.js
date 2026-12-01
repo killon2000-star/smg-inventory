@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-01 11:28';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-01 19:40';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -158,6 +158,7 @@ const DemoBackend = {
   async deleteStaff(email) { S.staff = (S.staff || []).filter(s => String(s.email).toLowerCase() !== String(email).toLowerCase()); try { localStorage.setItem('smg-staff-reg', JSON.stringify(S.staff)); } catch (e) {} return true; },
   async saveUplog(row) { S.uplog = [row, ...(S.uplog || []).filter(x => x.id !== row.id)].slice(0, 400); try { localStorage.setItem('smg-uplog', JSON.stringify(S.uplog)); } catch (e) {} return true; },
   async replaceSchedules() { return true; },
+  async saveInbound(ib) { S.inbounds = S.inbounds || []; const i = S.inbounds.findIndex(x => x.id === ib.id); const copy = JSON.parse(JSON.stringify(ib)); if (i >= 0) S.inbounds[i] = copy; else S.inbounds.push(copy); try { localStorage.setItem('smg-inbounds-demo', JSON.stringify(S.inbounds)); } catch (e) {} return true; },
   async saveInboundSchedule(doc) { S.ibSchedules = S.ibSchedules || {}; S.ibSchedules[doc.store] = doc; try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules)); } catch (e) {} return true; },
   async deleteInboundSchedule(id) { if (S.ibSchedules) delete S.ibSchedules[id]; try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules || {})); } catch (e) {} return true; },
 };
@@ -1493,7 +1494,7 @@ async function collabTake(x, fileName) {
     if (prev) prev.plan += plan || 0;
     else map.set(key, { key: 'c:' + key, pid: r.pid || r.idCode || '', idCode: r.idCode || '', name: r.name || '', opt: r.opt || '', bc: r.bc || '', code: r.idCode || r.bc || '', plan: plan || 0, actual: null, note: r.note || '' });
   }
-  const ib = { id: 'IB-' + today().replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), store: (S.stores && S.stores[0]) || 'suwon', date: today(), kind: 'collab', title: String(fileName || '콜라보').replace(/\.(xlsx|xls|csv).*$/i, ''), status: 'planned', items: [...map.values()], extra: [], by: (S.actor || S.user || {}).name || '', src: fileName, readLine: line, warns: parsed.warns || [], parseRev: typeof IB_PARSE === 'undefined' ? 1 : IB_PARSE, at: new Date().toISOString() };
+  const ib = { id: 'IB-' + today().replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), store: (S.stores && S.stores[0]) || 'suwon', date: today(), kind: 'collab', goods: 'collab', title: String(fileName || '콜라보').replace(/\.(xlsx|xls|csv).*$/i, ''), status: 'planned', items: [...map.values()], extra: [], by: (S.actor || S.user || {}).name || '', src: fileName, readLine: line, warns: parsed.warns || [], parseRev: typeof IB_PARSE === 'undefined' ? 1 : IB_PARSE, at: new Date().toISOString() };
   if (!ib.items.length) { toast('입고 예정 줄을 찾지 못했습니다. ' + line); return; }
   if (DB.saveInbound) await DB.saveInbound(ib);
   S.inbounds.push(ib); S.ui.ib = ib.id; S.ui.stockMode = 'collab';
@@ -1573,13 +1574,13 @@ function stockInTop() {
   const card = (id, title, sub, on) => `<section class="modecard${on ? ' on' : ''}"><button type="button" class="dirbtn ${id === 'collab' ? 'dir-out' : 'dir-back'}${on ? ' on' : ''}" data-stockmode="${id}"><b>${title}</b><small>${sub}</small></button><div class="actpair xlpair"><button type="button" class="btn pri xlbig" data-stockup="${id}">엑셀 올리기</button><button type="button" class="btn xlbig" data-sample="${id === 'collab' ? 'collab' : 'regular'}">샘플 양식 받기</button></div><button type="button" class="btn" data-stockdl="${id}">${id === 'collab' ? '현재 입고 목록으로 받기' : '현재 재고 내려받기'}</button></section>`;
   const detail = S.ui.ib && S.ui.ib !== 'new';
   const pair = detail ? '' : `<div class="card"><p class="src">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo')}</div>${upBatchCard(['입고 확인', '입고예정 등록', '실재고 입력'])}`;
-  return pair + `<div class="modepair">${card('collab', '콜라보 IP상품', '입고예정 · 실입고', mode === 'collab')}${card('regular', '상설상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
+  return pair + `<div class="modepair">${card('collab', '콜라보 상품', '입고예정 · 실입고', mode === 'collab')}${card('regular', '상설 상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
 }
 function regularPanel() {
   const p = S.ui.regPrev;
-  if (!p) return `${head('상설상품', '상품명 또는 바코드가 정확히 같을 때만 맞춥니다')}<p class="src">자유 양식 엑셀을 올리면 맞는 줄과 확인 필요 줄로 나뉩니다. 앞글자를 떼거나 비슷한 이름으로 맞추지 않고, 상품명도 바꾸지 않습니다.</p>`;
+  if (!p) return `${head('상설 상품', '상품명 또는 바코드가 정확히 같을 때만 맞춥니다')}<p class="src">자유 양식 엑셀을 올리면 맞는 줄과 확인 필요 줄로 나뉩니다. 앞글자를 떼거나 비슷한 이름으로 맞추지 않고, 상품명도 바꾸지 않습니다.</p>`;
   const row = m => `<div class="ibrow"><div class="nm">${esc(m.name)}<div class="code">${esc(m.bc || m.pid)}</div></div><div><span class="iblbl">수량</span><b>${fmt(m.qty)}</b></div><div class="note"><span class="iblbl">파일 이름</span><span>${esc(m.fileName || '')}</span></div></div>`;
-  return `${head('상설상품', esc(p.line || p.src || ''), '<button class="btn pri" data-act="regConfirm">입고 확정</button>')}
+  return `${head('상설 상품', goodsBadge('regular') + ' ' + esc(p.line || p.src || ''), '<button class="btn pri" data-act="regConfirm">입고 확정</button>')}
   <p class="src">맞는 줄 ${p.matched.length} · 확인 필요 ${p.need.length}. 확인 필요는 재고에 넣지 않습니다.</p>
   <div class="ibsheet">${p.matched.map(row).join('') || '<p class="src">정확히 맞는 줄이 없습니다.</p>'}</div>
   ${p.need.length ? `<h3>확인 필요</h3><div class="glist">${p.need.map(r => `<div class="grow bad"><b>${esc(r.name || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${r.qty == null ? '수량 없음' : fmt(r.qty)} · ${esc(r.why)}</div></div>`).join('')}</div>` : ''}
@@ -1640,6 +1641,19 @@ function pageView() {
     case 'more': return moreView();
   }
   return '';
+}
+function goodsKindOf(x) {
+  if (!x) return '';
+  if (x === 'collab' || x === 'regular') return x;
+  if (x.goods === 'collab' || x.goods === 'regular') return x.goods;
+  if (x.kind === 'collab' || x.kind === 'regular') return x.kind;
+  return '';
+}
+function goodsBadge(x) {
+  const g = goodsKindOf(x);
+  const lab = g === 'collab' ? '콜라보' : g === 'regular' ? '상설' : '구분 없음';
+  const cls = g === 'collab' ? 'col' : g === 'regular' ? 'reg' : 'none';
+  return `<span class="ibs-badge ${cls}">${lab}</span>`;
 }
 function head(t, sub, right = '') { return `<div class="ph"><div class="pht"><h1>${esc(t)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><span class="sp"></span>${right ? `<div class="pha">${right}</div>` : ''}</div>`; }
 function toast(t) { S.ui.toast = t; render(); clearTimeout(toast._t); toast._t = setTimeout(() => { S.ui.toast = null; render(); }, 2600); }
@@ -3348,8 +3362,8 @@ function inboundView() {
   const ib = S.inbounds.find(x => x.id === S.ui.ib);
   if (ib) { ibDropStale(ib); return ibDetailView(ib); }
   return `${head('입고 확인', '입고 예정과 실재고를 따로, 어떤 순서로든 등록합니다')}
-  <div class="card"><h2>입고 일정</h2><p class="src">날짜별 입고 예정과 화물·택배 시간을 크게 봅니다. 엑셀의 물류 일정 탭을 올리면 됩니다.</p><button type="button" class="btn pri ibs-go" id="ibsGo">입고 일정 보기</button></div>
-  <div class="glist">${list.map(x => `<div class="grow" style="display:flex;gap:8px;align-items:stretch"><button type="button" class="grow" data-ib="${esc(x.id)}"><b>${esc(x.title)}</b><div class="code">${esc(storeName(x.store))} · ${x.items.length}종 · ${x.status === 'received' ? '입고 완료' : '실입고 입력'}</div></button><button type="button" class="btn danger" data-ibdel="${esc(x.id)}">삭제</button></div>`).join('') || '<p class="src">아직 입고 예정이 없습니다. 실재고는 바로 입력할 수 있습니다.</p>'}</div>`;
+  <div class="card"><h2>입고 일정</h2><p class="src">날짜별 입고 예정과 화물·택배 시간을 크게 봅니다. 엑셀의 물류 일정 탭을 올리면 됩니다. 올리기 전에 콜라보 상품인지 상설 상품인지 고릅니다.</p><button type="button" class="btn pri ibs-go" id="ibsGo">입고 일정 보기</button></div>
+  <div class="glist">${list.map(x => `<div class="grow" style="display:flex;gap:8px;align-items:stretch"><button type="button" class="grow" data-ib="${esc(x.id)}"><b>${goodsBadge(x)} ${esc(x.title)}</b><div class="code">${esc(storeName(x.store))} · ${x.items.length}종 · ${x.status === 'received' ? '입고 완료' : '실입고 입력'}</div></button><button type="button" class="btn danger" data-ibdel="${esc(x.id)}">삭제</button></div>`).join('') || '<p class="src">아직 입고 예정이 없습니다. 실재고는 바로 입력할 수 있습니다.</p>'}</div>`;
 }
 function ibNewView() {
   const f = S.ui.ibForm ||= { store: S.stores[0], date: today(), title: '', ip: '', from: '', parsed: null, src: '', err: '' };
@@ -3386,7 +3400,7 @@ function ibDetailView(ib) {
     </div>`;
   };
   const miss = ib.extra || [];
-  return `${head('입고 확인', esc(ib.title), `<button class="btn danger" data-ibdel="${esc(ib.id)}">입고 삭제</button>${done ? '<button class="btn" id="ibBack">목록</button>' : '<button class="btn pri phone-hide" data-act="ibConfirm">입고 확정</button>'}`)}
+  return `${head('입고 확인', goodsBadge(ib) + ' ' + esc(ib.title), `<button class="btn danger" data-ibdel="${esc(ib.id)}">입고 삭제</button>${done ? '<button class="btn" id="ibBack">목록</button>' : '<button class="btn pri phone-hide" data-act="ibConfirm">입고 확정</button>'}`)}
   <div class="card cntbox">
     ${done ? '' : excelZone('ibActFile', 'actual')}${done ? '' : colPickHtml('ibAct')}
     ${done ? '' : '<button type="button" class="btn xlbig" id="ibDl">실입고 입력용 엑셀 내려받기</button>'}
