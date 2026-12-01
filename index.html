@@ -111,6 +111,34 @@ h4.bizname{font-size:1.15em;display:flex;align-items:center;gap:7px}
 .ibs-chipg{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;white-space:nowrap}
 .ibs-badge{display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:22px;padding:0 8px;border-radius:7px;font-size:12px;font-weight:700;text-align:center;white-space:nowrap;line-height:1;color:#fff}
 .ibs-badge.cargo{background:#C2410C}.ibs-badge.parcel{background:#1E4B8F}.ibs-badge.gift{background:#6B21A8}
+.ibs-badge.col{background:var(--green-dk);color:#fff}.ibs-badge.reg{background:#1E4B8F;color:#fff}.ibs-badge.none{background:#6B7280;color:#fff}
+.ibs-hero-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 0;font-size:13px;font-weight:700;color:var(--ink-2);line-height:1.4}
+.ibs-hero-sub .ibs-hnum{font-variant-numeric:tabular-nums;color:var(--ink)}
+.ibs-kind{margin:0 0 10px;padding:12px 12px 14px}
+.ibs-kind-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.ibs-kind-btn{min-height:52px;border-radius:12px;border:2px solid var(--line);background:#fff;font:inherit;font-size:16px;font-weight:800;letter-spacing:-.03em;color:var(--ink);cursor:pointer;padding:8px 10px;word-break:keep-all}
+.ibs-kind-btn.col.on{border-color:var(--green-dk);background:var(--green-tint);color:var(--green-dk)}
+.ibs-kind-btn.reg.on{border-color:#1E4B8F;background:#E8F0F8;color:#1E4B8F}
+.ibs-legend{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:11px;font-weight:700;color:var(--muted);align-items:center;justify-content:flex-end}
+.ibs-legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.ibs-legend i.col{background:var(--green-dk)}.ibs-legend i.reg{background:#1E4B8F}.ibs-legend i.none{background:#6B7280}
+.ibs-dots{display:flex;gap:3px;height:6px;align-items:center;justify-content:center;margin-top:1px}
+.ibs-dots i{width:6px;height:6px;border-radius:50%;display:block;flex:none}
+.ibs-dots i.col{background:var(--green-dk)}.ibs-dots i.reg{background:#1E4B8F}.ibs-dots i.none{background:#6B7280}
+.ibs-cell.has-col{background:var(--green-tint)}.ibs-cell.has-reg{background:#E8F0F8}
+.ibs-cell.has-both{background:linear-gradient(180deg,var(--green-tint) 0 50%,#E8F0F8 50% 100%)}
+.ibs-cell.has-none{background:#F3F4F6}
+.ibs-also{display:flex;align-items:flex-start;gap:8px;margin:10px 0 0;font-size:14px;font-weight:700;line-height:1.4;word-break:keep-all;color:var(--ink)}
+.ibs-also input{margin-top:3px;flex:none;width:18px;height:18px}
+.ibs-gsec{display:flex;align-items:center;gap:8px;margin:14px 0 8px;flex-wrap:wrap}
+.ibs-gsec .src{margin:0}
+.ibs-cal-top{align-items:center;flex-wrap:wrap}
+@media(max-width:430px){
+  .ibs-kind-btn{min-height:48px;font-size:15px}
+  .ibs-hero-sub{font-size:12px}
+  .ibs-legend{font-size:10px}
+}
+
 .ibs-total{background:var(--green-dk);color:#fff;border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .ibs-total .ibs-tl{font-size:15px;font-weight:700;white-space:nowrap}
 .ibs-total .ibs-tright{display:flex;flex-direction:column;align-items:flex-end}
@@ -1459,9 +1487,9 @@ body.sched-on .pha > .chip{border-radius:8px;justify-content:center}
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<script defer src="firebase.js?v=147"></script>
-<script defer src="app.js?v=147"></script>
-<script defer src="ibsched.js?v=147"></script>
+<script defer src="firebase.js?v=148"></script>
+<script defer src="app.js?v=148"></script>
+<script defer src="ibsched.js?v=148"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
 </body></html>
