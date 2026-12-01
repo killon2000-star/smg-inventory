@@ -406,7 +406,7 @@ table.tb tr.click.sel td:first-child{box-shadow:inset 3px 0 0 var(--red)}
 .grand{border:2px solid var(--red);display:flex;flex-direction:column;gap:10px}
 .grand .g-top{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
 .grand .g-top > div:first-child{flex:1;min-width:0}
-.grand .g-lb{font-weight:800;font-size:15px}
+.grand .g-lb{font-weight:800;font-size:15px;overflow-wrap:anywhere;word-break:keep-all}
 .grand .g-lb span{font-weight:500;font-size:12.5px;color:var(--muted);margin-left:6px}
 .grand .g-v{font-size:36px;font-weight:800;letter-spacing:-.01em;line-height:1.15;font-variant-numeric:tabular-nums}
 .grand .g-v small{font-size:16px;font-weight:600;color:var(--muted);margin-left:3px}
@@ -446,6 +446,47 @@ table.tb tr.click.sel td:first-child{box-shadow:inset 3px 0 0 var(--red)}
 .flt .fquick button.on .spd{opacity:1}
 .speriod{margin:0;font-size:13.5px;line-height:1.45;max-width:100%;overflow-wrap:anywhere}
 .speriod b{font-weight:800;white-space:normal}
+/* 토스 파일 현황 (매출 화면) */
+.toss-card{display:flex;flex-direction:column;gap:0;min-width:0}
+.toss-card h2{margin:0 0 8px;font-size:15px;font-weight:700}
+.toss-kv{display:grid;grid-template-columns:86px 1fr;gap:5px 8px;margin:0}
+.toss-kv dt{font-size:12px;font-weight:700;color:var(--muted);padding-top:1px;white-space:nowrap}
+.toss-kv dd{margin:0;font-size:14px;font-weight:600;word-break:break-all;min-width:0}
+.toss-kv dd b{font-family:var(--f-num);font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em;font-size:18px}
+.toss-warn{margin:10px 0 0;background:#FFF8E6;color:#8A5A00;border:1px solid #F0D48A;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;word-break:keep-all;line-height:1.45}
+.toss-hint{margin:8px 0 0;font-size:12px;font-weight:600;color:var(--muted);word-break:keep-all}
+.toss-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.toss-cal-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:10px 0 6px}
+.toss-cal-top h3{margin:0;font-size:16px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+.toss-cal-nav{display:flex;gap:4px}
+.toss-cal-nav button{border:1px solid var(--line);border-radius:6px;padding:2px 8px;min-height:28px;font-size:13px;font-weight:700;color:var(--ink-2);background:var(--surface)}
+.toss-cal-nav button:disabled{opacity:.4}
+.toss-week,.toss-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.toss-week span{text-align:center;font-size:11px;font-weight:700;color:var(--muted);padding:2px 0;white-space:nowrap}
+.toss-week .sun{color:#C62828}.toss-week .sat{color:#2F5D8A}
+.toss-cell{min-height:44px;border-radius:8px;padding:3px 1px 2px;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0}
+.toss-cell .d{font-size:13px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+.toss-cell .t{font-size:9px;font-weight:700;letter-spacing:-.06em;white-space:nowrap;line-height:1.1}
+.toss-cell.empty{visibility:hidden}
+.toss-cell.ok{background:var(--green-tint)}.toss-cell.ok .t{color:var(--red-ink)}
+.toss-cell.miss{background:var(--warn-bg)}.toss-cell.miss .d,.toss-cell.miss .t{color:var(--warn)}
+.toss-cell.future{color:var(--muted)}
+.toss-cell.today{outline:2px solid var(--red);outline-offset:-1px}
+.toss-legend{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:8px;font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.toss-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.toss-list{margin:10px 0 0;display:flex;flex-direction:column;gap:6px}
+.toss-row{display:flex;align-items:center;gap:8px;border:1px solid #F0D48A;background:#FFFBF3;border-radius:8px;padding:8px 10px;font-weight:700;min-width:0}
+.toss-row .dt{font-size:15px;font-variant-numeric:tabular-nums;letter-spacing:-.03em;white-space:nowrap;min-width:0}
+.toss-row .pill{margin-left:auto;background:#FFF3E0;color:#8A5A00;border:1px solid #F0D48A;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:800;white-space:nowrap;flex:none}
+.toss-cta{margin-top:10px}
+.toss-cta .btn{width:100%;min-height:44px;font-size:15px;font-weight:800}
+.toss-empty{font-size:13px;color:var(--muted);font-weight:600;word-break:keep-all}
+@media(max-width:480px){
+  .toss-cell{min-height:32px;padding:2px 1px 1px}
+  .toss-cell .d{font-size:12px}
+  .toss-kv dd b{font-size:16px}
+}
+
 @media (max-width: 900px){
   .flt .fl{width:100%}
   .flt .fg{gap:8px}
@@ -1387,9 +1428,9 @@ body.sched-on .pha > .chip{border-radius:8px;justify-content:center}
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<script defer src="firebase.js?v=145"></script>
-<script defer src="app.js?v=145"></script>
-<script defer src="ibsched.js?v=145"></script>
+<script defer src="firebase.js?v=146"></script>
+<script defer src="app.js?v=146"></script>
+<script defer src="ibsched.js?v=146"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
 </body></html>

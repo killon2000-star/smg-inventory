@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-11-30 18:00';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-01 11:20';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -137,13 +137,15 @@ const DemoBackend = {
     if (d.incoming && d.incoming.length) S.inbounds.push({ id: 'IB-261112-AOT', store: 'suwon', date: d.incoming[0].date, title: '진격의 거인 팝업 입고 예정 (SMG 상품리스트)', ip: '진격의 거인', from: 'SMG 홀딩스', status: 'planned', by: '', at: '2026-10-29',
       items: d.incoming.map(x => { const p = d.products.find(q => q.id === x.pid) || {}; return { key: 'p:' + x.pid, pid: x.pid, name: p.name || x.pid, code: p.barcode || p.sku || x.pid, plan: x.qty, price: p.price || null, actual: null }; }), extra: [] });
     S.sales = { suwon: d.sales.suwon, boxcafe: {}, museum: {}, omake: {}, limission: {}, gukdae: {} };
+    fillDemoTossSales();
+    applyDemoSalesPatches();
     S.settle = d.settle; S.settleRules = d.settleRules || null; S.popups = []; S.schedules = S.schedules || [];
     S.users = demoUsers();
     try { S.staff = JSON.parse(localStorage.getItem('smg-staff-reg') || '[]'); } catch (e) { S.staff = []; }
     try { S.uplog = JSON.parse(localStorage.getItem('smg-uplog') || '[]'); } catch (e) { S.uplog = []; }
   },
   async saveMoves(list) { /* 미리보기: 화면 안에서만 반영 */ return true; },
-  async saveSalesDay() { return true; },
+  async saveSalesDay(st, date, rec) { persistDemoSalesPatch(st, date, rec); return true; },
   async saveMachMonth() { return true; },
   async saveUser() { return true; },
   async saveStaff(row) { const i = (S.staff || []).findIndex(s => String(s.email).toLowerCase() === String(row.email).toLowerCase()); if (i >= 0) S.staff[i] = { ...S.staff[i], ...row }; else (S.staff ||= []).push(row); try { localStorage.setItem('smg-staff-reg', JSON.stringify(S.staff)); } catch (e) {} return true; },
@@ -1828,6 +1830,173 @@ async function saveNotice(text) {
 
 /* ───────── 대표 판단용 요약 (실제 자료만 · 목표치 설정이 없으면 지난달과만 비교) ───────── */
 const isWh = id => (STORES.find(s => s.id === id) || {}).type === 'warehouse';
+const DEMO_SALES_PATCH = 'smg-demo-sales-patch';
+function persistDemoSalesPatch(st, date, rec) {
+  try {
+    const p = JSON.parse(localStorage.getItem(DEMO_SALES_PATCH) || '{}');
+    ((p[st] ||= {})[date.slice(0, 7)] ||= {})[date.slice(8)] = rec;
+    localStorage.setItem(DEMO_SALES_PATCH, JSON.stringify(p));
+  } catch (e) { }
+}
+function applyDemoSalesPatches() {
+  try {
+    const p = JSON.parse(localStorage.getItem(DEMO_SALES_PATCH) || 'null');
+    if (!p) return;
+    for (const [st, months] of Object.entries(p)) for (const [ym, days] of Object.entries(months || {})) {
+      const mon = ((S.sales[st] ||= {})[ym] ||= { days: {} });
+      mon.days = Object.assign(mon.days || {}, days);
+    }
+  } catch (e) { }
+}
+// 미리보기: 최근 달이 비어 있으면 토스 현황 카드를 확인하기 어렵다. 11/1~11/28을 예시로 채운다.
+function fillDemoTossSales() {
+  const su = S.sales.suwon || (S.sales.suwon = {});
+  if ((su['2026-11'] && su['2026-11'].days && Object.keys(su['2026-11'].days).length)) return;
+  const src = ((su['2026-10'] || {}).days || {})['28'] || { s: 0, p: 0, q: 0 };
+  const up1 = { at: '2026-11-21T02:10:00.000Z', by: '유명훈', co: '온인터내셔널', uid: 'u-yu', file: '매출리포트_수원_예시_1114.xlsx' };
+  const up2 = { at: '2026-11-28T05:32:00.000Z', by: '유명훈', co: '온인터내셔널', uid: 'u-yu', file: '매출리포트_수원_예시.xlsx' };
+  const nov = su['2026-11'] ||= { days: {} };
+  nov.days = nov.days || {};
+  for (let i = 1; i <= 28; i++) {
+    const dd = String(i).padStart(2, '0');
+    if (nov.days[dd]) continue;
+    nov.days[dd] = { s: src.s || 0, p: src.p || 0, q: src.q || 0, ip: {}, pr: {}, up: i >= 21 ? up2 : up1 };
+  }
+}
+function tossWindowStart(ref) {
+  const t = ref || today();
+  return addMonths(t.slice(0, 8) + '01', -2);
+}
+function tossMonthEnd(ym, ref) {
+  const t = ref || today();
+  if (ym > t.slice(0, 7)) return '';
+  if (ym === t.slice(0, 7)) return t;
+  const dim = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+  return ym + '-' + String(dim).padStart(2, '0');
+}
+function tossHasDay(st, d) { return !!(dayRec(st, d)); }
+function tossDates(st) {
+  const out = [];
+  for (const [ym, m] of Object.entries(S.sales[st] || {})) for (const dd of Object.keys(m.days || {})) out.push(ym + '-' + dd);
+  return out.sort();
+}
+function tossUploads(st) {
+  const G = new Map();
+  for (const [ym, mon] of Object.entries(S.sales[st] || {})) for (const [dd, r] of Object.entries(mon.days || {})) {
+    const u = r && r.up; if (!u || !u.at) continue;
+    const key = (u.at || '') + '|' + (u.file || '') + '|' + (u.by || '');
+    let g = G.get(key);
+    if (!g) { g = { at: u.at, file: u.file || '', by: u.by || '', co: u.co || '', uid: u.uid || '', dates: [] }; G.set(key, g); }
+    g.dates.push(ym + '-' + dd);
+  }
+  const list = [...G.values()];
+  for (const g of list) { g.dates.sort(); g.d1 = g.dates[0]; g.d2 = g.dates[g.dates.length - 1]; }
+  list.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return list;
+}
+function tossMissing(st, a, b) {
+  const miss = [];
+  for (let d = a; d <= b; d = addDays(d, 1)) if (!tossHasDay(st, d)) miss.push(d);
+  return miss;
+}
+function tossStoreCover(st, ref) {
+  const t = ref || today();
+  const a = tossWindowStart(t), b = t;
+  const dates = tossDates(st);
+  const ups = tossUploads(st);
+  const last = dates.length ? dates[dates.length - 1] : '';
+  return { st, a, b, dates, last, up: ups[0] || null, miss: tossMissing(st, a, b), first: dates[0] || '' };
+}
+function md2(d) { return (d || '').slice(5, 7) + '/' + (d || '').slice(8, 10); }
+function tossRangeLabel(days) {
+  if (!days.length) return '';
+  if (days.length <= 8) return days.map(d => `${md2(d)} (${wd(d)})`).join(', ');
+  const ranges = [];
+  let s = days[0], p = days[0];
+  const flush = () => { ranges.push(s === p ? `${md2(s)} (${wd(s)})` : `${md2(s)} ~ ${md2(p)} (${days.filter(d => d >= s && d <= p).length}일)`); };
+  for (let i = 1; i < days.length; i++) {
+    if (days[i] === addDays(p, 1)) { p = days[i]; continue; }
+    flush(); s = p = days[i];
+  }
+  flush();
+  return ranges.join(', ');
+}
+function tossStatusCard(stores) {
+  const list = stores.filter(s => !isWh(s));
+  if (!list.length) return '';
+  if (list.length > 1 && !list.includes(S.ui.tossSt)) S.ui.tossSt = list[0];
+  const st = list.length === 1 ? list[0] : (list.includes(S.ui.tossSt) ? S.ui.tossSt : list[0]);
+  const cov = tossStoreCover(st);
+  const t = today();
+  let ym = S.ui.tossYm || t.slice(0, 7);
+  if (ym < cov.a.slice(0, 7)) ym = cov.a.slice(0, 7);
+  if (ym > t.slice(0, 7)) ym = t.slice(0, 7);
+  S.ui.tossYm = ym;
+  const prevYm = addMonths(ym + '-01', -1).slice(0, 7);
+  const nextYm = addMonths(ym + '-01', 1).slice(0, 7);
+  const canPrev = prevYm >= cov.a.slice(0, 7);
+  const canNext = nextYm <= t.slice(0, 7);
+  const y = +ym.slice(0, 4), m = +ym.slice(5, 7);
+  const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); // 0=Sun
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cells = [];
+  for (let i = 0; i < firstDow; i++) cells.push('<div class="toss-cell empty"></div>');
+  for (let d = 1; d <= dim; d++) {
+    const date = ym + '-' + String(d).padStart(2, '0');
+    let cls = 'toss-cell', tag = '';
+    if (date > t) { cls += ' future'; }
+    else if (tossHasDay(st, date)) { cls += ' ok'; tag = '있음'; }
+    else { cls += ' miss'; tag = '없음'; }
+    if (date === t) { cls += ' today'; if (tag === '없음' || !tag) tag = '오늘'; }
+    cells.push(`<div class="${cls}"><span class="d">${d}</span><span class="t">${tag}</span></div>`);
+  }
+  const up = cov.up;
+  const who = up ? (whoNow(up.by, up.uid, up.co) || whoText(up.by, up.co) || up.by || '-') : '';
+  const period = up ? `${md2(up.d1)}${up.d1 !== up.d2 ? ' ~ ' + md2(up.d2) : ''} · ${up.dates.length}일` : '';
+  const missLbl = cov.miss.length <= 8
+    ? cov.miss.map(d => `<div class="toss-row"><span class="dt">${md2(d)} (${wd(d)})${d === t ? ' · 오늘' : ''}</span><span class="pill">데이터 없음</span></div>`).join('')
+    : tossRangeLabel(cov.miss).split(', ').map(s => `<div class="toss-row"><span class="dt">${esc(s)}</span><span class="pill">데이터 없음</span></div>`).join('');
+  const chips = list.length > 1 ? `<div class="toss-chips">${list.map(s => {
+    const c = tossStoreCover(s);
+    return `<button type="button" class="chip ${s === st ? 'on' : ''}" data-tossst="${s}"><span class="dot" style="background:${storeColor(s)}"></span>${esc(shortName(s))} · ${c.miss.length ? `없음 ${c.miss.length}일` : '비어 있는 날 없음'}</button>`;
+  }).join('')}</div>` : '';
+  const fileBlock = up
+    ? `<dl class="toss-kv">
+        <dt>마지막 올림</dt><dd><b>${esc(kst(up.at))}</b></dd>
+        <dt>올린 사람</dt><dd>${esc(who)}</dd>
+        <dt>파일</dt><dd>${esc(up.file || '(파일 이름 없음)')}</dd>
+        <dt>매장</dt><dd><span class="dot" style="background:${storeColor(st)}"></span>${esc(storeName(st))}</dd>
+        <dt>담은 기간</dt><dd>${esc(period)}</dd>
+      </dl>`
+    : `<p class="toss-empty">아직 올린 토스 파일이 없습니다. 아래 날짜는 데이터가 없는 날입니다.</p>
+      <dl class="toss-kv"><dt>매장</dt><dd><span class="dot" style="background:${storeColor(st)}"></span>${esc(storeName(st))}</dd></dl>`;
+  return `<div class="card toss-card" id="tossStatus">
+    <h2>토스 파일 현황</h2>
+    ${chips}
+    ${fileBlock}
+    <div class="toss-warn">${cov.miss.length ? `데이터 없는 날짜 ${fmt(cov.miss.length)}일 · 휴무인지는 구분하지 않습니다` : '✔ 오늘까지 비어 있는 날짜가 없습니다'}</div>
+    <div class="toss-cal-top"><h3>${y}년 ${m}월</h3><div class="toss-cal-nav"><button type="button" data-tossnav="-1" ${canPrev ? '' : 'disabled'} aria-label="이전 달">‹</button><button type="button" data-tossnav="1" ${canNext ? '' : 'disabled'} aria-label="다음 달">›</button></div></div>
+    <div class="toss-week"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
+    <div class="toss-grid">${cells.join('')}</div>
+    <div class="toss-legend">
+      <span><i style="background:var(--green-tint);border:1px solid #C8E4DE"></i>자료 있음</span>
+      <span><i style="background:var(--warn-bg);border:1px solid #F0D48A"></i>데이터 없음</span>
+      <span><i style="background:#fff;outline:2px solid var(--red);outline-offset:-1px"></i>오늘</span>
+      <span><i style="background:var(--bg);border:1px solid var(--line)"></i>아직 (오늘 이후)</span>
+    </div>
+    ${cov.miss.length ? `<div class="toss-list">${missLbl}</div>` : ''}
+    <div class="toss-cta"><button type="button" class="btn pri" id="tossPosBtn">토스포스 파일 올리기</button>
+      <p class="toss-hint">막아 두지 않습니다. 파일을 올리면 이 날짜가 채워집니다.</p></div>
+  </div>`;
+}
+function tossMissInMonth(st, ym, ref) {
+  const t = ref || today();
+  const end = tossMonthEnd(ym, t);
+  if (!end) return [];
+  const a = ym + '-01';
+  return tossMissing(st, a, end);
+}
+
 const saleSt = st => st.filter(s => !isWh(s));
 function salesSum(stores, a, b) { let s = 0, p = 0, q = 0; for (const st of stores) for (let d = a; d <= b; d = addDays(d, 1)) { const r = dayRec(st, d); if (r) { s += r.s; p += r.p; q += r.q; } } return { s, p, q }; }
 // 이번 달 누적 · 지난달 같은 기간 · 월말 예상 (토스포스 기준)
@@ -4781,6 +4950,7 @@ function salesView() {
   const su = salesUpdated(stores);
   const how = sp.preset === 'custom' ? '직접 선택' : ((SALES_PRESETS.find(x => x.id === sp.preset) || {}).t || '오늘');
   return `${head('매출', `토스포스 매출리포트 기준 · ${S.stores.length > 1 ? '매장마다 마감일이 다릅니다 (아래 표)' : `${last ? `<b>${fd(last)} 마감</b>까지` : '아직 자료 없음'}${su.up ? ` · 마지막 올림 ${kst(su.up.at)} ${esc(whoText(su.up.by, su.up.co))}` : ''}`}`, `${canSettle() ? '<button class="btn" data-nav="mclose">월말 마감 보고서</button>' : ''}<button class="btn" id="posBtn">토스포스 파일 올리기</button><button class="btn" id="machBtn">자판기·기계 매출 올리기</button>`)}${freshTable(S.stores)}
+  ${tossStatusCard(stores)}
   ${grandTotal(sum, a, b, pa, pb, cur.s, pre.s, cr.label)}
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="flt">
@@ -6106,15 +6276,33 @@ function rulesView() {
 }
 function checkView() {
   const rows = [];
-  for (const st of STORES.map(s => s.id)) for (const [ym, m] of Object.entries(S.sales[st] || {}).sort()) {
-    const days = Object.keys(m.days || {}).sort(); const dim = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
-    const lastD = days[days.length - 1]; const want = ym === (latestSalesDate([st]) || '').slice(0, 7) ? +lastD - +(days[0] || 1) + 1 : dim;
-    const miss = []; if (days.length) for (let i = +days[0]; i <= +lastD; i++) if (!days.includes(String(i).padStart(2, '0'))) miss.push(i);
-    rows.push({ st, ym, n: days.length, first: days[0], last: lastD, s: days.reduce((a, d) => a + (m.days[d].s || 0), 0), miss });
+  const t = today();
+  const winA = tossWindowStart(t);
+  for (const st of STORES.map(s => s.id).filter(s => !isWh(s))) {
+    if (!tossDates(st).length) {
+      const miss = tossMissing(st, winA, t);
+      rows.push({ st, ym: winA.slice(0, 7) + ' ~ ' + t.slice(0, 7), n: 0, first: '', last: '', s: 0, miss: miss.map(d => +d.slice(8)), missN: miss.length, empty: true });
+      continue;
+    }
+    const months = new Set(Object.keys(S.sales[st] || {}));
+    for (let ym = winA.slice(0, 7); ym <= t.slice(0, 7); ym = addMonths(ym + '-01', 1).slice(0, 7)) months.add(ym);
+    for (const ym of [...months].sort()) {
+      const m = (S.sales[st] || {})[ym] || { days: {} };
+      const days = Object.keys(m.days || {}).sort();
+      const missDates = tossMissInMonth(st, ym, t);
+      const miss = missDates.map(d => +d.slice(8));
+      const inRange = days.filter(dd => (ym + '-' + dd) <= t);
+      const first = inRange[0], lastD = inRange[inRange.length - 1];
+      const s = days.reduce((a, d) => a + ((m.days[d] && m.days[d].s) || 0), 0);
+      rows.push({ st, ym, n: inRange.length, first, last: lastD, s, miss });
+    }
   }
-  return `<div class="card"><h2>매출 자료 점검 (대표만)</h2><p class="muted" style="margin:0 0 10px;font-size:13px">월마다 들어 있는 날짜 수와 빠진 날짜를 보여 줍니다. 빠진 날이 있으면 그날 토스포스 파일을 다시 올리면 됩니다.</p>
+  const latest = STORES.map(s => s.id).filter(s => !isWh(s)).map(st => tossStoreCover(st).up && ({ st, ...tossStoreCover(st).up })).filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  const lastLine = latest ? `<div class="note" style="margin:0 0 10px">마지막 토스 파일 · ${esc(storeName(latest.st))} · ${esc(kst(latest.at))} · ${esc(whoNow(latest.by, latest.uid, latest.co) || latest.by || '')} · ${esc(latest.file || '(파일 이름 없음)')}${latest.d1 ? ` · 담은 기간 ${md2(latest.d1)}${latest.d1 !== latest.d2 ? ' ~ ' + md2(latest.d2) : ''}` : ''}</div>` : '<div class="note" style="margin:0 0 10px">아직 올린 토스 파일이 없습니다.</div>';
+  return `<div class="card"><h2>매출 자료 점검 (대표만)</h2><p class="muted" style="margin:0 0 10px;font-size:13px">월마다 들어 있는 날짜 수와 빠진 날짜를 보여 줍니다. 마지막 자료 다음날부터 오늘까지, 그리고 달 안의 빈 날도 모두 표시합니다. 휴무인지는 구분하지 않습니다. 빠진 날이 있으면 그날 토스포스 파일을 다시 올리면 됩니다.</p>
+  ${lastLine}
   <div class="tw"><table><thead><tr><th>매장</th><th>월</th><th class="n">날짜 수</th><th>처음~마지막</th><th class="n">매출 합계</th><th>자료 없는 날</th></tr></thead><tbody>
-  ${rows.reverse().map(r => `<tr class="${r.miss.length ? 'flag' : ''}"><td class="nowrap">${sdot(r.st)}${esc(shortName(r.st))}</td><td class="nowrap num" style="text-align:left">${r.ym}</td><td class="n">${r.n}</td><td class="nowrap">${r.first || '-'}일 ~ ${r.last || '-'}일</td><td class="n">${fmt(r.s)}</td><td>${r.miss.length ? `🔸 ${r.miss.join(', ')}일 (휴무일이 아니면 파일 다시 올리기)` : '✔'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">매출 자료가 없습니다</td></tr>'}
+  ${rows.reverse().map(r => `<tr class="${r.miss.length ? 'flag' : ''}"><td class="nowrap">${sdot(r.st)}${esc(shortName(r.st))}</td><td class="nowrap num" style="text-align:left">${r.ym}</td><td class="n">${r.n}</td><td class="nowrap">${r.first || '-'}일 ~ ${r.last || '-'}일</td><td class="n">${fmt(r.s)}</td><td>${r.empty ? `아직 토스 자료 없음 · 최근 ${fmt(r.missN)}일 데이터 없음` : r.miss.length ? `🔸 ${r.miss.join(', ')}일 (데이터 없음)` : '✔'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">매출 자료가 없습니다</td></tr>'}
   </tbody></table></div></div>`;
 }
 function seedView() {
@@ -6765,7 +6953,9 @@ function bind() {
     if (t.id === 'machBtn') { S.ui.machPv = null; S.ui.drawer = machDrawer; render(); return; }
     if (t.id === 'machFileBtn') { const st = ($('#machStore') || {}).value || S.stores[0]; pickFile('.pdf,.xlsx,.xls,.csv', fs => { S.ui.machStore = st; readMachFiles(fs, st).catch(e => { S.ui.machPv = { store: st, mach: [], errs: [e.message || String(e)], files: [] }; render(); }); }, true); return; }
     if (t.id === 'machSave') { document.querySelectorAll('[data-mname]').forEach(x => { S.ui.machPv.mach[+x.dataset.mname].name = x.value; }); await saveMach(); return; }
-    if (t.id === 'posBtn') { S.ui.posPreview = null; S.ui.drawer = posDrawer; render(); return; }
+    if (t.id === 'posBtn' || t.id === 'tossPosBtn') { S.ui.posPreview = null; S.ui.drawer = posDrawer; render(); return; }
+    if (d.tossst) { S.ui.tossSt = d.tossst; render(); const el = document.getElementById('tossStatus'); if (el) el.scrollIntoView({ block: 'nearest' }); return; }
+    if (d.tossnav) { const cur = S.ui.tossYm || today().slice(0, 7); const next = addMonths(cur + '-01', +d.tossnav).slice(0, 7); const a = tossWindowStart().slice(0, 7), z = today().slice(0, 7); if (next >= a && next <= z) S.ui.tossYm = next; render(); return; }
     if (t.id === 'posSave') { await savePos(); return; }
     if (d.at) { S.ui.adminTab = d.at; render(); return; }
     if (t.id === 'showApply') { S.ui.showApply = true; render(); return; }
@@ -7297,7 +7487,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { S, render, esc, needX, head, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { S, render, esc, needX, head, tossWindowStart, tossStoreCover, tossMissing, tossStatusCard, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
