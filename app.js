@@ -6721,9 +6721,60 @@ function readMapUI() { const m = {}; document.querySelectorAll('[data-mapf]').fo
 
 /* ───────── 콜라보 분석 ───────── */
 // IP 일정 이름 → 토스포스 카테고리 (일정마다 '카테고리'를 고치면 그 값이 우선). 하이큐 쉬는시간(콜라보) ≠ 하이큐 10주년(상설)
-const PLAN_CATS = { '하이큐!! 쉬는시간': ['하이큐 쉬는시간'], '에반게리온 Light & Shadow': ['에반게리온'], '진격의 거인 The Final Season': ['MP-진격의 거인'], '주술회전 2 (MAPPA)': ['MP-주술회전2'], '슈가슈가룬 2': ['슈슈룬2'], '은혼 구작 2': ['은혼 구작2'] };
-const catsOf = r => (r.cats && r.cats.length ? r.cats : PLAN_CATS[r.ip] || [r.ip]);
-const catMatch = (r, cat) => { const c = norm(cat); return catsOf(r).some(x => norm(x) === c); };
+const PLAN_CATS = { '하이큐!! 쉬는시간': ['하이큐 쉬는시간'], '에반게리온 Light & Shadow': ['에반게리온'], '진격의 거인 The Final Season': ['진격의 거인'], '주술회전 2 (MAPPA)': ['주술회전 2', 'MP-주술회전2'], '슈가슈가룬 2': ['슈가슈가룬 2', '슈슈룬2'], '은혼 구작 2': ['은혼 구작', '은혼 구작2'] };
+// 화면에 보여 줄 카테고리(설정값·기본값). 매칭은 catsOf가 별칭까지 넓힌다.
+const catsLabel = r => (r.cats && r.cats.length ? r.cats : PLAN_CATS[r.ip] || [r.ip]);
+function catAliases(s) {
+  const raw = String(s || '').trim();
+  if (!raw) return [];
+  const out = [raw];
+  const noMp = raw.replace(/^MP[-\s_]*/i, '').trim();
+  if (noMp && noMp !== raw) out.push(noMp);
+  const short = noMp.replace(/\s*(The Final Season|Light & Shadow|\d+\s*\([^)]*\)|제?\s*\d+\s*기)\s*$/i, '').replace(/\s+\d+\s*$/, '').trim();
+  if (short && short !== noMp) out.push(short);
+  return out;
+}
+function catKeys(s) {
+  const n = norm(s);
+  const keys = new Set([n]);
+  if (n.startsWith('mp') && n.length > 2) keys.add(n.slice(2));
+  return keys;
+}
+function catsOf(r) {
+  const all = [];
+  const add = s => {
+    for (const x of catAliases(s)) {
+      if (x && !all.some(y => norm(y) === norm(x))) all.push(x);
+    }
+  };
+  catsLabel(r).forEach(add);
+  add(r && r.ip);
+  return all.length ? all : (r && r.ip ? [r.ip] : []);
+}
+const catMatch = (r, cat) => {
+  const c = catKeys(cat);
+  return catsOf(r).some(x => {
+    for (const k of catKeys(x)) if (c.has(k)) return true;
+    return false;
+  });
+};
+function nearbyUnmatchedCats(st, r, a, b) {
+  const seen = {};
+  for (let d = a; d <= b; d = addDays(d, 1)) {
+    const rec = dayRec(st, d); if (!rec) continue;
+    for (const [ip, pair] of Object.entries(rec.ip || {})) {
+      if (catMatch(r, ip)) continue;
+      const q = pair && pair[0] || 0, s = pair && pair[1] || 0;
+      const x = seen[ip] ||= { q: 0, s: 0 };
+      x.q += q; x.s += s;
+    }
+  }
+  const keys = catsOf(r).map(norm).filter(k => k.length >= 4);
+  return Object.entries(seen).filter(([ip]) => {
+    const n = norm(ip);
+    return keys.some(k => k && n && (k.includes(n) || n.includes(k)));
+  }).sort((x, y) => y[1].s - x[1].s);
+}
 const collabAt = (st, cat, d) => ipPlan().some(r => r.store === st && r.start <= d && d <= r.end && catMatch(r, cat));
 function stockAt(st, pid, d) { let q = stockOf(st, pid); for (const m of S.moves) if (m.store === st && m.pid === pid && m.date > d) q -= m.qty; return q; }
 function collabCalc(st, r, a, b) {
@@ -6768,9 +6819,10 @@ function collabView() {
   </div></div>`;
   if (!r) return top + '<div class="empty">이 매장에 등록된 IP 일정이 없습니다. IP 현황에서 일정을 추가해 주세요.</div>';
   const a = cb.a, b = cb.b, R = collabCalc(st0, r, a, b), T = R.T;
-  const days = daysBetween(a, b) + 1, cats = catsOf(r);
+  const days = daysBetween(a, b) + 1, cats = catsLabel(r), near = nearbyUnmatchedCats(st0, r, a, b);
   const eq = `<div class="card eqcard" id="cbTot" data-in="${T.in}" data-sold="${T.sold}" data-etc="${T.etc}" data-now="${T.now}">
     <h2>${esc(r.ip)} <span class="r">${md(a)} ~ ${md(b)} · ${days}일 · 토스포스 카테고리 ${cats.map(esc).join(', ')}</span></h2>
+    ${near.length ? `<p class="src" id="cbCatHint">토스 매출에는 ${near.map(([ip, x]) => `‘${esc(ip)}’(${fmt(x.s)}원)`).join(', ')}이(가) 있습니다. 설정 카테고리와 이름이 달라 합계에 넣지 않았습니다. IP 현황에서 토스포스 카테고리를 맞춰 주세요.</p>` : ''}
     <div class="eq"><div class="eqi"><span class="k">입고</span><b class="num">${fmt(T.in)}</b></div><span class="op">−</span>
       <div class="eqi"><span class="k">판매 차감</span><b class="num">${fmt(T.sold)}</b></div><span class="op">${T.etc < 0 ? '−' : '+'}</span>
       <div class="eqi"><span class="k">기타</span><b class="num">${fmt(Math.abs(T.etc))}</b></div>${T.rest ? `<span class="op">${T.rest < 0 ? '−' : '+'}</span><div class="eqi"><span class="k">기초·미기록</span><b class="num">${fmt(Math.abs(T.rest))}</b></div>` : ''}<span class="op">=</span>
@@ -7608,7 +7660,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { S, render, esc, needX, head, tossWindowStart, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { S, render, esc, needX, head, tossWindowStart, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
