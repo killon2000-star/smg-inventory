@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-01 11:05';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-01 11:28';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -146,6 +146,12 @@ const DemoBackend = {
   },
   async saveMoves(list) { /* 미리보기: 화면 안에서만 반영 */ return true; },
   async saveSalesDay(st, date, rec) { persistDemoSalesPatch(st, date, rec); return true; },
+  async deleteSalesDay(st, date) {
+    persistDemoSalesPatch(st, date, null);
+    const mon = (S.sales[st] || {})[date.slice(0, 7)];
+    if (mon && mon.days) delete mon.days[date.slice(8)];
+    return true;
+  },
   async saveMachMonth() { return true; },
   async saveUser() { return true; },
   async saveStaff(row) { const i = (S.staff || []).findIndex(s => String(s.email).toLowerCase() === String(row.email).toLowerCase()); if (i >= 0) S.staff[i] = { ...S.staff[i], ...row }; else (S.staff ||= []).push(row); try { localStorage.setItem('smg-staff-reg', JSON.stringify(S.staff)); } catch (e) {} return true; },
@@ -1164,6 +1170,16 @@ async function applyUpEffectReverse(e) {
       const inv = { ...m, id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), qty: -(m.qty || 0), cab: -(m.cab || 0), memo: (m.memo || '') + ' · 업로드 취소', at: new Date().toISOString() };
       stampList([inv]); await DB.saveMoves(stampMoves([inv], e.file || '')); S.moves.push(inv); applyStock(inv);
     }
+  } else if (e.type === 'salesDay') {
+    const st = e.store, date = e.date, ym = date.slice(0, 7), dd = date.slice(8);
+    if (e.before) {
+      if (DB.saveSalesDay) await DB.saveSalesDay(st, date, e.before);
+      ((S.sales[st] ||= {})[ym] ||= { days: {} }).days[dd] = e.before;
+    } else {
+      if (DB.deleteSalesDay) await DB.deleteSalesDay(st, date);
+      const mon = (S.sales[st] || {})[ym];
+      if (mon && mon.days) delete mon.days[dd];
+    }
   } else if (e.type === 'product' && e.op === 'add' && e.pid) {
     S.products = S.products.filter(p => p.id !== e.pid);
     const st = e.store || S.stores[0]; if (S.stock[st]) delete S.stock[st][e.pid];
@@ -1761,13 +1777,27 @@ function ipTimeline() {
     </div></div></div>`;
 }
 function ipListTable() {
-  const t = today(), f = S.ui.ipF || 'all';
+  const t = today(), f = S.ui.ipF || 'all', edit = canIpEdit();
   const L = ipPlan().filter(r => f === 'all' || r.store === f).filter(r => S.ui.ipPast || r.end >= t);
-  return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">전체 일정표</h2>${canIpEdit() ? '<button class="btn sm pri" id="ipAdd">+ 일정 추가</button>' : ''}</div>
-    <div class="chips" style="margin-top:10px"><button class="chip ${f === 'all' ? 'on' : ''}" data-ipf="all">전체</button>${STORES.map(s => `<button class="chip ${f === s.id ? 'on' : ''}" data-ipf="${s.id}">${esc(shortName(s.id))}</button>`).join('')}<label class="ck" style="margin-left:auto"><input type="checkbox" id="ipPast" ${S.ui.ipPast ? 'checked' : ''}><span class="t">지난 일정도</span></label></div>
-    <div class="tw"><table class="tb"><thead><tr><th>매장</th><th>구분</th><th>IP</th><th>기간</th><th class="n">일수</th><th>상태</th>${canIpEdit() ? '<th></th>' : ''}</tr></thead><tbody>
-    ${L.map(r => { const st = r.end < t ? '<span class="pill p-mute">종료</span>' : r.start <= t ? '<span class="pill p-bad">진행 중</span>' : `<span class="pill p-ok">D-${dDiff(t, r.start)}</span>`;
-      return `<tr><td class="nowrap"><span class="dot" style="background:${storeColor(r.store)};display:inline-block;margin-right:6px"></span>${esc(shortName(r.store))}</td><td class="nowrap">${esc(r.kind)}</td><td style="min-width:140px"><b>${esc(r.ip)}</b>${r.host ? ` <span class="muted">· ${esc(r.host)}</span>` : ''}${r.note ? `<div class="muted" style="font-size:12px">🔸 ${esc(r.note)}</div>` : ''}</td><td class="nowrap">${mdw(r.start)} ~ ${mdw(r.end)}</td><td class="n">${dDiff(r.start, r.end) + 1}</td><td>${st}</td>${canIpEdit() ? `<td><button class="btn sm" data-ipe="${r.id}">고치기</button></td>` : ''}</tr>`; }).join('') || `<tr><td colspan="7" class="muted">일정이 없습니다</td></tr>`}
+  const stHtml = r => r.end < t ? '<span class="pill p-mute">종료</span>' : r.start <= t ? '<span class="pill p-bad">진행 중</span>' : `<span class="pill p-ok">D-${dDiff(t, r.start)}</span>`;
+  const daysN = r => dDiff(r.start, r.end) + 1;
+  const cards = L.map(r => `<article class="ip-item">
+      <div class="ip-item-hd">
+        <span class="ip-item-store"><span class="dot" style="background:${storeColor(r.store)}"></span>${esc(shortName(r.store))}</span>
+        <span class="ip-item-kind">${esc(r.kind)}</span>
+        ${stHtml(r)}
+        ${edit ? `<button type="button" class="btn sm" data-ipe="${r.id}">고치기</button>` : ''}
+      </div>
+      <div class="ip-item-name">${esc(r.ip)}${r.host ? ` <span class="muted">· ${esc(r.host)}</span>` : ''}</div>
+      <div class="ip-item-meta">${mdw(r.start)} ~ ${mdw(r.end)} · ${daysN(r)}일</div>
+      ${r.note ? `<div class="ip-item-note">🔸 ${esc(r.note)}</div>` : ''}
+    </article>`).join('') || '<p class="muted">일정이 없습니다</p>';
+  const rows = L.map(r => `<tr><td class="nowrap"><span class="dot" style="background:${storeColor(r.store)};display:inline-block;margin-right:6px"></span>${esc(shortName(r.store))}</td><td class="nowrap">${esc(r.kind)}</td><td class="ip-nm"><b>${esc(r.ip)}</b>${r.host ? ` <span class="muted">· ${esc(r.host)}</span>` : ''}${r.note ? `<div class="muted" style="font-size:12px">🔸 ${esc(r.note)}</div>` : ''}</td><td class="nowrap">${mdw(r.start)} ~ ${mdw(r.end)}</td><td class="n">${daysN(r)}</td><td>${stHtml(r)}</td>${edit ? `<td><button type="button" class="btn sm" data-ipe="${r.id}">고치기</button></td>` : ''}</tr>`).join('') || `<tr><td colspan="${edit ? 7 : 6}" class="muted">일정이 없습니다</td></tr>`;
+  return `<div class="card ip-list"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">전체 일정표</h2>${edit ? '<button type="button" class="btn sm pri" id="ipAdd">+ 일정 추가</button>' : ''}</div>
+    <div class="ip-filters"><button type="button" class="chip ${f === 'all' ? 'on' : ''}" data-ipf="all">전체</button>${STORES.map(s => `<button type="button" class="chip ${f === s.id ? 'on' : ''}" data-ipf="${s.id}">${esc(shortName(s.id))}</button>`).join('')}<label class="ck"><input type="checkbox" id="ipPast" ${S.ui.ipPast ? 'checked' : ''}><span class="t">지난 일정도</span></label></div>
+    <div class="ip-cards">${cards}</div>
+    <div class="tw ip-tw"><table class="tb"><thead><tr><th>매장</th><th>구분</th><th>IP</th><th>기간</th><th class="n">일수</th><th>상태</th>${edit ? '<th></th>' : ''}</tr></thead><tbody>
+    ${rows}
     </tbody></table></div></div>`;
 }
 function ipView() {
@@ -1834,7 +1864,7 @@ const DEMO_SALES_PATCH = 'smg-demo-sales-patch';
 function persistDemoSalesPatch(st, date, rec) {
   try {
     const p = JSON.parse(localStorage.getItem(DEMO_SALES_PATCH) || '{}');
-    ((p[st] ||= {})[date.slice(0, 7)] ||= {})[date.slice(8)] = rec;
+    ((p[st] ||= {})[date.slice(0, 7)] ||= {})[date.slice(8)] = rec == null ? null : rec;
     localStorage.setItem(DEMO_SALES_PATCH, JSON.stringify(p));
   } catch (e) { }
 }
@@ -1844,7 +1874,11 @@ function applyDemoSalesPatches() {
     if (!p) return;
     for (const [st, months] of Object.entries(p)) for (const [ym, days] of Object.entries(months || {})) {
       const mon = ((S.sales[st] ||= {})[ym] ||= { days: {} });
-      mon.days = Object.assign(mon.days || {}, days);
+      mon.days = mon.days || {};
+      for (const [dd, rec] of Object.entries(days || {})) {
+        if (rec == null) delete mon.days[dd];
+        else mon.days[dd] = rec;
+      }
     }
   } catch (e) { }
 }
@@ -4983,6 +5017,7 @@ function salesView() {
   const how = sp.preset === 'custom' ? '직접 선택' : ((SALES_PRESETS.find(x => x.id === sp.preset) || {}).t || '오늘');
   return `${head('매출', `토스포스 매출리포트 기준 · ${S.stores.length > 1 ? '매장마다 마감일이 다릅니다 (아래 표)' : `${last ? `<b>${fd(last)} 마감</b>까지` : '아직 자료 없음'}${su.up ? ` · 마지막 올림 ${kst(su.up.at)} ${esc(whoText(su.up.by, su.up.co))}` : ''}`}`, `${canSettle() ? '<button class="btn" data-nav="mclose">월말 마감 보고서</button>' : ''}<button class="btn" id="posBtn">토스포스 파일 올리기</button><button class="btn" id="machBtn">자판기·기계 매출 올리기</button>`)}${freshTable(S.stores)}
   ${tossStatusCard(stores)}
+  ${upBatchCard(['토스포스 파일 올리기'])}
   ${grandTotal(sum, a, b, pa, pb, cur.s, pre.s, cr.label)}
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="flt">
@@ -5491,6 +5526,17 @@ async function popApplyRows(rows, src, ambRows) {
 }
 
 /* 토스포스 파일 */
+function posFileSummary(pv) {
+  const days = pv.days || [];
+  if (!days.length) return '';
+  const d1 = days[0].date, d2 = days[days.length - 1].date;
+  const fillN = days.filter(d => !d.exists).length, repN = days.filter(d => d.exists).length;
+  return `<p class="pos-sum">파일이 담은 기간 ${md2(d1)}${d1 !== d2 ? ' ~ ' + md2(d2) : ''} · ${fmt(days.length)}일 · 채워질 날짜 ${fmt(fillN)}일 · 교체될 날짜 ${fmt(repN)}일</p>
+    <p class="toss-hint">막아 두지 않습니다. 파일에 없는 날짜의 기존 자료는 그대로 둡니다.</p>`;
+}
+function posDayAlerts(pv) {
+  return (pv.days || []).map(d => `<div class="al"><span class="ic">${d.ok ? '✔' : '🔺'}</span><span class="tx"><b>${fd(d.date)}</b> 매출 ${won(d.s)} · ${fmt(d.p)}건 · 상품 ${d.items}종 ${fmt(d.q)}개${d.ok ? ' — 결제 합계와 상품 합계 일치' : ` — 🔺 결제 ${won(d.s)} ≠ 상품 ${won(d.si)}`}${d.exists ? '<br>🔸 이미 올린 날짜입니다. 저장하면 덮어씁니다.' : ''}</span></div>`).join('');
+}
 function posDrawer() {
   const pv = S.ui.posPreview;
   const pick = (pv && pv.store) || S.ui.tossSt || saleSt(S.stores)[0] || saleSt(myStores())[0];
@@ -5501,7 +5547,8 @@ function posDrawer() {
   </div>
   ${tossStatusInDrawer()}
   ${pv ? pv.err ? `<div class="note bad">🔺 ${esc(pv.err)}</div>` : `<div class="card"><h2>확인 · ${esc(storeName(pv.store))}</h2>
-    <div class="alerts">${pv.days.map(d => `<div class="al"><span class="ic">${d.ok ? '✔' : '🔺'}</span><span class="tx"><b>${fd(d.date)}</b> 매출 ${won(d.s)} · ${fmt(d.p)}건 · 상품 ${d.items}종 ${fmt(d.q)}개${d.ok ? ' — 결제 합계와 상품 합계 일치' : ` — 🔺 결제 ${won(d.s)} ≠ 상품 ${won(d.si)}`}${d.exists ? '<br>🔸 이미 올린 날짜입니다. 저장하면 덮어씁니다.' : ''}</span></div>`).join('')}
+    ${posFileSummary(pv)}
+    ${pv.days.length > 10 ? `<details class="posdays"><summary>날짜별 확인 ${fmt(pv.days.length)}일</summary><div class="alerts">${posDayAlerts(pv)}</div></details>` : `<div class="alerts">${posDayAlerts(pv)}</div>`}
     ${pv.match ? `<div class="al"><span class="ic">${pv.unmatched.length ? '🔸' : '✔'}</span><span class="tx">재고 차감: 상품 <b>${fmt(pv.matchN)}종</b> 찾음${pv.newDays.length ? ` · 뺄 수량 ${fmt(pv.matchQ)}개` : ''}${pv.unmatched.length ? ` · 못 찾은 상품 <b>${pv.unmatched.length}종</b> (${fmt(pv.unmatched.reduce((a, b) => a + b.q, 0))}개) — 아래에서 이어 주지 않으면 재고에서 빼지 않습니다` : ''}</span></div>` : ''}</div>
     ${pv.unmatched.length ? `<details class="posun" ${pv.unmatched.length <= 12 ? 'open' : ''}><summary>못 찾은 상품 ${pv.unmatched.length}종 모두 보기 · 상품 이어 주기</summary>
       <div class="tw"><table><thead><tr><th>POS 상품명</th><th class="n">판매</th><th>재고 상품으로 이어 주기</th></tr></thead><tbody>${pv.unmatched.map((u, i) => `<tr><td class="nm">${esc(u.name)}${u.multi ? '<div style="font-size:12px;color:var(--warn)">🔸 같은 이름 상품이 여러 개</div>' : ''}</td><td class="n">${fmt(u.q)}</td><td>${u.cands.length ? `<select class="inp" data-posln="${i}" aria-label="${esc(u.name)} 이을 상품"><option value="">— 빼지 않음 —</option>${u.cands.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.barcode || p.sku)} · 재고 ${fmt(stockOf(pv.store, p.id))}</option>`).join('')}</select>` : '<span class="muted" style="font-size:12px">비슷한 상품 없음 — 관리 › 상품 목록에 등록</span>'}</td></tr>`).join('')}</tbody></table></div>
@@ -5544,15 +5591,20 @@ async function readPos(f, store) { await needX();
       await rd.close();
       if (!wbs.length) throw new Error('zip 안에 xlsx 파일이 없습니다.');
     } else wbs = [XLSX.read(buf, { type: 'array' })];
-    const days = []; const items = {};
+    const payMap = {}, items = {}, seenItem = {};
     for (const wb of wbs) {
       if (!wb.Sheets['결제 합계'] || !wb.Sheets['상품 주문 합계']) throw new Error('토스포스 매출리포트가 아닙니다 (결제 합계·상품 주문 합계 시트가 없음).');
       const pay = XLSX.utils.sheet_to_json(wb.Sheets['결제 합계'], { header: 1, defval: '' });
-      for (const r of pay) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) days.push({ date: r[0], s: +r[1] || 0, p: +r[3] || 0 });
       const it = XLSX.utils.sheet_to_json(wb.Sheets['상품 주문 합계'], { header: 1, defval: '' });
-      for (const r of it) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) (items[r[0]] ||= []).push({ name: String(r[1]).trim(), ip: String(r[3]).trim() || '미분류', q: +r[4] || 0, s: +r[8] || 0 });
+      const inThis = {};
+      for (const r of pay) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) { payMap[r[0]] = { date: r[0], s: +r[1] || 0, p: +r[3] || 0 }; inThis[r[0]] = 1; }
+      for (const r of it) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) {
+        const d = r[0];
+        if (inThis[d] || !seenItem[d]) { items[d] = []; seenItem[d] = 1; inThis[d] = 1; }
+        (items[d] ||= []).push({ name: String(r[1]).trim(), ip: String(r[3]).trim() || '미분류', q: +r[4] || 0, s: +r[8] || 0 });
+      }
     }
-    days.sort((a, b) => a.date.localeCompare(b.date));
+    const days = Object.keys(payMap).sort().map(d => payMap[d]);
     for (const d of days) {
       const L = items[d.date] || []; d.items = L.length; d.q = L.reduce((a, b) => a + b.q, 0); d.si = L.reduce((a, b) => a + b.s, 0); d.ok = d.si === d.s; d.exists = !!dayRec(store, d.date); d.L = L;
     }
@@ -5569,16 +5621,21 @@ async function readPos(f, store) { await needX();
 async function savePos() {
   const pv = S.ui.posPreview; const st = pv.store;
   if (pv.deduct && pv.neg.length && !pv.negOk) { confirmDrawer('마이너스 재고 경고', `<p style="margin:0">재고가 마이너스가 되는 상품이 ${pv.neg.length}종 있습니다. 막아 두지 않습니다. 이대로 저장할까요?</p>`, '이대로 저장', () => { pv.negOk = true; savePos(); }); return; }
+  const effects = [];
+  const upAt = new Date().toISOString();
   for (const d of pv.days) {
+    const before = dayRec(st, d.date) ? JSON.parse(JSON.stringify(dayRec(st, d.date))) : null;
     const ip = {}, pr = {}; for (const x of d.L) { const a = ip[x.ip] ||= [0, 0]; a[0] += x.q; a[1] += x.s; const b = pr[x.name] ||= [0, 0, x.ip]; b[0] += x.q; b[1] += x.s; }
-    const rec = { s: d.s, p: d.p, q: d.q, ip, pr, up: { at: new Date().toISOString(), by: S.user.name, co: userCo(S.user), uid: S.user.uid, file: pv.file || '' } };
+    const rec = { s: d.s, p: d.p, q: d.q, ip, pr, up: { at: upAt, by: S.user.name, co: userCo(S.user), uid: S.user.uid, file: pv.file || '' } };
     await DB.saveSalesDay(st, d.date, rec);
     ((S.sales[st] ||= {})[d.date.slice(0, 7)] ||= { days: {} }).days[d.date.slice(8)] = rec;
+    effects.push({ type: 'salesDay', key: st + '|' + d.date, store: st, date: d.date, before, label: d.date, file: pv.file || '' });
   }
   if (pv.deduct && pv.newDays.length && pv.match.length) {
     const list = pv.match.filter(m => !pv.lastPos || m.date > pv.lastPos).map((m, i) => ({ id: 'p' + Date.now().toString(36) + i, date: m.date, store: st, type: '판매', pid: m.pid, qty: -m.q, memo: 'POS 판매', by: '자동(POS)', at: new Date().toISOString() }));
-    stampList(list); await DB.saveMoves(stampMoves(list, pv.file)); for (const m of list) { S.moves.push(m); applyStock(m); }
+    stampList(list); await DB.saveMoves(stampMoves(list, pv.file)); for (const m of list) { S.moves.push(m); applyStock(m); effects.push({ type: 'move', key: m.id, moveId: m.id, file: pv.file || '', label: m.date + ' POS 판매' }); }
   }
+  recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.length, effects });
   S.ui.posPreview = null; S.ui.drawer = null; toast(`매출 ${pv.days.length}일치를 저장했습니다`);
 }
 async function readBook(f) { await needX();
