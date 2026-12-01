@@ -1079,7 +1079,7 @@ function onhandOfPopItem(it) {
   const bc = it.barcode || it.bc || it.code;
   const p = bc && typeof productByBarcode === 'function' ? productByBarcode(String(bc)) : null;
   if (p) return stockOf(S.stores[0], p.id);
-  const hits = it.name ? (S.byName[norm(it.name)] || []) : [];
+  const hits = it.name ? (nameHits(it.name)) : [];
   if (hits.length === 1) return stockOf(S.stores[0], hits[0].id);
   return null;
 }
@@ -1141,7 +1141,7 @@ function ensureProduct(r) {
   let p = bc && typeof productByBarcode === 'function' ? productByBarcode(bc) : null;
   if (!p && r.pid && S.P[r.pid]) p = S.P[r.pid];
   if (!p && sku) { const hits = findProduct(sku) || []; if (hits.length) p = hits[0]; }
-  if (!p && name && name !== '이름 없음') { const hits = S.byName[norm(name)] || []; if (hits.length) p = hits[0]; }
+  if (!p && name && name !== '이름 없음') { const hits = nameHits(name); if (hits.length === 1) p = hits[0]; }
   if (p) return { prod: p, created: false };
   const id = bc || ('n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
   const ip = typeof fileIp === 'function' ? fileIp(r.ip, name) : { ip: r.ip || '', cat: r.cat || '' };
@@ -1468,7 +1468,8 @@ function exactHit(r) {
   const hit = (S.products || []).filter(p => p.name === name);
   if (hit.length === 1) return hit[0];
   if (hit.length > 1) return { multi: true };
-  return null;
+  const soft = matchSaleProduct(name, { barcode: r.bc, sku: r.sku || r.idCode || r.code });
+  return soft || null;
 }
 async function stockUpload(kind, file) {
   const x = await stockReadFile(file, 'plan');
@@ -2949,7 +2950,7 @@ function readTable(rows, qtyPref) {
     if (!name && !bc && !sku) continue;
     if (/^(합계|총계|소계|total)/i.test(name) && !bc && !sku) continue;
     const num = v => { const t = String(v ?? '').replace(/[,원\s]|개$|ea$|pcs$/gi, ''); if (t === '') return null; const n = Number(t); return isNaN(n) ? null : n; };
-    let cand = bc ? findProduct(bc) : []; if (!cand.length && sku) cand = findProduct(sku); if (!cand.length && name) cand = S.byName[norm(name)] || [];
+    let cand = bc ? findProduct(bc) : []; if (!cand.length && sku) cand = findProduct(sku); if (!cand.length && name) cand = nameHits(name);
     out.push({ line: i + 1, name, bc, sku, qty: num(g('qty')), price: num(g('price')), ip: g('ip'), pid: cand.length === 1 ? cand[0].id : '', multi: cand.length > 1 });
   }
   return { rows: out, header: det.r + 1 };
@@ -3772,7 +3773,7 @@ function importRows(rows, src, over) {
     let cand = []; let how = '';
     if (bc) { cand = findProduct(bc); how = '바코드'; }
     if (!cand.length && sku) { cand = findProduct(sku); how = '품번'; }
-    if (!cand.length && name) { cand = S.byName[norm(name)] || []; how = '상품명'; }
+    if (!cand.length && name) { cand = nameHits(name); how = '상품명'; }
     if (!cand.length && name && norm(name).length >= 4) { const k = norm(name); cand = S.products.filter(p => { const q = norm(p.name); return q.length >= 4 && (q.endsWith(k) || k.endsWith(q)); }).slice(0, 6); how = '비슷한 이름'; }
     const row = { line: i + 1, name, bc, sku, qty, memo: g('memo'), how, cand: cand.map(p => p.id), pid: cand.length === 1 ? cand[0].id : '', st: '' };
     if (!(qty > 0)) row.st = 'qty';
@@ -3838,7 +3839,7 @@ function countMatchRow(r) {
   const name = r.name || '', bc = foldText(r.bc || '').replace(/\s/g, ''), sku = r.sku || '';
   let cand = bc ? findProduct(bc) : [];
   if (!cand.length && sku) cand = findProduct(sku);
-  if (!cand.length && name) cand = S.byName[norm(name)] || [];
+  if (!cand.length && name) cand = nameHits(name);
   if (!cand.length && name) { const hit = (S.byLoose || {})[looseKey(name)] || []; const seen = new Set(); cand = hit.filter(p => !seen.has(p.id) && seen.add(p.id)); }
   return { ...r, bc, pid: cand.length === 1 ? cand[0].id : '', multi: cand.length > 1 };
 }
@@ -5592,9 +5593,10 @@ function posDrawer() {
 function posRecalc(pv) {
   const store = pv.store, match = [], un = {};
   for (const d of pv.days) for (const x of d.L) {
-    const lk = pv.links[x.name]; const c = lk ? [S.P[lk]] : S.byName[norm(x.name)];
-    if (lk || (c && c.length === 1 && (S.stock[store] || {})[c[0].id] != null)) match.push({ date: d.date, pid: c[0].id, q: x.q });
-    else { const u = un[x.name] ||= { name: x.name, q: 0, n: d.date, multi: c && c.length > 1 ? c : null }; u.q += x.q; }
+    const lk = pv.links[x.name];
+    const hit = (lk && S.P[lk]) || matchSaleProduct(x.name);
+    if (hit) match.push({ date: d.date, pid: hit.id, q: x.q });
+    else { const c = S.byName[norm(x.name)]; const u = un[x.name] ||= { name: x.name, q: 0, n: d.date, multi: c && c.length > 1 ? c : null }; u.q += x.q; }
   }
   const nn = s => norm(s).replace(/^\(.*?\)|\d+(호|번|종)?$/g, '');
   for (const u of Object.values(un)) {
@@ -5627,9 +5629,10 @@ async function readPos(f, store) { await needX();
       const it = XLSX.utils.sheet_to_json(wb.Sheets['상품 주문 합계'], { header: 1, defval: '' });
       const inThis = {};
       for (const r of pay) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) { payMap[r[0]] = { date: r[0], s: +r[1] || 0, p: +r[3] || 0 }; inThis[r[0]] = 1; }
+      const started = {};
       for (const r of it) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) {
         const d = r[0];
-        if (inThis[d] || !seenItem[d]) { items[d] = []; seenItem[d] = 1; inThis[d] = 1; }
+        if (!started[d] && (inThis[d] || !seenItem[d])) { items[d] = []; seenItem[d] = 1; inThis[d] = 1; started[d] = 1; }
         (items[d] ||= []).push({ name: String(r[1]).trim(), ip: String(r[3]).trim() || '미분류', q: +r[4] || 0, s: +r[8] || 0 });
       }
     }
@@ -6672,6 +6675,71 @@ const SM = (() => {
 const FIELD_T = { name: '상품명', barcode: '바코드', sku: '품번', qty: '수량', option: '옵션', price: '판매가', date: '날짜', memo: '메모', ip: 'IP' };
 S.maps = S.maps || {};
 try { Object.assign(S.maps, JSON.parse(localStorage.getItem('smg-import-maps') || '{}')); } catch (e) { }
+S.saleAlias = S.saleAlias || {};
+try { Object.assign(S.saleAlias, JSON.parse(localStorage.getItem('smg-sale-alias') || '{}')); } catch (e) { }
+function saleKey(s) {
+  let t = foldText(s || '');
+  t = t.replace(/^에바30주년팝업_/, '');
+  // 입고 파일 IP 접두어: AOT_26_, ES_26_, HQ_26_, JJK_26_ 등 (영문·숫자+밑줄)
+  t = t.replace(/[A-Za-z][A-Za-z0-9]*_\d+_/g, '');
+  const labels = new Set();
+  const addLab = v => { const t = foldText(v || ''); if (t) labels.add(t); };
+  (S.products || []).forEach(p => addLab(p.ip));
+  if (typeof ipPlan === 'function') (ipPlan() || []).forEach(r => { addLab(r.ip); (r.cats || []).forEach(addLab); (typeof catsOf === 'function' ? catsOf(r) : []).forEach(addLab); });
+  if (typeof PLAN_CATS !== 'undefined') Object.entries(PLAN_CATS).forEach(([k, arr]) => { addLab(k); (arr || []).forEach(addLab); });
+  if (typeof catAliases === 'function') [...labels].forEach(lab => catAliases(lab).forEach(addLab));
+  [...labels].filter(Boolean).sort((a, b) => b.length - a.length).forEach(lab => {
+    t = t.replace(new RegExp('^' + lab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), '');
+  });
+  return t.toLowerCase().replace(/[\s\[\]()（）!_\-.,~·&/\n\r]/g, '');
+}
+function nameHits(name) {
+  const exact = (S.byName && S.byName[norm(name)]) || [];
+  if (exact.length) return exact;
+  const one = matchSaleProduct(name);
+  return one ? [one] : [];
+}
+function matchSaleProduct(name, opt) {
+  const aliases = S.saleAlias || {};
+  const raw = String(name || '').trim();
+  const k = saleKey(raw);
+  const aliasPid = aliases[raw] || aliases[k] || aliases[norm(raw)];
+  if (aliasPid && S.P[aliasPid]) return S.P[aliasPid];
+  const bc = String((opt && (opt.barcode || opt.bc || opt.sku)) || '').replace(/\D/g, '');
+  if (bc) {
+    const hits = (S.byCode && (S.byCode[bc] || S.byCode[bc.toLowerCase()])) || [];
+    if (hits.length === 1) return hits[0];
+    const one = (S.products || []).filter(p => p.barcode === bc || p.id === bc || p.sku === bc);
+    if (one.length === 1) return one[0];
+  }
+  let pool = S.products || [];
+  if (opt && opt.ipPlan) {
+    const sub = pool.filter(p => catMatch(opt.ipPlan, p.ip || '') || /AOT_?26|^AOT-/i.test(p.name || '') || /AOT_?26|^AOT-/i.test(p.id || '') || /AOT_?26|^AOT-/i.test(p.sku || ''));
+    if (sub.length) pool = sub;
+  }
+  if (!k) return null;
+  const exact = pool.filter(p => saleKey(p.name) === k || saleKey(p.sku || '') === k || saleKey(p.id) === k);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const contain = pool.filter(p => { const pk = saleKey(p.name); return pk && pk.includes(k); });
+  if (contain.length === 1) return contain[0];
+  if (contain.length > 1) {
+    contain.sort((a, b) => saleKey(b.name).length - saleKey(a.name).length);
+    if (saleKey(contain[0].name).length > saleKey(contain[1].name).length) return contain[0];
+    return null;
+  }
+  return null;
+}
+async function saveSaleAlias(name, pid) {
+  if (!name || !pid || !S.P[pid]) { toast('연결할 상품을 고르세요'); return; }
+  S.saleAlias = S.saleAlias || {};
+  S.saleAlias[saleKey(name)] = pid;
+  S.saleAlias[String(name).trim()] = pid;
+  try { localStorage.setItem('smg-sale-alias', JSON.stringify(S.saleAlias)); } catch (e) { }
+  if (DB.saveSaleAlias) await DB.saveSaleAlias(S.saleAlias).catch(e => toast('별칭을 저장하지 못했습니다: ' + e.message));
+  toast('연결했습니다. 이제 이 이름은 판매 차감에 들어갑니다.');
+  render();
+}
 async function saveImportMap(sig, m) {
   S.maps[sig] = m; try { localStorage.setItem('smg-import-maps', JSON.stringify(S.maps)); } catch (e) { }
   if (DB.saveImportMap) await DB.saveImportMap(sig, m).catch(e => toast('양식을 저장하지 못했습니다: ' + e.message));
@@ -6732,6 +6800,7 @@ function catAliases(s) {
   if (noMp && noMp !== raw) out.push(noMp);
   const short = noMp.replace(/\s*(The Final Season|Light & Shadow|\d+\s*\([^)]*\)|제?\s*\d+\s*기)\s*$/i, '').replace(/\s+\d+\s*$/, '').trim();
   if (short && short !== noMp) out.push(short);
+  if (/진격의\s*거인|AOT_?26/i.test(raw + ' ' + noMp + ' ' + short)) { ['진격의 거인', 'AOT_26'].forEach(x => { if (!out.some(y => norm(y) === norm(x))) out.push(x); }); }
   return out;
 }
 function catKeys(s) {
@@ -6778,15 +6847,14 @@ function nearbyUnmatchedCats(st, r, a, b) {
 const collabAt = (st, cat, d) => ipPlan().some(r => r.store === st && r.start <= d && d <= r.end && catMatch(r, cat));
 function stockAt(st, pid, d) { let q = stockOf(st, pid); for (const m of S.moves) if (m.store === st && m.pid === pid && m.date > d) q -= m.qty; return q; }
 function collabCalc(st, r, a, b) {
-  const pids = new Set(S.products.filter(p => catMatch(r, p.ip || '')).map(p => p.id));
-  const inP = {}, sold = {}, etc = {}, etcList = [];
+  const pids = new Set(S.products.filter(p => catMatch(r, p.ip || '') || (catMatch(r, '진격의 거인') && /AOT_?26|^AOT-/i.test([p.ip, p.name, p.id, p.sku].join(' ')))).map(p => p.id));
+  const inP = {}, etc = {}, etcList = [];
   for (const m of S.moves) {
     if (m.store !== st || !pids.has(m.pid) || m.date > b) continue;
     if (m.type === '입고') inP[m.pid] = (inP[m.pid] || 0) + m.qty;
-    else if (m.type === '판매') sold[m.pid] = (sold[m.pid] || 0) - m.qty;
+    else if (m.type === '판매') continue;
     else { etc[m.pid] = (etc[m.pid] || 0) + m.qty; etcList.push(m); }
   }
-  // 토스포스 매출 (기간 안, 이 IP 카테고리)
   const pos = {}; let posS = 0, posQ = 0;
   const ipAll = {}; let colS = 0, permS = 0, colQ = 0, permQ = 0;
   for (let d = a; d <= b; d = addDays(d, 1)) {
@@ -6794,16 +6862,32 @@ function collabCalc(st, r, a, b) {
     for (const [nm, [q, s, ip]] of Object.entries(rec.pr || {})) if (catMatch(r, ip)) { const x = pos[nm] ||= { q: 0, s: 0 }; x.q += q; x.s += s; posS += s; posQ += q; }
     for (const [ip, [q, s]] of Object.entries(rec.ip || {})) { const c = collabAt(st, ip, d); const x = ipAll[ip] ||= { q: 0, s: 0, c: false }; x.q += q; x.s += s; x.c = x.c || c; if (c) { colS += s; colQ += q; } else { permS += s; permQ += q; } }
   }
-  const rows = [...pids].filter(pid => inP[pid] || sold[pid] || etc[pid] || stockOf(st, pid) || pos[S.P[pid].name]).map(pid => {
-    const p = S.P[pid], ps = pos[p.name] || { q: 0, s: 0 }; const i = inP[pid] || 0, so = sold[pid] || 0, e = etc[pid] || 0, now = stockAt(st, pid, b);
-    return { pid, p, in: i, sold: so, etc: e, now, rest: now - (i - so + e), rate: i ? so / i * 100 : null, ps };
+  const tossSold = {}, tossSales = {}, unmatched = [];
+  for (const [nm, x] of Object.entries(pos)) {
+    const hit = matchSaleProduct(nm, { ipPlan: r });
+    if (hit) {
+      pids.add(hit.id);
+      tossSold[hit.id] = (tossSold[hit.id] || 0) + x.q;
+      tossSales[hit.id] = (tossSales[hit.id] || 0) + x.s;
+    } else unmatched.push({ name: nm, q: x.q, s: x.s });
+  }
+  unmatched.sort((x, y) => y.s - x.s || y.q - x.q);
+  const rows = [...pids].filter(pid => S.P[pid] && (inP[pid] || tossSold[pid] || etc[pid] || stockOf(st, pid))).map(pid => {
+    const p = S.P[pid], so = tossSold[pid] || 0, ps = { q: so, s: tossSales[pid] || 0 };
+    const i = inP[pid] || 0, e = etc[pid] || 0, now = i - so + e;
+    return { pid, p, in: i, sold: so, etc: e, now, rest: 0, rate: i ? so / i * 100 : null, ps };
   }).sort((x, y) => y.sold - x.sold || y.ps.s - x.ps.s);
   const T = rows.reduce((t, x) => ({ in: t.in + x.in, sold: t.sold + x.sold, etc: t.etc + x.etc, now: t.now + x.now, rest: t.rest + x.rest }), { in: 0, sold: 0, etc: 0, now: 0, rest: 0 });
-  const inNames = new Set(rows.filter(x => x.in > 0).map(x => x.p.name));
+  const inPids = new Set(rows.filter(x => x.in > 0).map(x => x.pid));
   const split = { inS: 0, inQ: 0, inN: 0, noS: 0, noQ: 0, noN: 0, noList: [] };
-  for (const [nm, x] of Object.entries(pos)) { if (inNames.has(nm)) { split.inS += x.s; split.inQ += x.q; split.inN++; } else { split.noS += x.s; split.noQ += x.q; split.noN++; split.noList.push([nm, x]); } }
+  for (const [nm, x] of Object.entries(pos)) {
+    const hit = matchSaleProduct(nm, { ipPlan: r });
+    if (hit && inPids.has(hit.id)) { split.inS += x.s; split.inQ += x.q; split.inN++; }
+    else { split.noS += x.s; split.noQ += x.q; split.noN++; split.noList.push([nm, x]); }
+  }
   split.noList.sort((x, y) => y[1].s - x[1].s);
-  return { rows, T, posS, posQ, split, ipAll, colS, permS, colQ, permQ, etcList: etcList.filter(m => m.date >= addDays(a, -30)).sort((x, y) => x.date.localeCompare(y.date)) };
+  const unQ = unmatched.reduce((a, x) => a + x.q, 0), unS = unmatched.reduce((a, x) => a + x.s, 0);
+  return { rows, T, posS, posQ, split, ipAll, colS, permS, colQ, permQ, unmatched, unQ, unS, etcList: etcList.filter(m => m.date >= addDays(a, -30)).sort((x, y) => x.date.localeCompare(y.date)) };
 }
 function collabView() {
   const mine = S.stores.filter(s => myStores().includes(s)); const st0 = S.ui.cb && mine.includes(S.ui.cb.store) ? S.ui.cb.store : mine[0];
@@ -6837,6 +6921,13 @@ function collabView() {
     ${sp.noList.length ? `<div class="muted" style="font-size:12.5px;margin-top:8px">🔸 입고 기록 없이 팔린 상품: ${sp.noList.slice(0, 5).map(([n, x]) => `${esc(n.replace(/^에바30주년팝업_/, ''))} ${fmt(x.q)}개`).join(' · ')}${sp.noList.length > 5 ? ` 외 ${sp.noList.length - 5}종` : ''} — 입고 등록이 빠졌거나 상품 목록에 없는 이름입니다.</div>` : ''}</div>`;
   const etc = `<div class="card"><h2>기타 내역 <span class="r">이동 · 창고 · 반품 · 폐기 · 실사 조정</span></h2>${R.etcList.length ? `<div class="tw"><table><thead><tr><th>날짜</th><th>구분</th><th>상품명</th><th class="n">수량</th><th class="hide-s">메모</th></tr></thead><tbody>
     ${R.etcList.map(m => `<tr><td class="nowrap num">${md(m.date)}</td><td>${typePill(m.type)}</td><td class="nm">${esc((S.P[m.pid] || {}).name || m.pid)}</td><td class="n"><b>${m.qty > 0 ? '+' : ''}${fmt(m.qty)}</b></td><td class="hide-s muted">${esc(m.memo || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">기타 내역 없음 — 입고와 판매 차감만 있습니다</div>'}</div>`;
+  const unQ = R.unQ || 0, unS = R.unS || 0, unList = R.unmatched || [];
+  const picks = (S.products || []).filter(p => catMatch(r, p.ip || '') || (catMatch(r, '진격의 거인') && /AOT_?26|^AOT-/i.test([p.ip, p.name, p.id, p.sku].join(' ')))).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ko'));
+  const un = unList.length ? `<div class="card"><h2>미연결 상품 <span class="r">${unList.length}종 · ${fmt(unQ)}개 · ${fmt(unS)}원</span></h2>
+    <p class="src">토스 상품명과 입고 상품명이 달라 판매 차감에 넣지 않았습니다. 아래에서 상품을 고르고 연결하면 이후 자동으로 차감합니다. 다른 작업은 막히지 않습니다. 토스 판매 ${fmt(R.posQ)}개 중 ${fmt(R.T.sold)}개는 자동 연결, ${fmt(unQ)}개는 미연결입니다.</p>
+    <div class="tw"><table><thead><tr><th>토스 상품명</th><th class="n">수량</th><th class="n">매출</th><th>입고 상품 연결</th></tr></thead><tbody>
+    ${unList.map((u, i) => `<tr><td class="nm">${esc((u.name || '').replace(/^에바30주년팝업_/, '').replace(/\n/g, ' '))}</td><td class="n">${fmt(u.q)}</td><td class="n">${fmt(u.s)}</td><td><div class="row" style="gap:6px;flex-wrap:wrap"><select class="inp" id="sa_${i}" aria-label="연결할 상품"><option value="">고르기</option>${picks.map(p => `<option value="${esc(p.id)}">${esc((p.name || '').replace(/^에바30주년팝업_/, ''))}</option>`).join('')}</select><button type="button" class="btn pri" data-salink="${i}" data-saname="${esc(u.name)}">연결</button></div></td></tr>`).join('')}
+    </tbody></table></div></div>` : '';
   const sku = `<div class="card"><h2>상품별 <span class="r">${R.rows.length}종 · 판매 많은 순</span></h2><div class="tw"><table class="cbsku"><thead><tr><th>상품명</th><th class="n">입고</th><th class="n">판매</th><th class="n hide-s">기타</th><th class="n">현재고</th><th class="n">판매율</th><th class="n hide-s">매출</th></tr></thead><tbody>
     ${R.rows.map(x => `<tr data-pid="${x.pid}"><td class="nm">${esc(x.p.name.replace(/^에바30주년팝업_/, ''))}<div class="muted code" style="font-size:11.5px">${esc(x.p.sku || x.p.barcode || '')}</div></td><td class="n">${fmt(x.in)}</td><td class="n"><b>${fmt(x.sold)}</b></td><td class="n hide-s">${x.etc ? fmt(x.etc) : '-'}</td><td class="n ${x.now < 0 ? 'qty-neg' : ''}"><b>${fmt(x.now)}</b>${x.now === 0 ? ' <span class="pill p-mute">품절</span>' : ''}</td><td class="n">${x.rate == null ? '-' : x.rate.toFixed(1) + '%'}</td><td class="n hide-s">${fmt(x.ps.s)}</td></tr>`).join('')}
     </tbody><tfoot><tr class="tot"><td>합계</td><td class="n">${fmt(T.in)}</td><td class="n">${fmt(T.sold)}</td><td class="n hide-s">${fmt(T.etc)}</td><td class="n">${fmt(T.now)}</td><td class="n">${T.in ? (T.sold / T.in * 100).toFixed(1) + '%' : '-'}</td><td class="n hide-s">${fmt(R.rows.reduce((s, x) => s + x.ps.s, 0))}</td></tr></tfoot></table></div></div>`;
@@ -6852,7 +6943,7 @@ function collabView() {
   // 일별 콜라보 매출 흐름
   const pts = []; for (let d = a; d <= (b < last ? b : last); d = addDays(d, 1)) { const rec = dayRec(st0, d); let s = 0, q = 0; if (rec) for (const [ip, [qq, ss]] of Object.entries(rec.ip || {})) if (catMatch(r, ip)) { s += ss; q += qq; } pts.push(dayPt(d, s, ` · ${fmt(q)}개`)); }
   const trend = pts.length > 1 ? `<div class="card"><h2>일별 콜라보 매출</h2>${lineChart(pts, { aria: r.ip + ' 일별 매출' })}</div>` : '';
-  return top + eq.replace(/<span class="op">(.)<\/span>(\s*)<div class="eqi( res)?"><span class="k">/g, '<span class="op">$1</span>$2<div class="eqi$3"><span class="k"><i class="opm">$1</i>') + collabForecast(st0, r, a, b, R) + split + trend + sku + etc + cvp + rank;
+  return top + eq.replace(/<span class="op">(.)<\/span>(\s*)<div class="eqi( res)?"><span class="k">/g, '<span class="op">$1</span>$2<div class="eqi$3"><span class="k"><i class="opm">$1</i>') + collabForecast(st0, r, a, b, R) + split + un + trend + sku + etc + cvp + rank;
 }
 function bind() {
   const ibActPaste = document.getElementById('ibActPaste');
@@ -6890,6 +6981,7 @@ function bind() {
     }
     const t = ev.target.closest('button,[data-pid],[data-cmpk],[data-hdip],label,input'); if (!t) return;
     const d = t.dataset;
+    if (d.salink != null) { const sel = document.getElementById('sa_' + d.salink); const pid = sel && sel.value; await saveSaleAlias(d.saname || '', pid); return; }
     if (d.actgo === 'plan' || t.id === 'popPlanBtn' || t.id === 'ibPlanGo' || t.id === 'prPlanGo') { openPlanReg(S.view); return; }
     if (d.actgo === 'stock' || t.id === 'popStockBtn' || t.id === 'ibStockGo' || t.id === 'prStockGo') { openOnhandReg(S.view); return; }
     if (d.uprows) { openUpRows(d.uprows); return; }
@@ -7199,6 +7291,7 @@ function bind() {
     if (t.id === 'posDeduct' && S.ui.posPreview) { S.ui.posPreview.deduct = t.checked; render(); return; }
     if (t.id === 'posNegOk' && S.ui.posPreview) { S.ui.posPreview.negOk = t.checked; render(); return; }
     if (d.posln != null && S.ui.posPreview) { const pv = S.ui.posPreview, u = pv.unmatched[+d.posln]; if (t.value) pv.links[u.name] = t.value; else delete pv.links[u.name]; posRecalc(pv); render(); return; }
+    if (d.salink != null) { const sel = document.getElementById('sa_' + d.salink); const pid = sel && sel.value; saveSaleAlias(d.saname || '', pid); return; }
     if (d.zpw) { S.zipPw[d.zpw] = t.value; if (DB.saveZip) DB.saveZip(S.zipPw).then(() => toast('비밀번호를 저장했습니다')); else render(); return; }
   };
   const fq = $('#fq'); if (fq) fq.oninput = debounce(() => { S.ui.fq = fq.value; rerenderKeep('#fq'); });
@@ -7435,7 +7528,7 @@ document.addEventListener('change', ev => {
   if (p && t.dataset.sved != null) { const r = p.rows[+t.dataset.sved]; r.venue = t.value; r.venueKey = schedVenueKey(t.value); r.type = schedTypeOf(r.venue, r.title, r.section || ''); return; }
   if (p && t.dataset.stit != null) { const r = p.rows[+t.dataset.stit]; r.title = t.value; r.type = schedTypeOf(r.venue, r.title, r.section || ''); return; }
   const f = S.ui.ibForm; if (!f || !f.parsed || t.dataset.ibn == null) return;
-  const r = f.parsed[+t.dataset.ibn]; if (!r) return; let cand = r.bc ? findProduct(r.bc) : []; if (!cand.length && r.sku) cand = findProduct(r.sku); if (!cand.length && r.name) cand = S.byName[norm(r.name)] || []; r.pid = cand.length === 1 ? cand[0].id : ''; render();
+  const r = f.parsed[+t.dataset.ibn]; if (!r) return; let cand = r.bc ? findProduct(r.bc) : []; if (!cand.length && r.sku) cand = findProduct(r.sku); if (!cand.length && r.name) cand = nameHits(r.name); r.pid = cand.length === 1 ? cand[0].id : ''; render();
 });
 // 컴퓨터: 캡처 후 Ctrl+V / 사진 끌어 놓기 → 입고 예정 등록 화면이면 바로 읽기
 document.addEventListener('paste', ev => {
@@ -7660,7 +7753,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { S, render, esc, needX, head, tossWindowStart, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { S, render, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
