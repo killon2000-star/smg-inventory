@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-01 19:40';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-01 20:45';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -159,8 +159,23 @@ const DemoBackend = {
   async saveUplog(row) { S.uplog = [row, ...(S.uplog || []).filter(x => x.id !== row.id)].slice(0, 400); try { localStorage.setItem('smg-uplog', JSON.stringify(S.uplog)); } catch (e) {} return true; },
   async replaceSchedules() { return true; },
   async saveInbound(ib) { S.inbounds = S.inbounds || []; const i = S.inbounds.findIndex(x => x.id === ib.id); const copy = JSON.parse(JSON.stringify(ib)); if (i >= 0) S.inbounds[i] = copy; else S.inbounds.push(copy); try { localStorage.setItem('smg-inbounds-demo', JSON.stringify(S.inbounds)); } catch (e) {} return true; },
-  async saveInboundSchedule(doc) { S.ibSchedules = S.ibSchedules || {}; S.ibSchedules[doc.store] = doc; try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules)); } catch (e) {} return true; },
-  async deleteInboundSchedule(id) { if (S.ibSchedules) delete S.ibSchedules[id]; try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules || {})); } catch (e) {} return true; },
+  async refreshInboundSchedule(st) { return !!(S.ibSchedules && S.ibSchedules[st || 'suwon'] && ((S.ibSchedules[st || 'suwon'].rows || []).length)); },
+  async saveInboundSchedule(doc, opt) {
+    const id = doc && doc.store;
+    const prevN = (((S.ibSchedules || {})[id] || {}).rows || []).length;
+    const nextN = (doc && doc.rows || []).length;
+    if (prevN > 0 && nextN === 0 && !(opt && opt.allowEmpty)) throw new Error('빈 일정으로 덮어쓰지 않았습니다. 지금 일정은 그대로입니다.');
+    S.ibSchedules = S.ibSchedules || {}; S.ibSchedules[id] = doc;
+    try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules)); } catch (e) {}
+    return true;
+  },
+  async deleteInboundSchedule(id) {
+    const prevN = (((S.ibSchedules || {})[id] || {}).rows || []).length;
+    if (prevN > 0) throw new Error('등록된 입고 일정을 통째로 지우지 않습니다.');
+    if (S.ibSchedules) delete S.ibSchedules[id];
+    try { localStorage.setItem('smg-ibsched-demo', JSON.stringify(S.ibSchedules || {})); } catch (e) {}
+    return true;
+  },
 };
 function demoUsers() {
   const all = STORES.map(s => s.id);

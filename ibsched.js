@@ -108,17 +108,28 @@
     if (S.mode !== 'demo') return;
     try { localStorage.setItem(DEMO_KEY, JSON.stringify(S.ibSchedules || {})); } catch (e) { }
   }
-  async function ibsSave(doc) {
+  async function ibsSave(doc, opt) {
     const st = doc.store || ibsStore();
     doc.store = st;
     doc.updatedAt = new Date().toISOString();
     doc.updatedBy = (S.user || {}).name || '';
+    const _db = getDB();
+    if (_db && _db.saveInboundSchedule) {
+      try { await _db.saveInboundSchedule(JSON.parse(JSON.stringify(doc)), opt); }
+      catch (e) { toast('일정 저장에 실패했습니다: ' + (e.message || e)); throw e; }
+    }
     S.ibSchedules = S.ibSchedules || {};
     S.ibSchedules[st] = doc;
     ibsPersistDemo();
-    const _db = getDB(); if (_db && _db.saveInboundSchedule) {
-      try { await _db.saveInboundSchedule(JSON.parse(JSON.stringify(doc))); } catch (e) { toast('일정 저장에 실패했습니다: ' + (e.message || e)); }
-    }
+  }
+  async function ibsRefreshFromServer() {
+    const st = ibsStore();
+    const _db = getDB();
+    if (!_db || !_db.refreshInboundSchedule || (S.mode === 'demo')) return false;
+    try {
+      const ok = await _db.refreshInboundSchedule(st);
+      return !!ok;
+    } catch (e) { return false; }
   }
 
   function nz(s) { return String(s ?? '').replace(/[\s\n\r\t()（）\[\]{}:·.\-_/]/g, '').toLowerCase(); }
@@ -678,7 +689,13 @@
       b.status = 'reverted';
       eff.reverted = true;
     }
-    await ibsSave(doc);
+    const empty = !(doc.rows || []).length;
+    try {
+      await ibsSave(doc, { allowEmpty: empty && !onlyWarns, recordHistory: !onlyWarns, why: onlyWarns ? '문제 행 삭제' : '이 파일 등록 취소' });
+    } catch (e) { return; }
+    if (typeof logUp === 'function' && !onlyWarns) {
+      try { logUp({ button: MENU, file: (b && b.file) || '', action: '등록 취소', note: empty ? '일정이 비었습니다. 이전 일정은 기록에 남겼습니다.' : ((doc.rows || []).length + '행으로 되돌림') }); } catch (e) {}
+    }
     if (typeof loadUpBatches === 'function') {
       loadUpBatches();
       const u = (S.upBatches || []).find(x => x.id === id);
@@ -692,7 +709,7 @@
         if (typeof persistUpBatches === 'function') persistUpBatches();
       }
     }
-    toast(onlyWarns ? '문제 행을 지웠습니다.' : '이 파일 등록을 취소했습니다.');
+    toast(onlyWarns ? '문제 행을 지웠습니다.' : (empty ? '이 파일 등록을 취소했습니다. 이전 일정은 기록에 남겼습니다.' : '이 파일 등록을 취소했습니다.'));
     render();
   }
 
@@ -718,7 +735,8 @@
     const b = (doc.batches || []).find(x => (x.effects || []).indexOf(e) >= 0);
     if (b) b.status = 'reverted';
     e.reverted = true;
-    ibsSave(doc);
+    const empty = !(doc.rows || []).length;
+    ibsSave(doc, { allowEmpty: empty, recordHistory: true, why: '등록 취소' });
     return true;
   }
 
@@ -805,6 +823,19 @@
   function ibsView() {
     ibsLoadDemo();
     const doc = ibsDoc();
+    if ((doc.rows || []).length) { S.ui.ibSchedRefreshing = false; }
+    else if (S.mode === 'live' && !S.ui.ibSchedRefreshing) {
+      S.ui.ibSchedRefreshing = true;
+      (async () => {
+        for (let i = 0; i < 3; i++) {
+          const ok = await ibsRefreshFromServer();
+          const rows = (((S.ibSchedules || {})[ibsStore()] || {}).rows || []).length;
+          if (ok && rows) { S.ui.ibSchedRefreshing = false; if (S.ui) S.ui.ibSchedLoadErr = ''; render(); return; }
+          await new Promise(r => setTimeout(r, 400 * (i + 1)));
+        }
+        S.ui.ibSchedRefreshing = false;
+      })();
+    }
     const rows = doc.rows || [];
     const { map, order } = ibsByDate(rows);
     const items = rows.length;
@@ -895,7 +926,7 @@
         <div class="ibs-week"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span><span class="sun">일</span></div>
         <div class="ibs-grid">${cal}</div>
       </div>
-      <div class="ibs-list">${cards || '<p class="src">엑셀을 올리면 날짜별 일정이 여기에 보입니다. 물류 일정 탭이 있으면 자동으로 찾습니다.</p>'}</div>
+      <div class="ibs-list">${(S.ui && S.ui.ibSchedLoadErr) ? '<div class="note warn">🔸 ' + esc(S.ui.ibSchedLoadErr) + '</div>' : ''}${cards || '<p class="src">엑셀을 올리면 날짜별 일정이 여기에 보입니다. 물류 일정 탭이 있으면 자동으로 찾습니다.</p>'}</div>
       ${items ? `<div class="ibs-total"><div class="ibs-tl">합계</div><div class="ibs-tright"><div class="ibs-tn">${fmtN(qty)}</div><div class="ibs-ts">${fmtN(items)}품목 · 특전 수량 제외</div></div></div>` : ''}
     </div>
     ${sheetHtml}
@@ -1178,6 +1209,7 @@
   window.ibsPickGoods = ibsPickGoods;
   window.ibsAssignGoods = ibsAssignGoods;
   window.ibsApplyPrev = ibsApplyPrev;
+  window.ibsRefreshFromServer = ibsRefreshFromServer;
 
   document.addEventListener('click', function (ev) {
     if (ibsOnClick(ev)) { ev.preventDefault(); ev.stopPropagation(); }
