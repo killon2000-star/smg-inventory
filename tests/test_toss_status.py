@@ -30,7 +30,7 @@ def toss_or_page_overflow(ov):
 def overflow_of(page):
     return page.evaluate("""() => {
       const bad = [];
-      const nodes = document.querySelectorAll('#page *, .toss-card *');
+      const nodes = document.querySelectorAll('#page *, .toss-card *, .dr *, #ov *');
       for (const el of nodes) {
         if (!(el instanceof HTMLElement)) continue;
         const st = getComputedStyle(el);
@@ -125,10 +125,28 @@ def main():
             page.locator('#tossStatus').scroll_into_view_if_needed()
             page.screenshot(path=str(SHOT / 'a_아이폰_매출.png'), full_page=False)
 
-            # 파일 올리기 클릭 테스트
+            # 파일 올리기 클릭 테스트 — 엑셀 박스 아래에 현황
             page.click('#tossPosBtn')
             page.wait_for_selector('#posFileBtn')
             rec('클릭', '올리기 서랍이 열림 (막지 않음)', page.locator('#posFileBtn').is_visible())
+            page.wait_for_selector('#tossStatusDrawer')
+            rec('클릭', '엑셀 박스 아래에 토스 파일 현황', page.locator('#tossStatusDrawer').is_visible())
+            place = page.evaluate("""() => {
+              const drop = document.querySelector('.dr .drop');
+              const st = document.getElementById('tossStatusDrawer');
+              if (!drop || !st) return {ok:false};
+              const a = drop.getBoundingClientRect(), b = st.getBoundingClientRect();
+              return {ok: b.top >= a.bottom - 2, dropBottom: Math.round(a.bottom), statusTop: Math.round(b.top),
+                nextIsStatus: drop.closest('.card') && drop.closest('.card').nextElementSibling === st};
+            }""")
+            rec('클릭', '현황이 파일 넣는 칸 바로 아래', place.get('ok') and place.get('nextIsStatus'), str(place))
+            dtxt = page.inner_text('#tossStatusDrawer')
+            rec('클릭', '서랍에 마지막 올림·파일·담은 기간', '매출리포트_수원_예시.xlsx' in dtxt and '유명훈' in dtxt and '담은 기간' in dtxt, dtxt[:240])
+            rec('클릭', '서랍에 못 올린 날짜·달력', '11/29' in dtxt and '11/30' in dtxt and ('12/1' in dtxt or '12/01' in dtxt) and '데이터 없음' in dtxt and page.locator('#tossStatusDrawer .toss-grid').count() > 0)
+            page.locator('#ov .dr').evaluate("el => el.scrollTop = 0")
+            page.screenshot(path=str(SHOT / 'a_아이폰_업로드창.png'), full_page=False)
+            page.locator('#tossStatusDrawer').scroll_into_view_if_needed()
+            page.screenshot(path=str(SHOT / 'a_아이폰_업로드창_현황.png'), full_page=False)
             with page.expect_file_chooser() as fc:
                 page.click('#posFileBtn')
             fc.value.set_files(str(XLSX))
@@ -143,7 +161,15 @@ def main():
             c1 = cover(page)
             rec('클릭', '저장 후 11/29가 목록에서 사라짐', '2026-11-29' not in (c1.get('miss') or []) and '2026-11-30' in (c1.get('miss') or []), str(c1.get('miss')))
             rec('클릭', '마지막 파일이 방금 올린 파일', (c1.get('file') or '').endswith('toss_2026-11-29_예시.xlsx') or 'toss_2026-11-29' in (c1.get('file') or ''), c1.get('file'))
+            rec('화면', '상단은 요약(달력은 서랍에)', page.locator('#tossStatus.toss-sum').count() > 0 and page.locator('#tossStatus .toss-grid').count() == 0)
             page.screenshot(path=str(SHOT / 'a_아이폰_업로드후.png'), full_page=False)
+            page.click('#tossPosBtn')
+            page.wait_for_selector('#tossStatusDrawer')
+            d1 = page.inner_text('#tossStatusDrawer')
+            rec('클릭', '다시 열면 서랍 현황이 11/29 반영', 'toss_2026-11-29' in d1 and '11/29' not in (page.evaluate("() => [...document.querySelectorAll('#tossStatusDrawer .toss-list .dt')].map(e=>e.innerText).join(' ')")) , d1[:240])
+            rec('클릭', '서랍에 11/30·12/1은 그대로 없음', '11/30' in d1 and ('12/1' in d1 or '12/01' in d1))
+            page.screenshot(path=str(SHOT / 'a_아이폰_업로드후_업로드창.png'), full_page=False)
+            page.evaluate("""() => { const A=window.SMGApp; A.S.ui.drawer=null; A.render(); }""")
 
             # 새로고침 유지
             page.reload(wait_until='domcontentloaded')
@@ -152,6 +178,11 @@ def main():
             page.wait_for_selector('#tossStatus')
             c2 = cover(page)
             rec('새로고침', '11/29 자료가 남아 있음', '2026-11-29' not in (c2.get('miss') or []) and c2.get('last') >= '2026-11-29', json.dumps({k:c2[k] for k in ('last','miss','file')}, ensure_ascii=False))
+            page.click('#tossPosBtn')
+            page.wait_for_selector('#tossStatusDrawer')
+            d2 = page.inner_text('#tossStatusDrawer')
+            rec('새로고침', '서랍을 다시 열어도 11/29 반영', 'toss_2026-11-29' in d2 and '11/30' in d2, d2[:240])
+            page.evaluate("""() => { const A=window.SMGApp; A.S.ui.drawer=null; A.render(); }""")
 
             # 매장 전환
             go_sales(page, ['boxcafe'])
@@ -196,10 +227,18 @@ def main():
                 go_sales(page, ['suwon'])
                 page.wait_for_selector('#tossStatus')
                 ov = overflow_of(page)
-                rec('레이아웃', f'{name} 넘침 없음', (not ov['pageOverflow']) and not ov['bad'], json.dumps(ov, ensure_ascii=False)[:300])
+                rec('레이아웃', f'{name} 매출 넘침 없음', (not ov['pageOverflow']) and not ov['bad'], json.dumps(ov, ensure_ascii=False)[:300])
                 if name in ('430x932', '1024x1366', '1920x1080'):
                     page.locator('#tossStatus').scroll_into_view_if_needed()
                     page.screenshot(path=str(SHOT / f'layout_{name}.png'), full_page=False)
+                page.click('#tossPosBtn')
+                page.wait_for_selector('#tossStatusDrawer')
+                ovd = overflow_of(page)
+                rec('레이아웃', f'{name} 업로드창 넘침 없음', (not ovd['pageOverflow']) and not ovd['bad'], json.dumps(ovd, ensure_ascii=False)[:300])
+                if name in ('430x932', '1024x1366', '1024x768', '1920x1080'):
+                    page.locator('#ov .dr').evaluate("el => el.scrollTop = 0")
+                    page.screenshot(path=str(SHOT / f'layout_{name}_업로드창.png'), full_page=False)
+                page.evaluate("""() => { const A=window.SMGApp; A.S.ui.drawer=null; A.render(); }""")
 
             # browser zoom via CDP + text size buttons
             page.set_viewport_size({'width': 430, 'height': 932})
@@ -209,7 +248,12 @@ def main():
                 page.wait_for_timeout(150)
                 go_sales(page, ['suwon'])
                 ov = overflow_of(page)
-                fail, ov2 = toss_or_page_overflow(ov); rec('줌', f'{int(z*100)}% 넘침 없음', not fail, json.dumps(ov2, ensure_ascii=False)[:240])
+                fail, ov2 = toss_or_page_overflow(ov); rec('줌', f'{int(z*100)}% 매출 넘침 없음', not fail, json.dumps(ov2, ensure_ascii=False)[:240])
+                page.click('#tossPosBtn')
+                page.wait_for_selector('#tossStatusDrawer')
+                ovd = overflow_of(page)
+                fail, ov2 = toss_or_page_overflow(ovd); rec('줌', f'{int(z*100)}% 업로드창 넘침 없음', not fail, json.dumps(ov2, ensure_ascii=False)[:240])
+                page.evaluate("""() => { const A=window.SMGApp; A.S.ui.drawer=null; A.render(); }""")
             page.evaluate("""() => { document.documentElement.style.zoom = ''; }""")
 
             # 글자 크기 버튼
@@ -218,15 +262,28 @@ def main():
                 go_sales(page, ['suwon'])
                 page.wait_for_timeout(100)
                 ov = overflow_of(page)
-                fail, ov2 = toss_or_page_overflow(ov); rec('글자크기', f'{label} ({z}) 넘침 없음', not fail, json.dumps(ov2, ensure_ascii=False)[:240])
+                fail, ov2 = toss_or_page_overflow(ov); rec('글자크기', f'{label} ({z}) 매출 넘침 없음', not fail, json.dumps(ov2, ensure_ascii=False)[:240])
+                page.click('#tossPosBtn')
+                page.wait_for_selector('#tossStatusDrawer')
+                ovd = overflow_of(page)
+                fail, ov2 = toss_or_page_overflow(ovd); rec('글자크기', f'{label} ({z}) 업로드창 넘침 없음', not fail, json.dumps(ov2, ensure_ascii=False)[:240])
                 if z == 1.25:
                     page.screenshot(path=str(SHOT / 'layout_430_글자크게.png'), full_page=False)
+                    page.screenshot(path=str(SHOT / 'layout_430_글자크게_업로드창.png'), full_page=False)
+                page.evaluate("""() => { const A=window.SMGApp; A.S.ui.drawer=null; A.render(); }""")
             page.evaluate("""() => { window.SMGApp.S.ui.textZoom = 1; document.documentElement.style.zoom = ''; }""")
 
             # 태블릿 샷
             page.set_viewport_size({'width': 1024, 'height': 1366})
             go_sales(page, ['suwon'])
             page.screenshot(path=str(SHOT / 'b_태블릿_매출.png'), full_page=False)
+            page.click('#tossPosBtn')
+            page.wait_for_selector('#tossStatusDrawer')
+            page.locator('#ov .dr').evaluate("el => el.scrollTop = 0")
+            page.screenshot(path=str(SHOT / 'b_태블릿_업로드창.png'), full_page=False)
+            page.locator('#tossStatusDrawer').scroll_into_view_if_needed()
+            page.screenshot(path=str(SHOT / 'b_태블릿_업로드창_현황.png'), full_page=False)
+            page.evaluate("""() => { const A=window.SMGApp; A.S.ui.drawer=null; A.render(); }""")
 
             browser.close()
     finally:

@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-01 11:20';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-01 11:05';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1921,40 +1921,42 @@ function tossRangeLabel(days) {
   flush();
   return ranges.join(', ');
 }
-function tossStatusCard(stores) {
-  const list = stores.filter(s => !isWh(s));
+function tossStatusHtml(stores, opt) {
+  opt = opt || {};
+  const compact = !!opt.compact, hideCta = !!opt.hideCta, id = opt.id || 'tossStatus';
+  const list = (stores || []).filter(s => !isWh(s));
   if (!list.length) return '';
   if (list.length > 1 && !list.includes(S.ui.tossSt)) S.ui.tossSt = list[0];
   const st = list.length === 1 ? list[0] : (list.includes(S.ui.tossSt) ? S.ui.tossSt : list[0]);
   const cov = tossStoreCover(st);
-  const t = today();
-  let ym = S.ui.tossYm || t.slice(0, 7);
+  const t0 = today();
+  let ym = S.ui.tossYm || t0.slice(0, 7);
   if (ym < cov.a.slice(0, 7)) ym = cov.a.slice(0, 7);
-  if (ym > t.slice(0, 7)) ym = t.slice(0, 7);
+  if (ym > t0.slice(0, 7)) ym = t0.slice(0, 7);
   S.ui.tossYm = ym;
   const prevYm = addMonths(ym + '-01', -1).slice(0, 7);
   const nextYm = addMonths(ym + '-01', 1).slice(0, 7);
   const canPrev = prevYm >= cov.a.slice(0, 7);
-  const canNext = nextYm <= t.slice(0, 7);
+  const canNext = nextYm <= t0.slice(0, 7);
   const y = +ym.slice(0, 4), m = +ym.slice(5, 7);
-  const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); // 0=Sun
+  const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const cells = [];
   for (let i = 0; i < firstDow; i++) cells.push('<div class="toss-cell empty"></div>');
   for (let d = 1; d <= dim; d++) {
     const date = ym + '-' + String(d).padStart(2, '0');
     let cls = 'toss-cell', tag = '';
-    if (date > t) { cls += ' future'; }
+    if (date > t0) { cls += ' future'; }
     else if (tossHasDay(st, date)) { cls += ' ok'; tag = '있음'; }
     else { cls += ' miss'; tag = '없음'; }
-    if (date === t) { cls += ' today'; if (tag === '없음' || !tag) tag = '오늘'; }
+    if (date === t0) { cls += ' today'; if (tag === '없음' || !tag) tag = '오늘'; }
     cells.push(`<div class="${cls}"><span class="d">${d}</span><span class="t">${tag}</span></div>`);
   }
   const up = cov.up;
   const who = up ? (whoNow(up.by, up.uid, up.co) || whoText(up.by, up.co) || up.by || '-') : '';
   const period = up ? `${md2(up.d1)}${up.d1 !== up.d2 ? ' ~ ' + md2(up.d2) : ''} · ${up.dates.length}일` : '';
   const missLbl = cov.miss.length <= 8
-    ? cov.miss.map(d => `<div class="toss-row"><span class="dt">${md2(d)} (${wd(d)})${d === t ? ' · 오늘' : ''}</span><span class="pill">데이터 없음</span></div>`).join('')
+    ? cov.miss.map(d => `<div class="toss-row"><span class="dt">${md2(d)} (${wd(d)})${d === t0 ? ' · 오늘' : ''}</span><span class="pill">데이터 없음</span></div>`).join('')
     : tossRangeLabel(cov.miss).split(', ').map(s => `<div class="toss-row"><span class="dt">${esc(s)}</span><span class="pill">데이터 없음</span></div>`).join('');
   const chips = list.length > 1 ? `<div class="toss-chips">${list.map(s => {
     const c = tossStoreCover(s);
@@ -1970,12 +1972,8 @@ function tossStatusCard(stores) {
       </dl>`
     : `<p class="toss-empty">아직 올린 토스 파일이 없습니다. 아래 날짜는 데이터가 없는 날입니다.</p>
       <dl class="toss-kv"><dt>매장</dt><dd><span class="dot" style="background:${storeColor(st)}"></span>${esc(storeName(st))}</dd></dl>`;
-  return `<div class="card toss-card" id="tossStatus">
-    <h2>토스 파일 현황</h2>
-    ${chips}
-    ${fileBlock}
-    <div class="toss-warn">${cov.miss.length ? `데이터 없는 날짜 ${fmt(cov.miss.length)}일 · 휴무인지는 구분하지 않습니다` : '✔ 오늘까지 비어 있는 날짜가 없습니다'}</div>
-    <div class="toss-cal-top"><h3>${y}년 ${m}월</h3><div class="toss-cal-nav"><button type="button" data-tossnav="-1" ${canPrev ? '' : 'disabled'} aria-label="이전 달">‹</button><button type="button" data-tossnav="1" ${canNext ? '' : 'disabled'} aria-label="다음 달">›</button></div></div>
+  const warn = `<div class="toss-warn">${cov.miss.length ? `데이터 없는 날짜 ${fmt(cov.miss.length)}일 · 휴무인지는 구분하지 않습니다` : '✔ 오늘까지 비어 있는 날짜가 없습니다'}</div>`;
+  const cal = `<div class="toss-cal-top"><h3>${y}년 ${m}월</h3><div class="toss-cal-nav"><button type="button" data-tossnav="-1" ${canPrev ? '' : 'disabled'} aria-label="이전 달">‹</button><button type="button" data-tossnav="1" ${canNext ? '' : 'disabled'} aria-label="다음 달">›</button></div></div>
     <div class="toss-week"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
     <div class="toss-grid">${cells.join('')}</div>
     <div class="toss-legend">
@@ -1983,12 +1981,46 @@ function tossStatusCard(stores) {
       <span><i style="background:var(--warn-bg);border:1px solid #F0D48A"></i>데이터 없음</span>
       <span><i style="background:#fff;outline:2px solid var(--red);outline-offset:-1px"></i>오늘</span>
       <span><i style="background:var(--bg);border:1px solid var(--line)"></i>아직 (오늘 이후)</span>
-    </div>
+    </div>`;
+  const cta = hideCta ? `<p class="toss-hint">막아 두지 않습니다. 파일을 올리면 이 날짜가 채워집니다.</p>`
+    : `<div class="toss-cta"><button type="button" class="btn pri" id="tossPosBtn">토스포스 파일 올리기</button>
+      <p class="toss-hint">막아 두지 않습니다. 버튼을 누르면 파일 넣는 칸 아래에서 달력으로도 확인할 수 있습니다.</p></div>`;
+  if (compact) {
+    const shortMiss = cov.miss.length ? tossRangeLabel(cov.miss) : '';
+    const sumLine = up
+      ? `<p class="toss-line">마지막 올림 <b>${esc(kst(up.at))}</b> · ${esc(who)} · ${esc(up.file || '(파일 이름 없음)')}</p>
+         <p class="toss-line">담은 기간 ${esc(period)}</p>`
+      : `<p class="toss-empty">아직 올린 토스 파일이 없습니다.</p>`;
+    return `<div class="card toss-card toss-sum" id="${id}">
+      <h2>토스 파일 현황</h2>
+      ${chips}
+      ${sumLine}
+      ${warn}
+      ${cov.miss.length ? `<div class="toss-list">${missLbl}</div>` : ''}
+      ${cta}
+    </div>`;
+  }
+  return `<div class="card toss-card" id="${id}">
+    <h2>토스 파일 현황</h2>
+    ${chips}
+    ${fileBlock}
+    ${warn}
+    ${cal}
     ${cov.miss.length ? `<div class="toss-list">${missLbl}</div>` : ''}
-    <div class="toss-cta"><button type="button" class="btn pri" id="tossPosBtn">토스포스 파일 올리기</button>
-      <p class="toss-hint">막아 두지 않습니다. 파일을 올리면 이 날짜가 채워집니다.</p></div>
+    ${cta}
   </div>`;
 }
+function tossStatusCard(stores) { return tossStatusHtml(stores, { compact: true, id: 'tossStatus' }); }
+function tossStatusInDrawer() {
+  const pv = S.ui.posPreview;
+  const mine = saleSt(myStores());
+  const cur = (pv && pv.store) || S.ui.tossSt || saleSt(S.stores)[0] || mine[0];
+  const st = mine.includes(cur) ? cur : mine[0];
+  if (!st) return '';
+  S.ui.tossSt = st;
+  return tossStatusHtml([st], { hideCta: true, id: 'tossStatusDrawer' });
+}
+
 function tossMissInMonth(st, ym, ref) {
   const t = ref || today();
   const end = tossMonthEnd(ym, t);
@@ -5461,11 +5493,13 @@ async function popApplyRows(rows, src, ambRows) {
 /* 토스포스 파일 */
 function posDrawer() {
   const pv = S.ui.posPreview;
+  const pick = (pv && pv.store) || S.ui.tossSt || saleSt(S.stores)[0] || saleSt(myStores())[0];
   return `<div class="hd"><h3>토스포스 매출리포트 올리기</h3><button class="x" data-close aria-label="닫기">×</button></div>
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
-    <div class="field"><label for="posStore">매장</label><select class="inp" id="posStore">${myStores().map(s => `<option value="${s}" ${(pv && pv.store) === s ? 'selected' : ''}>${esc(storeName(s))}</option>`).join('')}</select></div>
+    <div class="field"><label for="posStore">매장</label><select class="inp" id="posStore">${myStores().map(s => `<option value="${s}" ${s === pick ? 'selected' : ''}>${esc(storeName(s))}</option>`).join('')}</select></div>
     <div class="drop"><div style="font-weight:700">토스포스에서 받은 zip 또는 xlsx</div><div class="muted" style="font-size:13px;margin:4px 0 10px">zip은 관리 › 파일 비밀번호에 등록한 비밀번호로 앱이 풉니다</div><button class="btn" id="posFileBtn">파일 고르기</button></div>
   </div>
+  ${tossStatusInDrawer()}
   ${pv ? pv.err ? `<div class="note bad">🔺 ${esc(pv.err)}</div>` : `<div class="card"><h2>확인 · ${esc(storeName(pv.store))}</h2>
     <div class="alerts">${pv.days.map(d => `<div class="al"><span class="ic">${d.ok ? '✔' : '🔺'}</span><span class="tx"><b>${fd(d.date)}</b> 매출 ${won(d.s)} · ${fmt(d.p)}건 · 상품 ${d.items}종 ${fmt(d.q)}개${d.ok ? ' — 결제 합계와 상품 합계 일치' : ` — 🔺 결제 ${won(d.s)} ≠ 상품 ${won(d.si)}`}${d.exists ? '<br>🔸 이미 올린 날짜입니다. 저장하면 덮어씁니다.' : ''}</span></div>`).join('')}
     ${pv.match ? `<div class="al"><span class="ic">${pv.unmatched.length ? '🔸' : '✔'}</span><span class="tx">재고 차감: 상품 <b>${fmt(pv.matchN)}종</b> 찾음${pv.newDays.length ? ` · 뺄 수량 ${fmt(pv.matchQ)}개` : ''}${pv.unmatched.length ? ` · 못 찾은 상품 <b>${pv.unmatched.length}종</b> (${fmt(pv.unmatched.reduce((a, b) => a + b.q, 0))}개) — 아래에서 이어 주지 않으면 재고에서 빼지 않습니다` : ''}</span></div>` : ''}</div>
@@ -7258,6 +7292,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target, p = S.ui.schedPrev;
+  if (t && t.id === 'posStore') { S.ui.tossSt = t.value; render(); return; }
   if (p && t.dataset.schk != null) { p.rows[+t.dataset.schk].on = t.checked; return; }
   if (p && t.dataset.sved != null) { const r = p.rows[+t.dataset.sved]; r.venue = t.value; r.venueKey = schedVenueKey(t.value); r.type = schedTypeOf(r.venue, r.title, r.section || ''); return; }
   if (p && t.dataset.stit != null) { const r = p.rows[+t.dataset.stit]; r.title = t.value; r.type = schedTypeOf(r.venue, r.title, r.section || ''); return; }
@@ -7487,7 +7522,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { S, render, esc, needX, head, tossWindowStart, tossStoreCover, tossMissing, tossStatusCard, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { S, render, esc, needX, head, tossWindowStart, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
