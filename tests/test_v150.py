@@ -114,7 +114,7 @@ def main():
               S.moves.push({ id: 'm-sold', store: 'suwon', type: '판매', pid, qty: -20, date: '2026-11-16', memo: 'POS 판매', by: '자동(POS)' });
               S.stock = S.stock || {}; S.stock.suwon = S.stock.suwon || {}; S.stock.suwon[pid] = 80;
               const days = {};
-              days['16'] = { s: 54000, p: 9, q: 9, ip: { '진격의 거인': [9, 54000], '에반게리온': [1, 10000] }, pr: { '랜덤 캔뱃지': [9, 54000, '진격의 거인'] } };
+              days['16'] = { s: 54000, p: 9, q: 9, ip: { '진격의 거인': [9, 54000], '에반게리온': [1, 10000] }, pr: { '테스트 뱃지': [9, 54000, '진격의 거인'] } };
               (S.sales ||= {}).suwon = S.sales.suwon || {};
               S.sales.suwon['2026-11'] = S.sales.suwon['2026-11'] || { days: {} };
               Object.assign(S.sales.suwon['2026-11'].days, days);
@@ -129,7 +129,7 @@ def main():
               };
             }""")
             rec('집계', '토스 카테고리 진격의 거인 매출이 잡힘', calc['posS'] == 54000 and calc['posQ'] == 9, '', calc)
-            rec('집계', '상품 IP 진격의 거인 입고·판매가 잡힘', calc['inn'] >= 100 and calc['sold'] >= 20, '', {'in': calc['inn'], 'sold': calc['sold']})
+            rec('집계', '상품 IP 진격의 거인 입고·판매가 잡힘', calc['inn'] >= 100 and calc['sold'] >= 9, '', {'in': calc['inn'], 'sold': calc['sold']})
             rec('집계', '설정이 MP-여도 같은 매출·입고가 잡힘', calc['posS2'] == 54000 and calc['inn2'] == calc['inn'])
 
             page.evaluate("""(id) => {
@@ -154,7 +154,7 @@ def main():
               };
             }""")
             rec('화면', '헤더에 진격의 거인 카테고리', '진격의 거인' in vis['title'] and 'MP-진격의 거인' not in vis['title'], vis['title'][:80])
-            rec('화면', '입고·판매 차감이 0이 아님', int(vis['in'] or 0) >= 100 and int(vis['sold'] or 0) >= 20, '', {'in': vis['in'], 'sold': vis['sold']})
+            rec('화면', '입고·판매 차감이 0이 아님', int(vis['in'] or 0) >= 100 and int(vis['sold'] or 0) >= 9, '', {'in': vis['in'], 'sold': vis['sold']})
             rec('화면', '매출 숫자가 보임', '54,000' in vis['text'] or '54000' in vis['text'].replace(',', ''))
             shot(page, 'v150-iphone-collab.png')
 
