@@ -1112,11 +1112,19 @@ function restoreDemoState() {
 }
 function recordUpBatch(b) {
   loadUpBatches();
-  const row = { id: 'UB' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: new Date().toISOString(), by: (S.user || {}).name || '', menu: b.menu || '', kind: b.kind || '', file: b.file || '', rows: b.rows || 0, warns: b.warns || [], effects: b.effects || [], inboundId: b.inboundId || '', popupId: b.popupId || '', createdPids: b.createdPids || [], status: 'applied' };
+  const row = { id: 'UB' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: new Date().toISOString(), by: (S.user || {}).name || '', menu: b.menu || '', kind: b.kind || '', file: b.file || '', rows: b.rows || 0, days: b.days, qty: b.qty, warns: b.warns || [], effects: b.effects || [], inboundId: b.inboundId || '', popupId: b.popupId || '', createdPids: b.createdPids || [], status: 'applied' };
   S.upBatches.unshift(row); persistUpBatches();
-  logUp({ button: row.menu, file: row.file, action: '올리기', note: `${row.rows}행${row.warns && row.warns.length ? ' · 경고 ' + row.warns.length : ''}` });
+  logUp({ button: row.menu, file: row.file, action: '올리기', note: `${upBatchSize(row)}${row.warns && row.warns.length ? ' · 경고 ' + row.warns.length : ''}` });
   persistDemoState();
   return row;
+}
+function upBatchSize(u) {
+  const pos = u && (u.kind === 'pos' || u.menu === '토스포스 파일 올리기');
+  if (pos) {
+    if (u.days != null) return fmt(u.days) + '일 · ' + fmt(u.rows || 0) + '종';
+    return fmt(u.rows || 0) + '일';
+  }
+  return fmt((u && u.rows) || 0) + '행';
 }
 function upBatchesFor(menu) {
   loadUpBatches();
@@ -1131,7 +1139,7 @@ function upBatchCard(menus) {
     const nWarn = (u.warns || []).length || (u.effects || []).filter(e => e.warn && !e.reverted).length;
     const left = (u.effects || []).filter(e => !e.reverted).length;
     const done = u.status === 'reverted' || !left;
-    return `<div class="uprow${done ? ' muted' : ''}"><b>${esc(u.file || '직접 입력')}</b><div class="code">${esc(fmtWhen(u.at))}${u.by ? ' · ' + esc(u.by) : ''} · ${u.rows}행${nWarn ? ' · 경고 ' + nWarn : ''}${done ? ' · 취소됨' : ''}</div>${done ? '' : `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn" data-uprows="${esc(u.id)}">문제 행만 삭제</button><button type="button" class="btn danger" data-upundo="${esc(u.id)}">이 파일 등록 취소</button></div>`}</div>`;
+    return `<div class="uprow${done ? ' muted' : ''}"><b>${esc(u.file || '직접 입력')}</b><div class="code">${esc(fmtWhen(u.at))}${u.by ? ' · ' + esc(u.by) : ''} · ${upBatchSize(u)}${nWarn ? ' · 경고 ' + nWarn : ''}${done ? ' · 취소됨' : ''}</div>${done ? '' : `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn" data-uprows="${esc(u.id)}">문제 행만 삭제</button><button type="button" class="btn danger" data-upundo="${esc(u.id)}">이 파일 등록 취소</button></div>`}</div>`;
   }).join('')}</div>`;
 }
 function ensureProduct(r) {
@@ -1221,7 +1229,7 @@ function openUpRows(id) {
   const rows = (b.effects || []).filter(e => !e.reverted);
   const warns = rows.filter(e => e.warn);
   const show = warns.length ? warns : rows.slice(0, 80);
-  S.ui.drawer = () => `<div class="hd"><h3>문제 행 삭제</h3><button class="x" data-close aria-label="닫기">×</button></div><div class="card"><p class="src">${esc(b.file || '직접 입력')} · ${esc(fmtWhen(b.at))} · ${b.rows}행</p>${show.length ? `<div class="glist">${show.map(e => `<div class="grow"><b>${esc(e.label || e.pid || e.key || '행')}</b><div class="code">${esc(e.why || (e.warn ? '경고' : ''))}${e.after != null && e.after !== '' ? ' · ' + fmt(e.after) : ''}</div><button type="button" class="btn danger" data-updelrow="${esc(b.id + '|' + e.key)}">이 행만 삭제</button></div>`).join('')}</div>` : '<p class="src">지울 행이 없습니다.</p>'}${warns.length ? `<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn danger" data-upundowarn="${esc(b.id)}">문제 행 모두 삭제</button></div>` : ''}</div>`;
+  S.ui.drawer = () => `<div class="hd"><h3>문제 행 삭제</h3><button class="x" data-close aria-label="닫기">×</button></div><div class="card"><p class="src">${esc(b.file || '직접 입력')} · ${esc(fmtWhen(b.at))} · ${upBatchSize(b)}</p>${show.length ? `<div class="glist">${show.map(e => `<div class="grow"><b>${esc(e.label || e.pid || e.key || '행')}</b><div class="code">${esc(e.why || (e.warn ? '경고' : ''))}${e.after != null && e.after !== '' ? ' · ' + fmt(e.after) : ''}</div><button type="button" class="btn danger" data-updelrow="${esc(b.id + '|' + e.key)}">이 행만 삭제</button></div>`).join('')}</div>` : '<p class="src">지울 행이 없습니다.</p>'}${warns.length ? `<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn danger" data-upundowarn="${esc(b.id)}">문제 행 모두 삭제</button></div>` : ''}</div>`;
   render();
 }
 function clipMoveMsg(clipped) {
@@ -5669,7 +5677,7 @@ async function savePos() {
     const list = pv.match.filter(m => !pv.lastPos || m.date > pv.lastPos).map((m, i) => ({ id: 'p' + Date.now().toString(36) + i, date: m.date, store: st, type: '판매', pid: m.pid, qty: -m.q, memo: 'POS 판매', by: '자동(POS)', at: new Date().toISOString() }));
     stampList(list); await DB.saveMoves(stampMoves(list, pv.file)); for (const m of list) { S.moves.push(m); applyStock(m); effects.push({ type: 'move', key: m.id, moveId: m.id, file: pv.file || '', label: m.date + ' POS 판매' }); }
   }
-  recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.length, effects });
+  recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.reduce((a, d) => a + ((d.L || []).length), 0), days: pv.days.length, qty: pv.days.reduce((a, d) => a + (d.q || 0), 0), effects });
   S.ui.posPreview = null; S.ui.drawer = null; toast(`매출 ${pv.days.length}일치를 저장했습니다`);
 }
 async function readBook(f) { await needX();
@@ -7038,7 +7046,7 @@ function bind() {
     if (d.actgo === 'plan' || t.id === 'popPlanBtn' || t.id === 'ibPlanGo' || t.id === 'prPlanGo') { openPlanReg(S.view); return; }
     if (d.actgo === 'stock' || t.id === 'popStockBtn' || t.id === 'ibStockGo' || t.id === 'prStockGo') { openOnhandReg(S.view); return; }
     if (d.uprows) { openUpRows(d.uprows); return; }
-    if (d.upundo) { loadUpBatches(); const b = (S.upBatches || []).find(x => x.id === d.upundo); confirmDrawer('이 파일 등록 취소', `<p style="margin:0"><b>${esc((b && b.file) || '등록')}</b>으로 들어온 값을 되돌립니다.${b && b.rows ? ' ' + b.rows + '행' : ''}</p>`, '등록 취소', () => revertUpBatch(d.upundo), true); return; }
+    if (d.upundo) { loadUpBatches(); const b = (S.upBatches || []).find(x => x.id === d.upundo); confirmDrawer('이 파일 등록 취소', `<p style="margin:0"><b>${esc((b && b.file) || '등록')}</b>으로 들어온 값을 되돌립니다.${b ? ' ' + upBatchSize(b) : ''}</p>`, '등록 취소', () => revertUpBatch(d.upundo), true); return; }
     if (d.upundowarn) { S.ui.drawer = null; await revertUpBatch(d.upundowarn, 'warns'); return; }
     if (d.updelrow) { const parts = String(d.updelrow).split('|'); const id = parts[0]; const key = parts.slice(1).join('|'); S.ui.drawer = null; await revertUpBatch(id, [key]); return; }
     if (d.colopen) { S.ui.colPicks = S.ui.colPicks || {}; const p = S.ui.colPicks[d.colopen]; if (p) p.open = !p.open; render(); return; }
@@ -7806,7 +7814,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { S, render, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
