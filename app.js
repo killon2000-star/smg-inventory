@@ -6452,12 +6452,59 @@ function moreView() {
   <div class="card"><h2>설정</h2><div class="setrow"><span class="lb">글자 크기</span>${textSizeBox()}</div><div class="setrow"><span class="lb">화면 색</span>${themeBtn()}</div></div>${readCard()}`;
 }
 /* 데이터 읽기 카운터 (대표 전용 진단) — 이 기기가 오늘 서버에서 받은 문서 수 */
+function storeTitle(id) {
+  const short = { suwon: '수원', boxcafe: 'BOX CAFE', museum: '홍대', omake: '오마케' };
+  if (short[id]) return short[id];
+  const s = (typeof STORES !== 'undefined' ? STORES : []).find(x => x.id === id);
+  return (s && s.name) || id;
+}
+function readColLabel(k) {
+  const names = {
+    products: '상품', popupProducts: '팝업상품', schedules: '일정', uplogs: '올린 기록',
+    users: '계정', staff: '직원 명단', settle: '정산', places: '보관 장소', popups: '팝업',
+    inbounds: '입고', 'importMaps(get)': '파일 양식', 'config/zip(get)': '비밀번호',
+    'config/app(get)': '앱 설정', 'config/notice': '공지', 'config/app': '앱 설정',
+    'warehouse/main': '창고', 'transfers(to)': '이동(받을 것)', 'transfers(from)': '이동(보낸 것)'
+  };
+  if (names[k]) return names[k];
+  const m = /^(moves\+?|sales|stores|inboundSchedules):(.+)$/.exec(k);
+  if (m) {
+    const head = m[1] === 'moves' || m[1] === 'moves+' ? '입출고' : m[1] === 'sales' ? '매출' : m[1] === 'stores' ? '매장 재고' : '입고 일정';
+    return head + ' · ' + storeTitle(m[2]);
+  }
+  return k;
+}
+function persistLabel(v) {
+  v = String(v || '');
+  if (v === 'on') return '켜짐';
+  if (v === 'pending') return '확인 중';
+  if (v.startsWith('OFF')) return '꺼짐';
+  return v;
+}
+/* 미리보기용 숫자 — 에뮬레이터에서 1단계를 켠 뒤 첫 실행+다시 열기 2회를 측정한 값 */
+function sampleReadStats() {
+  return {
+    total: 3490, sinceOpen: 1, opens: 3, listeners: 54, persist: 'on',
+    by: { products: 1500, 'moves:suwon': 1500, popupProducts: 100, 'moves:boxcafe': 100, 'moves:museum': 100, schedules: 77 }
+  };
+}
 function readCard() {
-  if (!S.user || !S.user.owner || !FB || !FB.readStats) return '';
-  const r = FB.readStats(); const top = Object.entries(r.by).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  return `<div class="card"><h2>데이터 읽기 (이 기기)</h2><p class="muted" style="font-size:12.5px;margin:0 0 8px">구글 무료 한도는 하루 50,000건이고 한국 시간 17:00에 새로 시작합니다. 다른 기기·도구가 읽은 것은 포함되지 않습니다.</p>
-  <div class="setrow"><span class="lb">오늘(17시 기준) 읽음</span><b>${fmt(r.total)}건</b></div><div class="setrow"><span class="lb">이번에 앱 켠 뒤</span><b>${fmt(r.sinceOpen)}건</b></div><div class="setrow"><span class="lb">오늘 앱 켠 횟수</span><b>${fmt(r.opens)}번</b></div><div class="setrow"><span class="lb">실시간 연결 수</span><b>${fmt(r.listeners)}개</b></div><div class="setrow"><span class="lb">기기 저장(캐시)</span><b>${esc(r.persist)}</b></div>
-  ${top.map(([k, v]) => `<div class="setrow"><span class="lb">${esc(k)}</span><span>${fmt(v)}</span></div>`).join('')}</div>`;
+  if (!S.user || !S.user.owner) return '';
+  const live = S.mode !== 'demo' && FB && typeof FB.readStats === 'function';
+  const r = live ? FB.readStats() : sampleReadStats();
+  const top = Object.entries(r.by || {}).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const row = (lb, v, hi) => `<div class="rw${hi ? ' hi' : ''}"><span class="lb">${esc(lb)}</span><span class="v">${v}</span></div>`;
+  return `<div class="card readcard" id="readCard"><h2>데이터 읽기 (이 기기)</h2>
+  <p class="hint muted">구글 무료 한도는 하루 50,000건이고, 한국 시간 17:00에 새로 시작합니다. 다른 기기·도구가 읽은 것은 포함되지 않습니다.</p>
+  <div class="readkv">
+    ${row('오늘(17시 기준) 읽음', fmt(r.total) + '건', true)}
+    ${row('이번에 앱 켠 뒤', fmt(r.sinceOpen) + '건')}
+    ${row('오늘 앱 켠 횟수', fmt(r.opens) + '번')}
+    ${row('실시간 연결 수', fmt(r.listeners) + '개')}
+    ${row('기기 저장(캐시)', persistLabel(r.persist))}
+  </div>
+  <div class="readkv sec"><div class="sec-lab">많이 읽은 항목</div>${top.map(([k, v]) => row(readColLabel(k), fmt(v) + '건')).join('')}</div>
+  </div>`;
 }
 
 /* ───────── 로그인·신청 ───────── */
