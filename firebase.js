@@ -217,6 +217,136 @@ window.SMG_FIREBASE = function (S, X) {
     return () => { dead = true; try { cur(); } catch (e) { } };
   }
 
+  /* 상품(products): 저장할 때 updatedAt을 남기고, 다시 열 때는 그 시각 이후 바뀐 것만 받는다.
+     삭제는 쿼리에 잡히지 않으므로, 쓰거나 규칙을 바꾸지 않고 하루 한 번만 서버에서 전체를 대조한다.
+     그 한 번에 지워진 상품과, 예전 앱(v156)이 updatedAt 없이 고친 상품도 따라잡는다.
+     저장본에 updatedAt이 없는 상품이 있으면 이번 열기에서는 전체를 다시 받아 빠지지 않게 한다. */
+  const PR_PAGE = 1500, PR_MARK = 'smg-pr', PR_FULL_DEFAULT = 24 * 60 * 60 * 1000;
+  const prodMap = new Map();
+  const prFullMs = () => { try { const raw = localStorage.getItem('smg-pr-full-ms'); if (raw != null && raw !== '') { const v = +raw; if (isFinite(v) && v >= 0) return v; } } catch (e) { } return PR_FULL_DEFAULT; };
+  const prAtMs = v => {
+    if (!v) return 0;
+    if (typeof v.toMillis === 'function') return v.toMillis();
+    if (typeof v.seconds === 'number') return v.seconds * 1000 + Math.floor((v.nanoseconds || 0) / 1e6);
+    if (typeof v === 'number') return v;
+    const n = Date.parse(v);
+    return isFinite(n) ? n : 0;
+  };
+  const prNorm = (data, id) => {
+    const p = Object.assign({}, data);
+    if (p.id == null) p.id = id;
+    if (p.updatedAt && typeof p.updatedAt.toDate === 'function') p.updatedAt = p.updatedAt.toISOString();
+    return p;
+  };
+  const prPublish = () => { S.products = Array.from(prodMap.values()); X.indexProducts(); R(); };
+  const prReadMark = () => { try { return JSON.parse(localStorage.getItem(PR_MARK) || 'null'); } catch (e) { return null; } };
+  const prSaveMark = extra => {
+    try {
+      const prev = prReadMark() || {};
+      let maxAt = prev.at || '';
+      prodMap.forEach(p => { if (p && p.updatedAt && String(p.updatedAt) > maxAt) maxAt = String(p.updatedAt); });
+      localStorage.setItem(PR_MARK, JSON.stringify({
+        t: (extra && extra.t) || prev.t || Date.now(),
+        n: prodMap.size,
+        at: maxAt,
+        uid: S.user && S.user.uid,
+        complete: extra && extra.complete != null ? !!extra.complete : !!prev.complete,
+        lastFull: extra && extra.lastFull != null ? extra.lastFull : (prev.lastFull || 0)
+      }));
+    } catch (e) { }
+  };
+  const prWarn = msg => {
+    try { if (X.toast) X.toast(msg); else { S.ui = S.ui || {}; S.ui.toast = msg; } } catch (e) { }
+  };
+
+  function watchProducts() {
+    const col = db.collection('products');
+    let cur = () => { }, dead = false;
+
+    async function pageGet(source, cursor) {
+      let q = col.orderBy(fb.firestore.FieldPath.documentId()).limit(PR_PAGE);
+      if (cursor) q = q.startAfter(cursor);
+      const req = source ? q.get({ source: source }) : q.get();
+      return source === 'cache' ? await req : await cg('products', req);
+    }
+
+    async function loadFromCache() {
+      try {
+        const snap = await col.get({ source: 'cache' });
+        snap.docs.forEach(d => prodMap.set(d.id, prNorm(d.data(), d.id)));
+        if (prodMap.size) prPublish();
+      } catch (e) { }
+    }
+
+    async function loadPages(source) {
+      if (source === 'cache') { await loadFromCache(); return; }
+      let cursor = null, first = true;
+      for (;;) {
+        if (dead) return;
+        const snap = await pageGet(null, cursor);
+        if (first) { prodMap.clear(); first = false; }
+        if (!snap || snap.empty) break;
+        snap.docs.forEach(d => prodMap.set(d.id, prNorm(d.data(), d.id)));
+        cursor = snap.docs[snap.docs.length - 1];
+        prPublish();
+        if (snap.size < PR_PAGE) break;
+        await new Promise(r => setTimeout(r, 0));
+      }
+      prPublish();
+    }
+
+    const attachDelta = () => {
+      try { cur(); } catch (e) { }
+      const mark = prReadMark() || {};
+      let maxAt = mark.at || '';
+      prodMap.forEach(p => { if (p && p.updatedAt && String(p.updatedAt) > maxAt) maxAt = String(p.updatedAt); });
+      // 전체 대조 직후에는 겹치는 구간을 두지 않는다. 백필로 updatedAt이 비슷한 상품이 전부 다시 과금되지 않게.
+      const since = maxAt || '1970-01-01T00:00:00.000Z';
+      cur = ls('products+', col.where('updatedAt', '>', since).orderBy('updatedAt')).onSnapshot(r => {
+        let ch = 0;
+        r.docChanges().forEach(c => {
+          ch++;
+          if (c.type === 'removed') prodMap.delete(c.doc.id);
+          else prodMap.set(c.doc.id, prNorm(c.doc.data(), c.doc.id));
+        });
+        if (ch) { prPublish(); if (!r.metadata.hasPendingWrites) prSaveMark({}); }
+      }, () => { prWarn('상품 목록을 새로 받지 못했습니다. 이미 받은 목록은 그대로입니다.'); });
+    };
+
+    (async () => {
+      try {
+        await loadPages('cache');
+        if (dead) return;
+        const mark = prReadMark();
+        let missingAt = false;
+        prodMap.forEach(p => { if (!p || !p.updatedAt) missingAt = true; });
+        const needFull = !prodMap.size
+          || missingAt
+          || !(mark && mark.complete && mark.uid === (S.user && S.user.uid))
+          || !mark.lastFull
+          || (Date.now() - mark.lastFull) > prFullMs();
+        if (needFull) {
+          if (String(RC.persist || '').indexOf('OFF') === 0 && prodMap.size) {
+            prWarn('이 기기에서는 상품 목록을 저장하지 못해, 열 때마다 전체를 다시 받습니다.');
+          }
+          await loadPages(null);
+          if (dead) return;
+          prSaveMark({ complete: true, t: Date.now(), lastFull: Date.now() });
+        }
+        if (dead) return;
+        attachDelta();
+      } catch (e) {
+        if (dead) return;
+        if (prodMap.size) {
+          prWarn('상품 목록을 서버에서 모두 받지 못했습니다. 이미 받은 목록은 그대로입니다.');
+          try { attachDelta(); } catch (e2) { }
+        } else denied(e);
+      }
+    })();
+
+    return () => { dead = true; try { cur(); } catch (e) { } };
+  }
+
   /* 자료 불러오기 + 실시간 반영 */
   async function loadAll() {
     const mine = S.user.owner ? X.STORES.map(s => s.id) : S.user.perms.stores;
@@ -226,7 +356,7 @@ window.SMG_FIREBASE = function (S, X) {
     unsub.push(ls('config/notice', db.collection('config').doc('notice')).onSnapshot(d => { S.notice = d.exists ? d.data() : null; R(); }, () => { }));
     unsub.push(ls('config/app', db.collection('config').doc('app')).onSnapshot(d => { const x = d.exists ? d.data() : {}; if (x.ipPlan) { S.ipPlan = x.ipPlan; S.ipPlanAt = x.ipPlanAt || ''; } R(); }, () => { }));
     cg('importMaps', db.collection('importMaps').get({ source: 'cache' }).then(c => (c.size ? c : db.collection('importMaps').get()))).then(q => { q.docs.forEach(d => { const x = d.data(); if (x.sig) S.maps[x.sig] = x; }); }).catch(() => { });
-    unsub.push(ls('products', db.collection('products')).onSnapshot(q => { S.products = q.docs.map(d => d.data()); X.indexProducts(); R(); }, denied));
+    unsub.push(watchProducts());
     if (!S.user.limited) unsub.push(ls('popupProducts', db.collection('popupProducts')).onSnapshot(q => { S.popLive = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
     for (const st of mine) {
       unsub.push(ls('stores:' + st, db.collection('stores').doc(st)).onSnapshot(d => { const x = d.exists ? d.data() : {}; S.stock[st] = x.q || {}; if (st === 'suwon') S.cab = x.cab || {}; R(); }, denied));
@@ -369,7 +499,7 @@ window.SMG_FIREBASE = function (S, X) {
       await ref.delete();
     },
     async deleteInbound(id) { await db.collection('inbounds').doc(id).delete(); },
-    async deleteProduct(id) { await db.collection('products').doc(key(id)).delete(); },
+    async deleteProduct(id) { await db.collection('products').doc(key(id)).delete(); prodMap.delete(key(id)); prPublish(); },
     async saveSettleRules(r) { await db.collection('settle').doc('_rules').set(r); },
     async savePopup(p) { await db.collection('popups').doc(p.id).set(p); },
     async deletePopup(id) { await db.collection('popups').doc(id).delete(); },
@@ -398,7 +528,7 @@ window.SMG_FIREBASE = function (S, X) {
     // 파일 양식(머리글 모양) 기억: importMaps/{서명 해시}
     async saveImportMap(sig, m) { await db.collection('importMaps').doc(sigId(sig)).set({ sig, ...m }); },
     async saveZip(pw) { await db.collection('config').doc('zip').set({ pw }, { merge: true }); },
-    async saveProduct(p) { await db.collection('products').doc(key(p.id)).set(p, { merge: true }); },
+    async saveProduct(p) { const row = Object.assign({}, p, { updatedAt: new Date().toISOString() }); await db.collection('products').doc(key(p.id)).set(row, { merge: true }); prodMap.set(key(p.id), prNorm(row, p.id)); prPublish(); },
     async savePopupProduct(p) { const { id, ...d } = JSON.parse(JSON.stringify(p)); await db.collection('popupProducts').doc(id).set(d); return true; },
     async apply(f) {
       const u = auth.currentUser;
@@ -425,7 +555,7 @@ window.SMG_FIREBASE = function (S, X) {
       if (!S.user.owner) throw new Error('대표 계정만 할 수 있습니다');
       const jobs = [];
       jobs.push(['config/app', { stores: X.STORES.map(s => ({ id: s.id, name: s.name })) }]);
-      for (const p of data.products) jobs.push(['products/' + key(p.id), p]);
+      for (const p of data.products) jobs.push(['products/' + key(p.id), Object.assign({}, p, { updatedAt: p.updatedAt || new Date().toISOString() })]);
       for (const [st, q] of Object.entries(data.stock)) jobs.push(['stores/' + st, { q, name: (X.STORES.find(s => s.id === st) || {}).name || st }]);
       for (const m of data.moves) jobs.push([`stores/${m.store}/moves/${m.id}`, m]);
       for (const [st, months] of Object.entries(data.sales)) for (const [ym, v] of Object.entries(months)) jobs.push([`stores/${st}/sales/${ym}`, v]);
