@@ -95,41 +95,126 @@ window.SMG_FIREBASE = function (S, X) {
 
 
   /* 이동 기록(moves): 기록은 한 번 쓰면 고치지 않는(추가만 하는) 장부라서,
-     이 기기에 저장된 옛 기록은 그대로 쓰고 '최근 것만' 서버에서 받는다. (매번 최근 1,500건을 통째로 다시 받던 것을 줄임)
-     - 처음 한 번, 또는 7일에 한 번은 예전처럼 통째로 받아 저장본을 새로 맞춘다.
-     - 저장본이 모자라거나 이상하면 자동으로 예전 방식으로 돌아간다. */
-  const MV_N = 1500, MV_FULL_DAYS = 7, MV_OVERLAP_MS = 36 * 3600 * 1000;
+     이 기기에 저장된 옛 기록은 그대로 쓰고 '최근 것만' 서버에서 받는다.
+     한 번에 1,500건씩만 받아서, 첫 화면을 먼저 띄운 뒤 오래된 기록은 뒤에서 이어 받는다.
+     전체 목록을 실시간으로 통째로 구독하지 않는다(오래 쉬었다 켜면 전부 다시 과금되지 않게).
+     이어 받기가 늦거나 실패해도 화면은 그대로 두고, 경고만 보여 준다. */
+  const MV_PAGE = 1500, MV_OVERLAP_MS = 36 * 3600 * 1000;
   function watchMoves(st) {
     const base = db.collection('stores').doc(st).collection('moves');
     const mk = 'smg-mv:' + st;
-    const setMoves = docs => { S.moves = S.moves.filter(m => m.store !== st).concat(docs).sort((a, b) => (a.at > b.at ? 1 : -1)); R(); };
-    const maxAt = list => list.reduce((a, m) => ((m.at || '') > a ? (m.at || '') : a), '');
-    let cur = () => { }, dead = false;
-    const full = () => {
-      let first = true;
-      cur = ls('moves:' + st, base.orderBy('at', 'desc').limit(MV_N)).onSnapshot(q => {
-        const list = q.docs.map(d => d.data());
-        if (first || q.docChanges().length) setMoves(list); first = false;
-        // 서버에서 받은 완전한 목록이 확인되면 표시 (저장본만 있다가 서버 확인으로 바뀌는 순간도 알림을 받는다)
-        if (!q.metadata.fromCache && !q.metadata.hasPendingWrites && list.length) { try { localStorage.setItem(mk, JSON.stringify({ t: Date.now(), n: list.length, at: maxAt(list), uid: S.user && S.user.uid })); } catch (e) { } }
-      }, () => { }, { includeMetadataChanges: true });
+    const all = new Map();
+    const setMoves = () => {
+      const docs = [...all.values()].sort((a, b) => ((a.at || '') > (b.at || '') ? 1 : (a.at || '') < (b.at || '') ? -1 : 0));
+      S.moves = S.moves.filter(m => m.store !== st).concat(docs);
+      R();
     };
-    let mark = null; try { mark = JSON.parse(localStorage.getItem('smg-nodelta') ? 'null' : (localStorage.getItem(mk) || 'null')); } catch (e) { }
-    const ok = mark && mark.at && mark.n && mark.uid === (S.user && S.user.uid) && Date.now() - mark.t < MV_FULL_DAYS * 864e5;
-    if (!ok) { full(); return () => { cur(); }; }
-    // 저장본에서 먼저 읽고, 충분하지 않으면 예전 방식
-    base.orderBy('at', 'desc').limit(MV_N).get({ source: 'cache' }).then(q => {
-      if (dead) return;
-      if (q.size < Math.min(MV_N, mark.n) * 0.98) { full(); return; }
-      const all = new Map(); q.docs.forEach(d => all.set(d.id, d.data())); setMoves([...all.values()]);
-      const since = new Date(Date.parse(mark.at) - MV_OVERLAP_MS).toISOString();
+    const maxAtOf = () => [...all.values()].reduce((a, m) => ((m.at || '') > a ? (m.at || '') : a), '');
+    const readMark = () => { try { return JSON.parse(localStorage.getItem('smg-nodelta') ? 'null' : (localStorage.getItem(mk) || 'null')); } catch (e) { return null; } };
+    const saveMark = extra => {
+      try {
+        const prev = readMark() || {};
+        const complete = extra && extra.complete != null ? !!extra.complete : !!prev.complete;
+        localStorage.setItem(mk, JSON.stringify({ t: (extra && extra.t) || prev.t || Date.now(), n: all.size, at: maxAtOf(), uid: S.user && S.user.uid, complete: complete }));
+      } catch (e) { }
+    };
+    const warn = msg => {
+      try {
+        S.ui = S.ui || {};
+        S.ui.mvWarn = msg;
+        if (X.toast) X.toast(msg);
+        else S.ui.toast = msg;
+      } catch (e) { }
+      R();
+    };
+    let cur = () => { }, dead = false;
+    const attachDelta = () => {
+      try { cur(); } catch (e) { }
+      const top = maxAtOf();
+      const since = top ? new Date((Date.parse(top) || Date.now()) - MV_OVERLAP_MS).toISOString() : '1970-01-01T00:00:00.000Z';
       cur = ls('moves+:' + st, base.where('at', '>', since).orderBy('at')).onSnapshot(r => {
-        r.docChanges().forEach(c => { if (c.type === 'removed') all.delete(c.doc.id); else all.set(c.doc.id, c.doc.data()); });
-        const list = [...all.values()].sort((a, b) => (a.at > b.at ? 1 : -1)).slice(-MV_N); setMoves(list);
-        if (!r.metadata.hasPendingWrites) { try { localStorage.setItem(mk, JSON.stringify({ ...mark, at: maxAt(list) > mark.at ? maxAt(list) : mark.at })); } catch (e) { } }
-      }, () => { });
-    }).catch(() => { if (!dead) full(); });
-    return () => { dead = true; cur(); };
+        let ch = 0;
+        r.docChanges().forEach(c => { ch++; if (c.type === 'removed') all.delete(c.doc.id); else all.set(c.doc.id, c.doc.data()); });
+        if (ch) setMoves();
+        if (!r.metadata.hasPendingWrites) {
+          const prev = readMark() || {};
+          saveMark({ complete: !!prev.complete, t: prev.t || Date.now() });
+        }
+      }, () => { warn('입출고 최근 기록을 새로 받지 못했습니다. 이미 받은 기록은 그대로입니다.'); });
+    };
+
+    async function pageGet(source, cursor) {
+      let q = base.orderBy('at', 'desc').limit(MV_PAGE);
+      if (cursor) q = q.startAfter(cursor);
+      const req = source ? q.get({ source: source }) : q.get();
+      const snap = source === 'cache' ? await req : await cg('moves:' + st, req);
+      return snap;
+    }
+
+    async function loadFromCache() {
+      let cursor = null, first = true, last = null;
+      for (;;) {
+        if (dead) return last;
+        let snap;
+        try { snap = await pageGet('cache', cursor); }
+        catch (e) { break; }
+        if (!snap || snap.empty) break;
+        snap.docs.forEach(d => all.set(d.id, d.data()));
+        last = snap.docs[snap.docs.length - 1];
+        cursor = last;
+        if (first) { setMoves(); first = false; }
+        if (snap.size < MV_PAGE) break;
+        await new Promise(r => setTimeout(r, 0));
+      }
+      if (all.size) setMoves();
+      return last;
+    }
+
+    async function firstServerPage() {
+      const snap = await pageGet(null, null);
+      if (!snap || snap.empty) return null;
+      snap.docs.forEach(d => all.set(d.id, d.data()));
+      setMoves();
+      return snap.docs[snap.docs.length - 1];
+    }
+
+    async function backfill(cursor) {
+      for (;;) {
+        if (dead) return;
+        const snap = await pageGet(null, cursor);
+        if (!snap || snap.empty) return;
+        snap.docs.forEach(d => all.set(d.id, d.data()));
+        cursor = snap.docs[snap.docs.length - 1];
+        setMoves();
+        if (snap.size < MV_PAGE) return;
+        await new Promise(r => setTimeout(r, 50));
+      }
+    }
+
+    (async () => {
+      try {
+        let cursor = await loadFromCache();
+        if (dead) return;
+        if (!all.size) cursor = await firstServerPage();
+        if (dead) return;
+        attachDelta();
+        const mark = readMark();
+        const complete = mark && mark.complete && mark.uid === (S.user && S.user.uid) && all.size >= Math.max(1, mark.n || 0) * 0.98;
+        if (complete) return;
+        if (String(RC.persist || '').indexOf('OFF') === 0) {
+          warn('이 기기에서는 입출고 기록을 저장하지 못해 최근 기록만 보여 줍니다.');
+          return;
+        }
+        await backfill(cursor);
+        if (!dead) saveMark({ complete: true, t: Date.now() });
+      } catch (e) {
+        if (dead) return;
+        warn('입출고 옛 기록을 모두 불러오지 못했습니다. 최근 기록은 그대로 볼 수 있습니다.');
+        try { attachDelta(); } catch (e2) { }
+      }
+    })();
+
+    return () => { dead = true; try { cur(); } catch (e) { } };
   }
 
   /* 자료 불러오기 + 실시간 반영 */

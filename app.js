@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-01 20:45';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-02 17:38';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -6502,6 +6502,7 @@ function readCard() {
     ${row('오늘 앱 켠 횟수', fmt(r.opens) + '번')}
     ${row('실시간 연결 수', fmt(r.listeners) + '개')}
     ${row('기기 저장(캐시)', persistLabel(r.persist))}
+    ${row('입출고 · 수원 (지금 메모리)', fmt((S.moves || []).filter(m => m.store === 'suwon').length) + '건')}
   </div>
   <div class="readkv sec"><div class="sec-lab">많이 읽은 항목</div>${top.map(([k, v]) => row(readColLabel(k), fmt(v) + '건')).join('')}</div>
   </div>`;
@@ -7715,7 +7716,7 @@ function setUser(u, opt) {
 }
 
 /* ───────── Firebase 연결 (실제 앱) ───────── */
-const FB = window.SMG_FIREBASE ? window.SMG_FIREBASE(S, { render, setUser, indexProducts, STORES, OWNER_EMAIL, lockOut: lockNow }) : null;
+const FB = window.SMG_FIREBASE ? window.SMG_FIREBASE(S, { render, setUser, indexProducts, STORES, OWNER_EMAIL, lockOut: lockNow, toast }) : null;
 
 /* ───────── 시작 ───────── */
 function popJoinRel(fromPart, target) {
