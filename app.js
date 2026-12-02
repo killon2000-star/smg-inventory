@@ -6449,7 +6449,15 @@ function moreView() {
   const pendingN = can('approve') ? S.users.filter(u => u.status === 'pending').length : 0;
   const rest = nav.filter(n => !main.includes(n.id));
   return `${head('설정', `앱 업데이트 ${fd(APP_VERSION.slice(0, 10))} ${APP_VERSION.slice(11)}`)}
-  <div class="card"><h2>설정</h2><div class="setrow"><span class="lb">글자 크기</span>${textSizeBox()}</div><div class="setrow"><span class="lb">화면 색</span>${themeBtn()}</div></div>`;
+  <div class="card"><h2>설정</h2><div class="setrow"><span class="lb">글자 크기</span>${textSizeBox()}</div><div class="setrow"><span class="lb">화면 색</span>${themeBtn()}</div></div>${readCard()}`;
+}
+/* 데이터 읽기 카운터 (대표 전용 진단) — 이 기기가 오늘 서버에서 받은 문서 수 */
+function readCard() {
+  if (!S.user || !S.user.owner || !FB || !FB.readStats) return '';
+  const r = FB.readStats(); const top = Object.entries(r.by).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  return `<div class="card"><h2>데이터 읽기 (이 기기)</h2><p class="muted" style="font-size:12.5px;margin:0 0 8px">구글 무료 한도는 하루 50,000건이고 한국 시간 17:00에 새로 시작합니다. 다른 기기·도구가 읽은 것은 포함되지 않습니다.</p>
+  <div class="setrow"><span class="lb">오늘(17시 기준) 읽음</span><b>${fmt(r.total)}건</b></div><div class="setrow"><span class="lb">이번에 앱 켠 뒤</span><b>${fmt(r.sinceOpen)}건</b></div><div class="setrow"><span class="lb">오늘 앱 켠 횟수</span><b>${fmt(r.opens)}번</b></div><div class="setrow"><span class="lb">실시간 연결 수</span><b>${fmt(r.listeners)}개</b></div><div class="setrow"><span class="lb">기기 저장(캐시)</span><b>${esc(r.persist)}</b></div>
+  ${top.map(([k, v]) => `<div class="setrow"><span class="lb">${esc(k)}</span><span>${fmt(v)}</span></div>`).join('')}</div>`;
 }
 
 /* ───────── 로그인·신청 ───────── */
@@ -7838,7 +7846,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }

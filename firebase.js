@@ -6,14 +6,26 @@ window.SMG_FIREBASE = function (S, X) {
   fb.initializeApp(window.SMG_CONFIG);
   const auth = fb.auth(), db = fb.firestore();
   // 한 번 받은 자료는 기기에 저장 → 새로고침 때 저장본을 먼저 보여주고 바뀐 것만 받아옴
-  try { db.enablePersistence({ synchronizeTabs: true }).catch(() => { }); } catch (e) { }
+  try { db.enablePersistence({ synchronizeTabs: true }).then(() => { RC.persist = 'on'; }, e => { RC.persist = 'OFF:' + ((e && e.code) || e); }); } catch (e) { RC.persist = 'OFF:throw'; }
   let rq = 0; const R = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; X.render(); }); };   // 자료가 한꺼번에 올 때 화면은 한 번만 다시 그림
   const inc = n => fb.firestore.FieldValue.increment(n);
   const ts = () => fb.firestore.FieldValue.serverTimestamp();
   const key = id => encodeURIComponent(String(id)).replace(/\./g, '%2E');   // 문서 이름에 쓸 수 없는 글자 바꾸기
   const unsub = [];
-  const stopAll = () => { while (unsub.length) { try { unsub.pop()(); } catch (e) { } } };
+
+  /* ── 읽기 카운터 (진단용): 이 기기가 서버에서 받은 문서 수를 날짜별로 센다. 저장본(cache)에서 온 것은 세지 않는다. ──
+     구글의 하루 한도는 '태평양 시간 자정'(한국 17:00)에 새로 시작하므로 그 기준 날짜로 모은다. 한도는 모든 기기·도구가 함께 쓴다. */
+  const ptDay = () => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } };
+  const RC = { day: ptDay(), total: 0, by: {}, listeners: 0, opens: 0, persist: 'pending', sinceOpen: 0, openAt: Date.now() };
+  try { const o = JSON.parse(localStorage.getItem('smg-reads') || 'null'); if (o && o.day === RC.day) { RC.total = o.total || 0; RC.by = o.by || {}; RC.opens = o.opens || 0; } } catch (e) { }
+  RC.opens++;
+  let rcT = 0; const rcSave = () => { if (rcT) return; rcT = setTimeout(() => { rcT = 0; try { localStorage.setItem('smg-reads', JSON.stringify({ day: RC.day, total: RC.total, by: RC.by, opens: RC.opens })); } catch (e) { } }, 1500); };
+  const rcAdd = (name, n) => { if (!n) return; if (ptDay() !== RC.day) { RC.day = ptDay(); RC.total = 0; RC.by = {}; RC.opens = 1; } RC.total += n; RC.sinceOpen += n; RC.by[name] = (RC.by[name] || 0) + n; rcSave(); };
+  const ls = (name, ref) => ({ onSnapshot: (cb, err, opt) => { RC.listeners++; const u = ref.onSnapshot(opt || {}, s => { if (!(s.metadata && s.metadata.fromCache)) rcAdd(name, s.docChanges ? s.docChanges().filter(c => c.type !== 'removed').length : (s.exists ? 1 : 0)); cb(s); }, err); return () => { RC.listeners--; u(); }; } });
+  const cg = (name, p) => p.then(r => { if (!(r.metadata && r.metadata.fromCache)) rcAdd(name + '(get)', r.docs ? r.size : 1); return r; });
+  const stopAll = () => { loadedFor = null; while (unsub.length) { try { unsub.pop()(); } catch (e) { } } };
   let first = true;
+  let loadedFor = null;   // loadAll 을 한 번만 (직원 계정은 확인 중에 같은 알림이 두 번 와서 구독이 두 벌 걸리던 것을 막음)
   const staffId = email => String(email || '').trim();
   const floorDoc = (s, email) => ({ name: s.name, email, company: 'SMG STORE_수원', position: s.position, places: ['SMG STORE_수원'], status: 'active', owner: false, limited: false, perms: { stores: ['suwon'], move: true, count: s.position === '매니저', sales: false, approve: false }, createdAt: ts(), approvedAt: ts() });
   const denied = err => { if (err && (err.code === 'permission-denied' || err.code === 'unauthenticated')) { if (X.lockOut) X.lockOut('서버에서 접근이 거부되었습니다. 재고를 볼 수 없습니다.'); } };
@@ -36,7 +48,7 @@ window.SMG_FIREBASE = function (S, X) {
       const owner = u.email === X.OWNER_EMAIL;
       const watchStaff = email => {
         if (!email || owner) return;
-        unsub.push(db.collection('staff').doc(staffId(email)).onSnapshot(ss => {
+        unsub.push(ls('staff', db.collection('staff').doc(staffId(email))).onSnapshot(ss => {
           if (!ss.exists) return;
           const st = ss.data() || {};
           if (st.status === 'revoked') { if (X.lockOut) X.lockOut('접근이 해지되었습니다. 재고를 볼 수 없습니다.'); }
@@ -75,38 +87,75 @@ window.SMG_FIREBASE = function (S, X) {
           if (!s || s.status !== 'active') { if (X.lockOut) X.lockOut(s && s.status === 'revoked' ? '접근이 해지되었습니다. 재고를 볼 수 없습니다.' : '등록되지 않은 계정입니다.'); return; }
         }
         const wasNull = !S.user; S.user = d;
-        if (wasNull) { X.setUser(d); watchStaff(d.email || u.email); await loadAll(); }
+        if (wasNull && loadedFor !== u.uid) { loadedFor = u.uid; X.setUser(d); watchStaff(d.email || u.email); await loadAll(); }
         X.render();
       }, denied));
     });
+  }
+
+
+  /* 이동 기록(moves): 기록은 한 번 쓰면 고치지 않는(추가만 하는) 장부라서,
+     이 기기에 저장된 옛 기록은 그대로 쓰고 '최근 것만' 서버에서 받는다. (매번 최근 1,500건을 통째로 다시 받던 것을 줄임)
+     - 처음 한 번, 또는 7일에 한 번은 예전처럼 통째로 받아 저장본을 새로 맞춘다.
+     - 저장본이 모자라거나 이상하면 자동으로 예전 방식으로 돌아간다. */
+  const MV_N = 1500, MV_FULL_DAYS = 7, MV_OVERLAP_MS = 36 * 3600 * 1000;
+  function watchMoves(st) {
+    const base = db.collection('stores').doc(st).collection('moves');
+    const mk = 'smg-mv:' + st;
+    const setMoves = docs => { S.moves = S.moves.filter(m => m.store !== st).concat(docs).sort((a, b) => (a.at > b.at ? 1 : -1)); R(); };
+    const maxAt = list => list.reduce((a, m) => ((m.at || '') > a ? (m.at || '') : a), '');
+    let cur = () => { }, dead = false;
+    const full = () => {
+      let first = true;
+      cur = ls('moves:' + st, base.orderBy('at', 'desc').limit(MV_N)).onSnapshot(q => {
+        const list = q.docs.map(d => d.data());
+        if (first || q.docChanges().length) setMoves(list); first = false;
+        // 서버에서 받은 완전한 목록이 확인되면 표시 (저장본만 있다가 서버 확인으로 바뀌는 순간도 알림을 받는다)
+        if (!q.metadata.fromCache && !q.metadata.hasPendingWrites && list.length) { try { localStorage.setItem(mk, JSON.stringify({ t: Date.now(), n: list.length, at: maxAt(list), uid: S.user && S.user.uid })); } catch (e) { } }
+      }, () => { }, { includeMetadataChanges: true });
+    };
+    let mark = null; try { mark = JSON.parse(localStorage.getItem('smg-nodelta') ? 'null' : (localStorage.getItem(mk) || 'null')); } catch (e) { }
+    const ok = mark && mark.at && mark.n && mark.uid === (S.user && S.user.uid) && Date.now() - mark.t < MV_FULL_DAYS * 864e5;
+    if (!ok) { full(); return () => { cur(); }; }
+    // 저장본에서 먼저 읽고, 충분하지 않으면 예전 방식
+    base.orderBy('at', 'desc').limit(MV_N).get({ source: 'cache' }).then(q => {
+      if (dead) return;
+      if (q.size < Math.min(MV_N, mark.n) * 0.98) { full(); return; }
+      const all = new Map(); q.docs.forEach(d => all.set(d.id, d.data())); setMoves([...all.values()]);
+      const since = new Date(Date.parse(mark.at) - MV_OVERLAP_MS).toISOString();
+      cur = ls('moves+:' + st, base.where('at', '>', since).orderBy('at')).onSnapshot(r => {
+        r.docChanges().forEach(c => { if (c.type === 'removed') all.delete(c.doc.id); else all.set(c.doc.id, c.doc.data()); });
+        const list = [...all.values()].sort((a, b) => (a.at > b.at ? 1 : -1)).slice(-MV_N); setMoves(list);
+        if (!r.metadata.hasPendingWrites) { try { localStorage.setItem(mk, JSON.stringify({ ...mark, at: maxAt(list) > mark.at ? maxAt(list) : mark.at })); } catch (e) { } }
+      }, () => { });
+    }).catch(() => { if (!dead) full(); });
+    return () => { dead = true; cur(); };
   }
 
   /* 자료 불러오기 + 실시간 반영 */
   async function loadAll() {
     const mine = S.user.owner ? X.STORES.map(s => s.id) : S.user.perms.stores;
     const cfgRef = db.collection('config').doc('app');
-    const cfg = await cfgRef.get({ source: 'cache' }).catch(() => null) || await cfgRef.get().catch(() => null);   // 저장본이 있으면 기다리지 않음
+    const cfg = await cfgRef.get({ source: 'cache' }).catch(() => null) || await cg('config/app', cfgRef.get()).catch(() => null);   // 저장본이 있으면 기다리지 않음
     if (cfg && cfg.exists && cfg.data().stores) cfg.data().stores.forEach(s => { if (!X.STORES.find(x => x.id === s.id)) X.STORES.push(s); });   // 코드 목록 + 관리 화면에서 추가한 매장
-    unsub.push(db.collection('config').doc('notice').onSnapshot(d => { S.notice = d.exists ? d.data() : null; R(); }, () => { }));
-    unsub.push(db.collection('config').doc('app').onSnapshot(d => { const x = d.exists ? d.data() : {}; if (x.ipPlan) { S.ipPlan = x.ipPlan; S.ipPlanAt = x.ipPlanAt || ''; } R(); }, () => { }));
-    db.collection('importMaps').get().then(q => { q.docs.forEach(d => { const x = d.data(); if (x.sig) S.maps[x.sig] = x; }); }).catch(() => { });
-    unsub.push(db.collection('products').onSnapshot(q => { S.products = q.docs.map(d => d.data()); X.indexProducts(); R(); }, denied));
-    if (!S.user.limited) unsub.push(db.collection('popupProducts').onSnapshot(q => { S.popLive = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
+    unsub.push(ls('config/notice', db.collection('config').doc('notice')).onSnapshot(d => { S.notice = d.exists ? d.data() : null; R(); }, () => { }));
+    unsub.push(ls('config/app', db.collection('config').doc('app')).onSnapshot(d => { const x = d.exists ? d.data() : {}; if (x.ipPlan) { S.ipPlan = x.ipPlan; S.ipPlanAt = x.ipPlanAt || ''; } R(); }, () => { }));
+    cg('importMaps', db.collection('importMaps').get({ source: 'cache' }).then(c => (c.size ? c : db.collection('importMaps').get()))).then(q => { q.docs.forEach(d => { const x = d.data(); if (x.sig) S.maps[x.sig] = x; }); }).catch(() => { });
+    unsub.push(ls('products', db.collection('products')).onSnapshot(q => { S.products = q.docs.map(d => d.data()); X.indexProducts(); R(); }, denied));
+    if (!S.user.limited) unsub.push(ls('popupProducts', db.collection('popupProducts')).onSnapshot(q => { S.popLive = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
     for (const st of mine) {
-      unsub.push(db.collection('stores').doc(st).onSnapshot(d => { const x = d.exists ? d.data() : {}; S.stock[st] = x.q || {}; if (st === 'suwon') S.cab = x.cab || {}; R(); }, denied));
+      unsub.push(ls('stores:' + st, db.collection('stores').doc(st)).onSnapshot(d => { const x = d.exists ? d.data() : {}; S.stock[st] = x.q || {}; if (st === 'suwon') S.cab = x.cab || {}; R(); }, denied));
       if (!S.user.limited) {
-        unsub.push(db.collection('stores').doc(st).collection('moves').orderBy('at', 'desc').limit(1500).onSnapshot(q => {
-          S.moves = S.moves.filter(m => m.store !== st).concat(q.docs.map(d => d.data())).sort((a, b) => (a.at > b.at ? 1 : -1)); R();
-        }, () => { }));
-        unsub.push(db.collection('transfers').where('to', '==', st).onSnapshot(q => mergeTransfers(q), () => { }));
-        unsub.push(db.collection('transfers').where('from', '==', st).onSnapshot(q => mergeTransfers(q), () => { }));
+        unsub.push(watchMoves(st));
+        unsub.push(ls('transfers(to)', db.collection('transfers').where('to', '==', st)).onSnapshot(q => mergeTransfers(q), () => { }));
+        unsub.push(ls('transfers(from)', db.collection('transfers').where('from', '==', st)).onSnapshot(q => mergeTransfers(q), () => { }));
       }
       if (S.user.perms.sales || S.user.owner) {
-        unsub.push(db.collection('stores').doc(st).collection('sales').onSnapshot(q => { S.sales[st] = {}; q.docs.forEach(d => S.sales[st][d.id] = d.data()); R(); }, () => { }));
+        unsub.push(ls('sales:' + st, db.collection('stores').doc(st).collection('sales')).onSnapshot(q => { S.sales[st] = {}; q.docs.forEach(d => S.sales[st][d.id] = d.data()); R(); }, () => { }));
       }
     }
-    if (!S.user.limited) for (const st of mine) unsub.push(db.collection('inbounds').where('store', '==', st).onSnapshot(q => { S.inbounds = S.inbounds.filter(x => x.store !== st).concat(q.docs.map(d => d.data())); R(); }, () => { }));
-    if (!S.user.limited) for (const st of mine) unsub.push(db.collection('inboundSchedules').doc(st).onSnapshot(d => {
+    if (!S.user.limited) for (const st of mine) unsub.push(ls('inbounds', db.collection('inbounds').where('store', '==', st)).onSnapshot(q => { S.inbounds = S.inbounds.filter(x => x.store !== st).concat(q.docs.map(d => d.data())); R(); }, () => { }));
+    if (!S.user.limited) for (const st of mine) unsub.push(ls('inboundSchedules:' + st, db.collection('inboundSchedules').doc(st)).onSnapshot(d => {
       S.ibSchedules = S.ibSchedules || {};
       // 저장본에만 '없음'이면 서버 답을 기다린다. 예전 빈 캐시로 지금 일정을 지워 보이지 않게 하지 않는다.
       if (!d.exists && d.metadata && d.metadata.fromCache) return;
@@ -115,20 +164,20 @@ window.SMG_FIREBASE = function (S, X) {
       if (S.ui) S.ui.ibSchedLoadErr = '';
       R();
     }, err => { if (S.ui) S.ui.ibSchedLoadErr = '입고 일정을 불러오지 못했습니다. 화면을 새로고침해 주세요.'; R(); }));
-    if (!S.user.limited) unsub.push(db.collection('places').onSnapshot(q => { S.places = q.docs.map(d => d.data()); R(); }, () => { }));
-    if (!S.user.limited) unsub.push(db.collection('warehouse').doc('main').onSnapshot(d => { S.warehouse = (d.exists && d.data().q) || {}; }, () => { }));
+    if (!S.user.limited) unsub.push(ls('places', db.collection('places')).onSnapshot(q => { S.places = q.docs.map(d => d.data()); R(); }, () => { }));
+    if (!S.user.limited) unsub.push(ls('warehouse/main', db.collection('warehouse').doc('main')).onSnapshot(d => { S.warehouse = (d.exists && d.data().q) || {}; }, () => { }));
     if (S.user.perms.sales || S.user.perms.approve || S.user.owner) {
-      S.zipPw = S.zipPw || {}; db.collection('config').doc('zip').get().then(z => { S.zipPw = (z && z.exists && z.data().pw) || {}; }).catch(() => { });
+      S.zipPw = S.zipPw || {}; cg('config/zip', db.collection('config').doc('zip').get()).then(z => { S.zipPw = (z && z.exists && z.data().pw) || {}; }).catch(() => { });
     }
     if (S.user.perms.approve || S.user.owner) {
-      unsub.push(db.collection('users').onSnapshot(q => { S.users = q.docs.map(d => ({ uid: d.id, ...d.data() })); R(); }, denied));
-      unsub.push(db.collection('staff').onSnapshot(q => { S.staff = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, denied));
-      unsub.push(db.collection('uplogs').onSnapshot(q => { S.uplog = q.docs.map(d => d.data()).sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))); R(); }, denied));
+      unsub.push(ls('users', db.collection('users')).onSnapshot(q => { S.users = q.docs.map(d => ({ uid: d.id, ...d.data() })); R(); }, denied));
+      unsub.push(ls('staff', db.collection('staff')).onSnapshot(q => { S.staff = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, denied));
+      unsub.push(ls('uplogs', db.collection('uplogs')).onSnapshot(q => { S.uplog = q.docs.map(d => d.data()).sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))); R(); }, denied));
     }
     else S.users = [S.user];
-    if (S.user.owner) unsub.push(db.collection('settle').onSnapshot(q => { S.settle = q.docs.filter(d => d.id !== '_rules').flatMap(d => d.data().rows || []); const r = q.docs.find(d => d.id === '_rules'); S.settleRules = r ? r.data() : null; R(); }, () => { }));
-    if (S.user.owner || (S.user.perms && S.user.perms.approve)) unsub.push(db.collection('popups').onSnapshot(q => { S.popups = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
-    if (S.user.owner) unsub.push(db.collection('schedules').onSnapshot(q => { S.schedules = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
+    if (S.user.owner) unsub.push(ls('settle', db.collection('settle')).onSnapshot(q => { S.settle = q.docs.filter(d => d.id !== '_rules').flatMap(d => d.data().rows || []); const r = q.docs.find(d => d.id === '_rules'); S.settleRules = r ? r.data() : null; R(); }, () => { }));
+    if (S.user.owner || (S.user.perms && S.user.perms.approve)) unsub.push(ls('popups', db.collection('popups')).onSnapshot(q => { S.popups = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
+    if (S.user.owner) unsub.push(ls('schedules', db.collection('schedules')).onSnapshot(q => { S.schedules = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
   }
   function mergeTransfers(q) {
     const m = new Map(S.transfers.map(t => [t.id, t])); q.docs.forEach(d => m.set(d.id, { id: d.id, ...d.data() }));
@@ -307,7 +356,7 @@ window.SMG_FIREBASE = function (S, X) {
   };
 
   return {
-    backend, signIn, signOut,
+    backend, signIn, signOut, readStats: () => ({ day: RC.day, total: RC.total, by: { ...RC.by }, listeners: RC.listeners, opens: RC.opens, persist: RC.persist, sinceOpen: RC.sinceOpen }),
     async start() {
       S.users = []; S.transfers = []; S.moves = []; S.products = []; S.stock = {}; S.sales = {}; S.settle = []; S.popups = []; S.schedules = [];
       await auth.getRedirectResult().catch(() => { });
