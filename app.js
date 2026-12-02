@@ -209,6 +209,7 @@ function stampMoves(list, file) { for (const m of list) { if (!m.co) m.co = user
 
 /* ───────── 색인 ───────── */
 function indexProducts() {
+  if (typeof saleKeyReset === 'function') saleKeyReset();
   S.P = {}; S.byCode = {}; S.byName = {}; S.byLoose = {};
   for (const p of S.products) {
     S.P[p.id] = p;
@@ -6687,21 +6688,37 @@ S.maps = S.maps || {};
 try { Object.assign(S.maps, JSON.parse(localStorage.getItem('smg-import-maps') || '{}')); } catch (e) { }
 S.saleAlias = S.saleAlias || {};
 try { Object.assign(S.saleAlias, JSON.parse(localStorage.getItem('smg-sale-alias') || '{}')); } catch (e) { }
-function saleKey(s) {
-  let t = foldText(s || '');
-  t = t.replace(/^에바30주년팝업_/, '');
-  // 입고 파일 IP 접두어: AOT_26_, ES_26_, HQ_26_, JJK_26_ 등 (영문·숫자+밑줄)
-  t = t.replace(/[A-Za-z][A-Za-z0-9]*_\d+_/g, '');
+// saleKey가 매번 상품·일정 전체로 접두어 목록을 다시 만들고 정규식을 새로 컴파일해, 상품 1,500개 × 판매 상품 수십 개에서 화면이 수 초~수십 초 멈췄다.
+// 접두어 목록(정규식)은 상품·일정이 바뀔 때만 다시 만들고, 같은 이름의 결과는 기억해 둔다.
+var _skLabels = null, _skSig = '', _skMemo = new Map();
+function saleKeyReset() { _skLabels = null; _skMemo = new Map(); _poolMemo = new Map(); }
+function saleKeyLabels() {
+  const sig = (S.products || []).length + '|' + (S.ipPlanAt || '') + '|' + (S.ipPlan ? S.ipPlan.length : -1);
+  if (_skLabels && sig === _skSig) return _skLabels;
   const labels = new Set();
   const addLab = v => { const t = foldText(v || ''); if (t) labels.add(t); };
   (S.products || []).forEach(p => addLab(p.ip));
   if (typeof ipPlan === 'function') (ipPlan() || []).forEach(r => { addLab(r.ip); (r.cats || []).forEach(addLab); (typeof catsOf === 'function' ? catsOf(r) : []).forEach(addLab); });
   if (typeof PLAN_CATS !== 'undefined') Object.entries(PLAN_CATS).forEach(([k, arr]) => { addLab(k); (arr || []).forEach(addLab); });
   if (typeof catAliases === 'function') [...labels].forEach(lab => catAliases(lab).forEach(addLab));
-  [...labels].filter(Boolean).sort((a, b) => b.length - a.length).forEach(lab => {
-    t = t.replace(new RegExp('^' + lab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), '');
-  });
-  return t.toLowerCase().replace(/[\s\[\]()（）!_\-.,~·&/\n\r]/g, '');
+  _skLabels = [...labels].filter(Boolean).sort((a, b) => b.length - a.length).map(lab => new RegExp('^' + lab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'));
+  _skSig = sig; _skMemo = new Map();
+  return _skLabels;
+}
+function saleKey(s) {
+  const labs = saleKeyLabels();
+  const raw = s || '';
+  const hit = _skMemo.get(raw);
+  if (hit !== undefined) return hit;
+  let t = foldText(raw);
+  t = t.replace(/^에바30주년팝업_/, '');
+  // 입고 파일 IP 접두어: AOT_26_, ES_26_, HQ_26_, JJK_26_ 등 (영문·숫자+밑줄)
+  t = t.replace(/[A-Za-z][A-Za-z0-9]*_\d+_/g, '');
+  labs.forEach(re => { t = t.replace(re, ''); });
+  const out = t.toLowerCase().replace(/[\s\[\]()（）!_\-.,~·&/\n\r]/g, '');
+  if (_skMemo.size > 20000) _skMemo.clear();
+  _skMemo.set(raw, out);
+  return out;
 }
 function nameHits(name) {
   const exact = (S.byName && S.byName[norm(name)]) || [];
@@ -6718,6 +6735,13 @@ function inboundPidSet(st, until) {
     inP[m.pid] = (inP[m.pid] || 0) + m.qty;
   }
   return new Set(Object.keys(inP).filter(id => inP[id] > 0));
+}
+var _poolMemo = new Map();
+function saleIpPool(tossIp, ipPlanRec) {
+  const key = (ipPlanRec ? [ipPlanRec.id, ipPlanRec.ip, ipPlanRec.store, (ipPlanRec.cats || []).join(',')].join('~') : '') + '|' + tossIp + '|' + (S.products || []).length;
+  let sub = _poolMemo.get(key);
+  if (!sub) { sub = (S.products || []).filter(p => productInTossIp(p, tossIp, ipPlanRec)); if (_poolMemo.size > 400) _poolMemo.clear(); _poolMemo.set(key, sub); }
+  return sub;
 }
 function productInTossIp(p, tossIp, ipPlan) {
   const blob = [p.ip, p.name, p.id, p.sku].join(' ');
@@ -6756,7 +6780,7 @@ function matchSaleProduct(name, opt) {
   let pool = S.products || [];
   const tossIp = tossIpOf(opt);
   if (tossIp || (opt && opt.ipPlan)) {
-    const sub = pool.filter(p => productInTossIp(p, tossIp, opt && opt.ipPlan));
+    const sub = saleIpPool(tossIp, opt && opt.ipPlan);
     if (sub.length) pool = sub;
   }
   const inPids = opt && opt.inPids;
@@ -6780,7 +6804,7 @@ function saleMatchInfo(name, opt) {
   const tossIp = tossIpOf(opt);
   let pool = S.products || [];
   if (tossIp || (opt && opt.ipPlan)) {
-    const sub = pool.filter(p => productInTossIp(p, tossIp, opt && opt.ipPlan));
+    const sub = saleIpPool(tossIp, opt && opt.ipPlan);
     if (sub.length) pool = sub;
   }
   const nameHits = k ? pool.filter(p => { const pk = saleKey(p.name); return pk === k || saleKey(p.sku || '') === k || saleKey(p.id) === k || (pk && pk.includes(k)); }) : [];
