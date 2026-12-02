@@ -1063,6 +1063,18 @@ body.mclose-on .page{max-width:none;width:100%}
 .setrow .fsz,.setrow .tone{border-color:var(--line)}.setrow .fsz button,.setrow .tone button{color:var(--ink);min-height:44px}
 .setrow .fsz button+button,.setrow .tone button+button{border-left-color:var(--line)}
 .setrow .fsz button.on,.setrow .tone button.on{color:#fff}
+
+/* 설정 · 데이터 읽기 카운터: 숫자 고정폭, 한 줄 높이 맞춤, 가로 넘침 방지 */
+@media (min-width:1100px){.readcard{max-width:680px}}
+.readcard p.hint{font-size:12.5px;margin:0 0 6px;line-height:1.45;word-break:keep-all}
+.readkv{display:flex;flex-direction:column;margin:0}
+.readkv .rw{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:32px;gap:10px;border-bottom:1px solid var(--line-2);padding:0}
+.readkv .rw:last-child{border-bottom:0}
+.readkv .sec{margin-top:8px;padding-top:4px;border-top:1px solid var(--line)}
+.readkv .sec-lab{font-size:12px;font-weight:700;color:var(--muted);padding:6px 0 2px;letter-spacing:-.02em}
+.readkv .lb{min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}
+.readkv .v{font-family:var(--f-num);font-variant-numeric:tabular-nums lining-nums;font-weight:600;font-size:16px;letter-spacing:-.02em;text-align:right;white-space:nowrap;color:var(--ink);line-height:1}
+.readkv .rw.hi .v{color:var(--green-dk);font-size:18px;font-weight:600}
 body::before{background:var(--top-bg)}
 :root{--top-bg:#FFFFFF}
 :root[data-theme="dark"]{--top-bg:#0B0B0C}
@@ -1487,8 +1499,8 @@ body.sched-on .pha > .chip{border-radius:8px;justify-content:center}
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<script defer src="firebase.js?v=149"></script>
-<script defer src="app.js?v=155"></script>
+<script defer src="firebase.js?v=156"></script>
+<script defer src="app.js?v=156"></script>
 <script defer src="ibsched.js?v=149"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
