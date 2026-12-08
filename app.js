@@ -5054,7 +5054,7 @@ function grandTotal(stores, a, b, pa, pb, pos, posPrev, cmpLabel, basisNote) {
   const tot = pos + mc, prev = posPrev + mp, w = tot ? pos / tot * 100 : 100;
   return `<div class="card grand"><div class="g-top"><div><div class="g-lb">총매출 <span>토스포스 + 자판기·기계 · ${md(a)}${a !== b ? ' ~ ' + md(b) : ''}</span></div>
     <div class="g-v">${fmt(tot)}<small>원</small></div></div>
-    <div class="g-cmp">${chg(pct(tot, prev))}<div class="muted">${basisNote ? `<b class="basis">${esc(basisNote)}</b> · ` : ''}${esc(cmpLabel.split(' (')[0])} ${fmt(prev)}원${mc && !mp ? '<br>비교 기간은 기계 자료가 없어 토스포스만' : ''}</div></div></div>
+    <div class="g-cmp">${basisNote ? `<div class="basis">${esc(basisNote)}</div>` : ''}${chg(pct(tot, prev))}<div class="muted">${esc(cmpLabel.split(' (')[0])} ${fmt(prev)}원${mc && !mp ? '<br>비교 기간은 기계 자료가 없어 토스포스만' : ''}</div></div></div>
     <div class="g-bar" role="img" aria-label="토스포스 ${Math.round(w)}%, 기계 ${100 - Math.round(w)}%"><i class="pos" style="width:${w}%"></i><i class="mac" style="width:${100 - w}%"></i></div>
     <div class="g-parts"><span><i class="dotc pos"></i>토스포스 <b>${fmt(pos)}</b>원 <span class="muted">${tot ? Math.round(w * 10) / 10 : 0}%</span></span><span><i class="dotc mac"></i>자판기·기계 <b>${fmt(mc)}</b>원 <span class="muted">${tot ? Math.round((100 - w) * 10) / 10 : 0}%</span>${mc ? '' : ' <span class="muted">· 자료 없음</span>'}</span></div></div>`;
 }
@@ -6017,11 +6017,21 @@ function closeStock(ym) {
   return { missing: false, end, kinds, qty, amt, neg, zero, noPrice, negNames: negNames.slice(0, 5), negMore: Math.max(0, negNames.length - 5), outs, unmatched, incomplete: !!(map.oldest && map.oldest > end), oldest: map.oldest || '' };
 }
 function closeSettle(ym) { return settleRows().filter(r => r.month === ym); }
-function withCmp(u, ym) {
-  const prev = unitMonth(u.b, ymPrev(ym)), yoyM = ymAdd(ym, -12), yoy = unitMonth(u.b, yoyM);
+// 이번 달을 월말 마감에서 볼 때: 오늘은 아직 마감 전이라 어제(또는 마지막 자료 날)까지의 같은 날짜로 지난달·작년과 비교합니다 (v158)
+function monthToDate(b, ym, dd) {
+  const u = unitMonth(b, ym);
+  if (b.monthly || !dd) return u;
+  const z = ym + '-' + String(dd).padStart(2, '0');
+  const ds = Object.keys(u.dayMap || {}).filter(d => d <= z);
+  if (!ds.length) return { ...u, sales: null, days: 0 };
+  return { ...u, sales: ds.reduce((t, d) => t + (u.dayMap[d] || 0), 0), days: ds.length };
+}
+function withCmp(u, ym, cut) {
+  const prev = cut ? monthToDate(u.b, ymPrev(ym), cut) : unitMonth(u.b, ymPrev(ym)), yoyM = ymAdd(ym, -12), yoy = cut ? monthToDate(u.b, yoyM, cut) : unitMonth(u.b, yoyM);
   u.prev = prev.sales; u.prevDays = prev.days; u.yoy = yoy.sales; u.yoyDays = yoy.days; u.yoyM = yoyM;
   u.ch = u.sales != null && u.prev != null ? pct(u.sales, u.prev) : null;
   u.yoyCh = u.sales != null && u.yoy != null ? pct(u.sales, u.yoy) : null;
+  u.cut = cut || 0;
   u.profitBase = profitOf(u.sales, u.cost);
   u.popups = popupsIn(ym, u.b.id);
   u.popup = u.popups.reduce((t, p) => t + (+p.confirmed || 0), 0);
@@ -6029,7 +6039,17 @@ function withCmp(u, ym) {
   return u;
 }
 function closePack(ym) {
-  const sp = monthDays(ym), units = BIZ.map(b => withCmp(unitMonth(b, ym), ym));
+  const sp = monthDays(ym);
+  const tNow = today(), closedNow = addDays(tNow, -1);
+  let cut = 0;
+  if (ym === tNow.slice(0, 7)) {
+    const offU = BIZ.find(b => b.stores);
+    const offDays = offU ? Object.keys(unitMonth(offU, ym).dayMap || {}).filter(d => d <= tNow).sort() : [];
+    const lastD = offDays.length ? offDays[offDays.length - 1] : '';
+    const endD = lastD === tNow ? tNow : closedNow;
+    cut = endD.slice(0, 7) === ym ? +endD.slice(8) : 0;
+  }
+  const units = BIZ.map(b => withCmp(unitMonth(b, ym), ym, cut));
   const off = units.find(u => u.b.id === 'offline');
   const weeks = [];
   if (off) {
@@ -6323,7 +6343,7 @@ function mcloseView() {
   }
   const prof = R.units.filter(u => u.profit != null);
   costRows.push(['이익 합계', prof.length ? `<span class="amt">${fmt(prof.reduce((t, u) => t + u.profit, 0))}원</span> <span class="muted">${prof.length}개 사업부</span>` : need('계산할 사업부 없음')]);
-  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${R.m}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed)}일${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed) < R.dim ? ' (어제까지)' : ''}`}</span>`], ['지난달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], ['지난달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [`작년 ${R.m}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], ['작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
+  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${R.m}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed)}일${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed) < R.dim ? ' (어제까지)' : ''}`}</span>`], [u.cut ? `지난달 같은 날짜 (1~${u.cut}일)` : '지난달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], [u.cut ? '지난달 같은 날짜 대비' : '지난달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [u.cut ? `작년 ${R.m}월 같은 날짜 (1~${u.cut}일)` : `작년 ${R.m}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], [u.cut ? '작년 같은 날짜 대비' : '작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
   const dayRows = R.off ? R.days.map(d => [md(d), R.off.dayMap[d] != null ? `<span class="amt">${fmt(R.off.dayMap[d])}원</span>` : (R.today && d === R.today) ? '<span class="blank">오늘 (집계 중)</span>' : (R.today && d > R.today) ? '<span class="blank">아직</span>' : miss()]) : [[ '오프라인', miss() ]];
   const weekRows = R.weeks.length ? R.weeks.map(g => [`${mdc(g.a)}~${mdc(g.b)}`, g.n ? `<span class="amt">${fmt(g.s)}원</span>` : miss()]) : [['주별', miss()]];
   const prodRows = R.products.length ? R.products.slice(0, 8).map(([n, x], i) => [`${i + 1}. ${esc(n.replace(/^에바30주년팝업_/, ''))}`, `<span class="amt">${fmt(x.s)}원</span> <span class="muted">${fmt(x.q)}개${x.ip ? ' · ' + esc(x.ip) : ''}</span>`]) : [['상품', miss('토스포스 상품 매출 없음')]];
