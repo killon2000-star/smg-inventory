@@ -1978,7 +1978,10 @@ function tossStoreCover(st, ref) {
   const dates = tossDates(st);
   const ups = tossUploads(st);
   const last = dates.length ? dates[dates.length - 1] : '';
-  return { st, a, b, dates, last, up: ups[0] || null, miss: tossMissing(st, a, b), first: dates[0] || '' };
+  // 오늘은 아직 마감 전이라 자료가 없어도 '데이터 없는 날짜'로 세지 않습니다 (v158)
+  const closed = addDays(t, -1);
+  const miss = closed >= a ? tossMissing(st, a, closed) : [];
+  return { st, a, b, dates, last, up: ups[0] || null, miss, first: dates[0] || '', todayHas: tossHasDay(st, t) };
 }
 function md2(d) { return (d || '').slice(5, 7) + '/' + (d || '').slice(8, 10); }
 function tossRangeLabel(days) {
@@ -2020,9 +2023,10 @@ function tossStatusHtml(stores, opt) {
     const date = ym + '-' + String(d).padStart(2, '0');
     let cls = 'toss-cell', tag = '';
     if (date > t0) { cls += ' future'; }
-    else if (tossHasDay(st, date)) { cls += ' ok'; tag = '있음'; }
+    else if (tossHasDay(st, date)) { cls += ' ok'; tag = date === t0 ? '집계 중' : '있음'; }
+    else if (date === t0) { cls += ' open'; tag = '집계 중'; }   // 오늘은 아직 마감 전 (v158)
     else { cls += ' miss'; tag = '없음'; }
-    if (date === t0) { cls += ' today'; if (tag === '없음' || !tag) tag = '오늘'; }
+    if (date === t0) cls += ' today';
     cells.push(`<div class="${cls}"><span class="d">${d}</span><span class="t">${tag}</span></div>`);
   }
   const up = cov.up;
@@ -2045,13 +2049,15 @@ function tossStatusHtml(stores, opt) {
       </dl>`
     : `<p class="toss-empty">아직 올린 토스 파일이 없습니다. 아래 날짜는 데이터가 없는 날입니다.</p>
       <dl class="toss-kv"><dt>매장</dt><dd><span class="dot" style="background:${storeColor(st)}"></span>${esc(storeName(st))}</dd></dl>`;
-  const warn = `<div class="toss-warn">${cov.miss.length ? `데이터 없는 날짜 ${fmt(cov.miss.length)}일 · 휴무인지는 구분하지 않습니다` : '✔ 오늘까지 비어 있는 날짜가 없습니다'}</div>`;
+  const warn = `<div class="toss-warn">${cov.miss.length ? `데이터 없는 날짜 ${fmt(cov.miss.length)}일 · 휴무인지는 구분하지 않습니다` : '✔ 어제까지 비어 있는 날짜가 없습니다'}</div>`;
+  const todayLine = `<div class="toss-today">오늘 (${md2(t0)} ${wd(t0)}) · ${cov.todayHas ? '자료 있음 · ' : ''}집계 중 · 아직 마감 전이라 빠진 날로 세지 않습니다</div>`;
   const cal = `<div class="toss-cal-top"><h3>${y}년 ${m}월</h3><div class="toss-cal-nav"><button type="button" data-tossnav="-1" ${canPrev ? '' : 'disabled'} aria-label="이전 달">‹</button><button type="button" data-tossnav="1" ${canNext ? '' : 'disabled'} aria-label="다음 달">›</button></div></div>
     <div class="toss-week"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
     <div class="toss-grid">${cells.join('')}</div>
     <div class="toss-legend">
       <span><i style="background:var(--green-tint);border:1px solid #C8E4DE"></i>자료 있음</span>
       <span><i style="background:var(--warn-bg);border:1px solid #F0D48A"></i>데이터 없음</span>
+      <span><i style="background:#fff;border:1px dashed var(--muted)"></i>오늘 (집계 중)</span>
       <span><i style="background:#fff;outline:2px solid var(--red);outline-offset:-1px"></i>오늘</span>
       <span><i style="background:var(--bg);border:1px solid var(--line)"></i>아직 (오늘 이후)</span>
     </div>`;
@@ -2069,6 +2075,7 @@ function tossStatusHtml(stores, opt) {
       ${chips}
       ${sumLine}
       ${warn}
+      ${todayLine}
       ${cov.miss.length ? `<div class="toss-list">${missLbl}</div>` : ''}
       ${cta}
     </div>`;
@@ -2078,6 +2085,7 @@ function tossStatusHtml(stores, opt) {
     ${chips}
     ${fileBlock}
     ${warn}
+    ${todayLine}
     ${cal}
     ${cov.miss.length ? `<div class="toss-list">${missLbl}</div>` : ''}
     ${cta}
@@ -2096,9 +2104,12 @@ function tossStatusInDrawer() {
 
 function tossMissInMonth(st, ym, ref) {
   const t = ref || today();
-  const end = tossMonthEnd(ym, t);
+  let end = tossMonthEnd(ym, t);
   if (!end) return [];
+  const closed = addDays(t, -1);
+  if (end > closed) end = closed;   // 오늘은 아직 마감 전 (v158)
   const a = ym + '-01';
+  if (end < a) return [];
   return tossMissing(st, a, end);
 }
 
@@ -5020,13 +5031,30 @@ function machBlock(stores, a, b, posTotal) {
   : `<div class="empty">이 기간 기계 매출 자료가 없습니다. [자판기·기계 매출 올리기]로 PDF나 엑셀을 넣어 주세요.</div>`}</div>`;
 }
 
+// 고른 기간이 '오늘'(아직 마감 전, 자료 없음) 하루뿐이면 마지막 매출 날짜 하루를 기준으로 보여 주고 비교합니다.
+// 여러 날 기간이 오늘로 끝나면 오늘은 아직 마감 전이라 비교 기간도 어제까지로 맞춥니다 (v158).
+function salesBasis(stores, a, b, now) {
+  now = now || today();
+  const todayHas = stores.some(st => dayRec(st, now));
+  const out = { a, b, shifted: false, trimmed: false, todayHas, today: now, basis: '' };
+  if (b < now || todayHas) return out;
+  if (a === b && a === now) {
+    const last = latestSalesDate(stores);
+    if (last && last < now) { out.a = out.b = last; out.shifted = true; out.basis = last; }
+    return out;
+  }
+  const y = addDays(now, -1);
+  if (a <= y && b >= now) { out.b = y; out.trimmed = true; }
+  return out;
+}
+function basisDay(d) { return `${md2(d)}(${wd(d)})`; }
 // 총매출 = 토스포스(POS) + 자판기·기계. 매장 전체 매출로 가장 의미 있는 숫자라 매출 화면 맨 위에 크게
-function grandTotal(stores, a, b, pa, pb, pos, posPrev, cmpLabel) {
+function grandTotal(stores, a, b, pa, pb, pos, posPrev, cmpLabel, basisNote) {
   const mc = machAgg(stores, a, b).reduce((x, m) => x + m.s, 0), mp = machAgg(stores, pa, pb).reduce((x, m) => x + m.s, 0);
   const tot = pos + mc, prev = posPrev + mp, w = tot ? pos / tot * 100 : 100;
   return `<div class="card grand"><div class="g-top"><div><div class="g-lb">총매출 <span>토스포스 + 자판기·기계 · ${md(a)}${a !== b ? ' ~ ' + md(b) : ''}</span></div>
     <div class="g-v">${fmt(tot)}<small>원</small></div></div>
-    <div class="g-cmp">${chg(pct(tot, prev))}<div class="muted">${esc(cmpLabel.split(' (')[0])} ${fmt(prev)}원${mc && !mp ? '<br>비교 기간은 기계 자료가 없어 토스포스만' : ''}</div></div></div>
+    <div class="g-cmp">${chg(pct(tot, prev))}<div class="muted">${basisNote ? `<b class="basis">${esc(basisNote)}</b> · ` : ''}${esc(cmpLabel.split(' (')[0])} ${fmt(prev)}원${mc && !mp ? '<br>비교 기간은 기계 자료가 없어 토스포스만' : ''}</div></div></div>
     <div class="g-bar" role="img" aria-label="토스포스 ${Math.round(w)}%, 기계 ${100 - Math.round(w)}%"><i class="pos" style="width:${w}%"></i><i class="mac" style="width:${100 - w}%"></i></div>
     <div class="g-parts"><span><i class="dotc pos"></i>토스포스 <b>${fmt(pos)}</b>원 <span class="muted">${tot ? Math.round(w * 10) / 10 : 0}%</span></span><span><i class="dotc mac"></i>자판기·기계 <b>${fmt(mc)}</b>원 <span class="muted">${tot ? Math.round((100 - w) * 10) / 10 : 0}%</span>${mc ? '' : ' <span class="muted">· 자료 없음</span>'}</span></div></div>`;
 }
@@ -5035,8 +5063,10 @@ function salesView() {
   if (!stores.length) return `${head('매출', '토스포스 매출리포트 기준')}<div class="card"><div class="empty">국대출판물류는 물류창고라 매출이 없습니다. 위 매장 선택에서 판매 매장을 골라 주세요.</div></div>`;
   const unit = S.ui.salesUnit;
   const sp = resolveSalesPeriod(); rememberSalesPeriod(sp);
-  const a = sp.a, b = sp.b;
+  const selA = sp.a, selB = sp.b;
   const sum = (S.sumStores || stores).filter(s => stores.includes(s));
+  const bs = salesBasis(sum, selA, selB);
+  const a = bs.a, b = bs.b;
   const per = aggregate(stores, a, b);
   const len = daysBetween(a, b) + 1; const cr = cmpRange(a, b, S.ui.cmpMode || 'auto'); const pa = cr.pa, pb = cr.pb;
   const cmpLabel = cr.label.split(' (')[0] + ' 대비';
@@ -5054,17 +5084,20 @@ function salesView() {
   const noSales = posDays === 0 && !machTot;
   const su = salesUpdated(stores);
   const how = sp.preset === 'custom' ? '직접 선택' : ((SALES_PRESETS.find(x => x.id === sp.preset) || {}).t || '오늘');
+  const basisLine = bs.shifted ? `<div class="note basis-note" id="salesBasisNote">오늘은 아직 마감 전이라 자료가 없습니다. 아래 매출과 비교는 <b>${basisDay(bs.basis)} 기준</b>입니다.</div>`
+    : bs.trimmed ? `<div class="note basis-note" id="salesBasisNote">오늘은 아직 마감 전이라, 비교 기간도 <b>${basisDay(b)}까지</b>로 맞췄습니다.</div>`
+    : bs.todayHas && selB >= bs.today && selA <= bs.today ? `<div class="note basis-note" id="salesBasisNote">오늘 (${basisDay(bs.today)}) 자료는 <b>집계 중</b>입니다. 마감 뒤 파일을 다시 올리면 채워집니다.</div>` : '';
   return `${head('매출', `토스포스 매출리포트 기준 · ${S.stores.length > 1 ? '매장마다 마감일이 다릅니다 (아래 표)' : `${last ? `<b>${fd(last)} 마감</b>까지` : '아직 자료 없음'}${su.up ? ` · 마지막 올림 ${kst(su.up.at)} ${esc(whoText(su.up.by, su.up.co))}` : ''}`}`, `${canSettle() ? '<button class="btn" data-nav="mclose">월말 마감 보고서</button>' : ''}<button class="btn" id="posBtn">토스포스 파일 올리기</button><button class="btn" id="machBtn">자판기·기계 매출 올리기</button>`)}${freshTable(S.stores)}
   ${tossStatusCard(stores)}
   ${upBatchCard(['토스포스 파일 올리기'])}
-  ${grandTotal(sum, a, b, pa, pb, cur.s, pre.s, cr.label)}
+  ${grandTotal(sum, a, b, pa, pb, cur.s, pre.s, cr.label, bs.shifted ? `${basisDay(bs.basis)} 기준` : bs.todayHas && b >= bs.today ? '오늘 (집계 중)' : '')}
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="flt">
       <div class="fg"><div class="fl">보기 단위</div><div class="fseg">${units.map(([k, t]) => `<button class="${unit === k ? 'on' : ''}" data-su="${k}">${t}</button>`).join('')}</div></div>
       <div class="fg"><div class="fl">빠른 선택</div><div class="fquick" role="group" aria-label="빠른 기간">${presetBtns}</div></div>
-      <div class="fg"><div class="fl">기간</div><div class="frange srange"><div class="fd"><span>시작</span>${dateSel('ra', a)}</div><span class="fsep">~</span><div class="fd"><span>종료</span>${dateSel('rb', b)}</div></div></div>
+      <div class="fg"><div class="fl">기간</div><div class="frange srange"><div class="fd"><span>시작</span>${dateSel('ra', selA)}</div><span class="fsep">~</span><div class="fd"><span>종료</span>${dateSel('rb', selB)}</div></div></div>
     </div>
-    <p class="speriod">선택 기간 <b>${fr(a, b)}</b> <span class="muted">· ${len}일 · 시작·끝 포함 · ${how}</span></p>
+    <p class="speriod">선택 기간 <b>${fr(selA, selB)}</b> <span class="muted">· ${daysBetween(selA, selB) + 1}일 · 시작·끝 포함 · ${how}</span>${bs.shifted ? ` <span class="muted">· 오늘은 아직 마감 전이라 <b>${basisDay(b)} 기준</b>으로 보여 줍니다</span>` : ''}</p>
     ${multi ? `<div class="field"><label>합산에 넣을 매장</label><div class="chips">${stores.map(s => `<label class="chip ${sum.includes(s) ? 'on' : ''}" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-sum="${s}" ${sum.includes(s) ? 'checked' : ''} style="accent-color:var(--red)"><span class="dot" style="background:${storeColor(s)}"></span>${esc(storeName(s))}</label>`).join('')}</div></div>` : ''}
   </div>
   ${noSales ? `<div class="card"><div class="empty">이 기간(${fr(a, b)}) 매출 자료가 없습니다.${last ? `<br>마지막으로 올린 날은 ${fd(last)}입니다.` : '<br>아직 올린 매출 파일이 없습니다.'}<br>다른 기간을 고르거나 [토스포스 파일 올리기]로 넣어 주세요.</div></div>` : ''}
@@ -5075,6 +5108,7 @@ function salesView() {
     <button class="tile tbtn" data-cmp="t"><span class="lb">객단가<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.p ? cur.s / cur.p : 0)).length>9?' long':''}">${fmt(cur.p ? cur.s / cur.p : 0)}<small>원</small></span><span class="d">${chg(pct(cur.p ? cur.s / cur.p : 0, pre.p ? pre.s / pre.p : 0))} <span class="muted">이전 ${fmt(pre.p ? pre.s / pre.p : 0)}원</span></span></button>
     <button class="tile tbtn" data-cmp="q"><span class="lb">판매수량<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.q)).length>9?' long':''}">${fmt(cur.q)}<small>개</small></span><span class="d">${chg(pct(cur.q, pre.q))} <span class="muted">이전 ${fmt(pre.q)}개</span></span></button>
   </div>
+  ${basisLine}
   <div class="muted" style="font-size:12px;margin-top:-6px">비교 기간: ${esc(cr.label)} · 칸을 누르면 두 기간을 날짜별로 비교합니다</div>
   ${S.stores.some(isWh) ? '<div class="muted" style="font-size:12px;margin-top:-6px">국대출판물류(물류창고)는 매출 합계에서 뺐습니다</div>' : ''}
   ${ceoSales(per, sum, stores, a, b)}
@@ -6414,7 +6448,7 @@ function checkView() {
   const winA = tossWindowStart(t);
   for (const st of STORES.map(s => s.id).filter(s => !isWh(s))) {
     if (!tossDates(st).length) {
-      const miss = tossMissing(st, winA, t);
+      const miss = addDays(t, -1) >= winA ? tossMissing(st, winA, addDays(t, -1)) : [];   // 오늘은 아직 마감 전 (v158)
       rows.push({ st, ym: winA.slice(0, 7) + ' ~ ' + t.slice(0, 7), n: 0, first: '', last: '', s: 0, miss: miss.map(d => +d.slice(8)), missN: miss.length, empty: true });
       continue;
     }
