@@ -2057,8 +2057,7 @@ function tossStatusHtml(stores, opt) {
     <div class="toss-legend">
       <span><i style="background:var(--green-tint);border:1px solid #C8E4DE"></i>자료 있음</span>
       <span><i style="background:var(--warn-bg);border:1px solid #F0D48A"></i>데이터 없음</span>
-      <span><i style="background:#fff;border:1px dashed var(--muted)"></i>오늘 (집계 중)</span>
-      <span><i style="background:#fff;outline:2px solid var(--red);outline-offset:-1px"></i>오늘</span>
+      <span><i style="background:#fff;outline:2px solid var(--red);outline-offset:-1px"></i>오늘 (집계 중)</span>
       <span><i style="background:var(--bg);border:1px solid var(--line)"></i>아직 (오늘 이후)</span>
     </div>`;
   const cta = hideCta ? `<p class="toss-hint">막아 두지 않습니다. 파일을 올리면 이 날짜가 채워집니다.</p>`
