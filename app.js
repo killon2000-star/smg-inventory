@@ -5087,7 +5087,7 @@ function salesView() {
   const basisLine = bs.shifted ? `<div class="note basis-note" id="salesBasisNote">오늘은 아직 마감 전이라 자료가 없습니다. 아래 매출과 비교는 <b>${basisDay(bs.basis)} 기준</b>입니다.</div>`
     : bs.trimmed ? `<div class="note basis-note" id="salesBasisNote">오늘은 아직 마감 전이라, 비교 기간도 <b>${basisDay(b)}까지</b>로 맞췄습니다.</div>`
     : bs.todayHas && selB >= bs.today && selA <= bs.today ? `<div class="note basis-note" id="salesBasisNote">오늘 (${basisDay(bs.today)}) 자료는 <b>집계 중</b>입니다. 마감 뒤 파일을 다시 올리면 채워집니다.</div>` : '';
-  return `${head('매출', `토스포스 매출리포트 기준 · ${S.stores.length > 1 ? '매장마다 마감일이 다릅니다 (아래 표)' : `${last ? `<b>${fd(last)} 마감</b>까지` : '아직 자료 없음'}${su.up ? ` · 마지막 올림 ${kst(su.up.at)} ${esc(whoText(su.up.by, su.up.co))}` : ''}`}`, `${canSettle() ? '<button class="btn" data-nav="mclose">월말 마감 보고서</button>' : ''}<button class="btn" id="posBtn">토스포스 파일 올리기</button><button class="btn" id="machBtn">자판기·기계 매출 올리기</button>`)}${freshTable(S.stores)}
+  return `${head('매출', `토스포스 매출리포트 기준 · ${S.stores.length > 1 ? '매장마다 마감일이 다릅니다 (아래 표)' : `${last ? (last >= today() ? `<b>${fd(last)} 오늘 (집계 중)</b>` : `<b>${fd(last)} 마감</b>까지`) : '아직 자료 없음'}${su.up ? ` · 마지막 올림 ${kst(su.up.at)} ${esc(whoText(su.up.by, su.up.co))}` : ''}`}`, `${canSettle() ? '<button class="btn" data-nav="mclose">월말 마감 보고서</button>' : ''}<button class="btn" id="posBtn">토스포스 파일 올리기</button><button class="btn" id="machBtn">자판기·기계 매출 올리기</button>`)}${freshTable(S.stores)}
   ${tossStatusCard(stores)}
   ${upBatchCard(['토스포스 파일 올리기'])}
   ${grandTotal(sum, a, b, pa, pb, cur.s, pre.s, cr.label, bs.shifted ? `${basisDay(bs.basis)} 기준` : bs.todayHas && b >= bs.today ? '오늘 (집계 중)' : '')}
@@ -6040,7 +6040,11 @@ function closePack(ym) {
     }
   }
   const popups = (S.popups || []).filter(p => p.month === ym);
-  return { ym, y: +ym.slice(0, 4), m: +ym.slice(5), a: ym + '-01', b: monthEnd(ym), dim: sp.length, days: sp, units, off, weeks, products: topProducts(ym), stock: closeStock(ym), settle: closeSettle(ym), kuji: kujiPos(ym), popups };
+  // 이번 달을 볼 때는 오늘(아직 마감 전)과 앞으로 올 날을 '자료 없는 날'로 세지 않습니다 (v158)
+  const t = today(), closed = addDays(t, -1);
+  const todayHas = !!(off && off.dayMap && off.dayMap[t] != null);
+  const elapsed = sp.filter(d => d <= closed || (d === t && todayHas)).length;
+  return { ym, y: +ym.slice(0, 4), m: +ym.slice(5), a: ym + '-01', b: monthEnd(ym), dim: sp.length, elapsed, today: t, days: sp, units, off, weeks, products: topProducts(ym), stock: closeStock(ym), settle: closeSettle(ym), kuji: kujiPos(ym), popups };
 }
 function closeWords(R) {
   const good = [], bad = [], next = [], warn = [];
@@ -6063,7 +6067,8 @@ function closeWords(R) {
   const hint = { kuji: '쿠지 매출을 올리는 칸은 아직 없습니다. 토스포스에 쿠지 IP가 있으면 참고로만 보여 줍니다.', blog: '블로그 월 대행료를 사업부 화면에 입력하세요.', onkihote: '온키호테 스마트스토어 주문 엑셀을 사업부 화면에 올리세요.', offline: '수원 토스포스 매출 파일을 올리세요.' };
   for (const u of miss) { bad.push(`<b>${esc(u.b.name)}</b> ${R.y}년 ${R.m}월 자료가 없습니다.`); next.push(hint[u.b.id] || `${esc(u.b.name)} 자료를 올리세요.`); }
   if (R.kuji) warn.push(`토스포스 IP 쿠지 ${fmt(R.kuji.s)}원(${fmt(R.kuji.q)}개)은 오프라인 합계에 이미 들어 있습니다. 쿠지사업 칸과 다시 더하지 않았습니다.`);
-  if (R.off && R.off.days < R.dim) warn.push(`오프라인 매출 자료는 ${R.dim}일 중 ${R.off.days}일입니다. 빈 날은 0원이 아니라 자료 없음입니다.`);
+  const expDays = Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed);
+  if (R.off && R.off.days < expDays) warn.push(`오프라인 매출 자료는 ${expDays < R.dim ? `어제까지 ${expDays}일` : `${R.dim}일`} 중 ${R.off.days}일입니다. 빈 날은 0원이 아니라 자료 없음입니다.`);
   if (R.stock.missing) warn.push('월말 재고를 계산할 수원 상품·재고 자료가 없습니다.');
   else {
     if (R.stock.neg) warn.push(`월말 재고 마이너스 ${fmt(R.stock.neg)}종${R.stock.negNames.length ? `: ${R.stock.negNames.map(esc).join(', ')}` : ''}${R.stock.negMore ? ` 외 ${fmt(R.stock.negMore)}종` : ''}.`);
@@ -6318,8 +6323,8 @@ function mcloseView() {
   }
   const prof = R.units.filter(u => u.profit != null);
   costRows.push(['이익 합계', prof.length ? `<span class="amt">${fmt(prof.reduce((t, u) => t + u.profit, 0))}원</span> <span class="muted">${prof.length}개 사업부</span>` : need('계산할 사업부 없음')]);
-  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${R.m}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${R.dim}일`}</span>`], ['지난달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], ['지난달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [`작년 ${R.m}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], ['작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
-  const dayRows = R.off ? R.days.map(d => [md(d), R.off.dayMap[d] == null ? miss() : `<span class="amt">${fmt(R.off.dayMap[d])}원</span>`]) : [[ '오프라인', miss() ]];
+  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${R.m}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed)}일${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed) < R.dim ? ' (어제까지)' : ''}`}</span>`], ['지난달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], ['지난달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [`작년 ${R.m}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], ['작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
+  const dayRows = R.off ? R.days.map(d => [md(d), R.off.dayMap[d] != null ? `<span class="amt">${fmt(R.off.dayMap[d])}원</span>` : (R.today && d === R.today) ? '<span class="blank">오늘 (집계 중)</span>' : (R.today && d > R.today) ? '<span class="blank">아직</span>' : miss()]) : [[ '오프라인', miss() ]];
   const weekRows = R.weeks.length ? R.weeks.map(g => [`${mdc(g.a)}~${mdc(g.b)}`, g.n ? `<span class="amt">${fmt(g.s)}원</span>` : miss()]) : [['주별', miss()]];
   const prodRows = R.products.length ? R.products.slice(0, 8).map(([n, x], i) => [`${i + 1}. ${esc(n.replace(/^에바30주년팝업_/, ''))}`, `<span class="amt">${fmt(x.s)}원</span> <span class="muted">${fmt(x.q)}개${x.ip ? ' · ' + esc(x.ip) : ''}</span>`]) : [['상품', miss('토스포스 상품 매출 없음')]];
   const st = R.stock;
@@ -6467,7 +6472,7 @@ function checkView() {
   }
   const latest = STORES.map(s => s.id).filter(s => !isWh(s)).map(st => tossStoreCover(st).up && ({ st, ...tossStoreCover(st).up })).filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
   const lastLine = latest ? `<div class="note" style="margin:0 0 10px">마지막 토스 파일 · ${esc(storeName(latest.st))} · ${esc(kst(latest.at))} · ${esc(whoNow(latest.by, latest.uid, latest.co) || latest.by || '')} · ${esc(latest.file || '(파일 이름 없음)')}${latest.d1 ? ` · 담은 기간 ${md2(latest.d1)}${latest.d1 !== latest.d2 ? ' ~ ' + md2(latest.d2) : ''}` : ''}</div>` : '<div class="note" style="margin:0 0 10px">아직 올린 토스 파일이 없습니다.</div>';
-  return `<div class="card"><h2>매출 자료 점검 (대표만)</h2><p class="muted" style="margin:0 0 10px;font-size:13px">월마다 들어 있는 날짜 수와 빠진 날짜를 보여 줍니다. 마지막 자료 다음날부터 오늘까지, 그리고 달 안의 빈 날도 모두 표시합니다. 휴무인지는 구분하지 않습니다. 빠진 날이 있으면 그날 토스포스 파일을 다시 올리면 됩니다.</p>
+  return `<div class="card"><h2>매출 자료 점검 (대표만)</h2><p class="muted" style="margin:0 0 10px;font-size:13px">월마다 들어 있는 날짜 수와 빠진 날짜를 보여 줍니다. 마지막 자료 다음날부터 어제까지, 그리고 달 안의 빈 날도 모두 표시합니다. 오늘은 아직 마감 전이라 빠진 날로 세지 않습니다. 휴무인지는 구분하지 않습니다. 빠진 날이 있으면 그날 토스포스 파일을 다시 올리면 됩니다.</p>
   ${lastLine}
   <div class="tw"><table><thead><tr><th>매장</th><th>월</th><th class="n">날짜 수</th><th>처음~마지막</th><th class="n">매출 합계</th><th>자료 없는 날</th></tr></thead><tbody>
   ${rows.reverse().map(r => `<tr class="${r.miss.length ? 'flag' : ''}"><td class="nowrap">${sdot(r.st)}${esc(shortName(r.st))}</td><td class="nowrap num" style="text-align:left">${r.ym}</td><td class="n">${r.n}</td><td class="nowrap">${r.first || '-'}일 ~ ${r.last || '-'}일</td><td class="n">${fmt(r.s)}</td><td>${r.empty ? `아직 토스 자료 없음 · 최근 ${fmt(r.missN)}일 데이터 없음` : r.miss.length ? `🔸 ${r.miss.join(', ')}일 (데이터 없음)` : '✔'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">매출 자료가 없습니다</td></tr>'}
@@ -7070,7 +7075,7 @@ function collabView() {
   const last = latestSalesDate([st0]) || today();
   if (!S.ui.cb || S.ui.cb.store !== st0 || !plans.find(r => r.id === S.ui.cb.id)) { const cur = plans.filter(r => r.start <= last).slice(-1)[0] || plans[0]; S.ui.cb = { store: st0, id: cur ? cur.id : '', a: cur ? cur.start : last, b: cur ? cur.end : last }; }
   const cb = S.ui.cb, r = plans.find(x => x.id === cb.id);
-  const top = `${head('콜라보 분석', `IP 콜라보 기간의 입고 · 판매 · 재고 · 매출 · ${esc(shortName(st0))} ${last ? `매출 ${fd(last)} 마감` : ''}`)}
+  const top = `${head('콜라보 분석', `IP 콜라보 기간의 입고 · 판매 · 재고 · 매출 · ${esc(shortName(st0))} ${last ? (last >= today() ? `매출 ${fd(last)} 오늘 (집계 중)` : `매출 ${fd(last)} 마감`) : ''}`)}
   <div class="card"><div class="flt">
     ${mine.length > 1 ? `<div class="fg"><div class="fl">매장</div><div class="fseg">${mine.map(s => `<button class="${s === st0 ? 'on' : ''}" data-cbst="${s}">${esc(shortName(s))}</button>`).join('')}</div></div>` : ''}
     <div class="fg"><div class="fl"><label for="cbPlan">콜라보</label></div><select class="inp" id="cbPlan">${plans.map(x => `<option value="${x.id}" ${x.id === cb.id ? 'selected' : ''}>${esc(x.ip)} · ${fr(x.start, x.end)}</option>`).join('')}</select></div>
