@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-02 18:22';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-14 22:02';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2018,7 +2018,8 @@ function tossStatusHtml(stores, opt) {
   const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const cells = [];
-  for (let i = 0; i < firstDow; i++) cells.push('<div class="toss-cell empty"></div>');
+  const padCell = '<div class="toss-cell pad" aria-hidden="true"><span class="d"></span><span class="t"></span></div>';
+  for (let i = 0; i < firstDow; i++) cells.push(padCell);
   for (let d = 1; d <= dim; d++) {
     const date = ym + '-' + String(d).padStart(2, '0');
     let cls = 'toss-cell', tag = '';
@@ -2029,6 +2030,8 @@ function tossStatusHtml(stores, opt) {
     if (date === t0) cls += ' today';
     cells.push(`<div class="${cls}"><span class="d">${d}</span><span class="t">${tag}</span></div>`);
   }
+  const trail = (7 - (cells.length % 7)) % 7;
+  for (let i = 0; i < trail; i++) cells.push(padCell);
   const up = cov.up;
   const who = up ? (whoNow(up.by, up.uid, up.co) || whoText(up.by, up.co) || up.by || '-') : '';
   const period = up ? `${md2(up.d1)}${up.d1 !== up.d2 ? ' ~ ' + md2(up.d2) : ''} · ${up.dates.length}일` : '';
@@ -2055,10 +2058,10 @@ function tossStatusHtml(stores, opt) {
     <div class="toss-week"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
     <div class="toss-grid">${cells.join('')}</div>
     <div class="toss-legend">
-      <span><i style="background:var(--green-tint);border:1px solid #C8E4DE"></i>자료 있음</span>
-      <span><i style="background:var(--warn-bg);border:1px solid #F0D48A"></i>데이터 없음</span>
-      <span><i style="background:#fff;outline:2px solid var(--red);outline-offset:-1px"></i>오늘 (집계 중)</span>
-      <span><i style="background:var(--bg);border:1px solid var(--line)"></i>아직 (오늘 이후)</span>
+      <span><i class="ok"></i>자료 있음</span>
+      <span><i class="miss"></i>데이터 없음</span>
+      <span><i class="today"></i>오늘 (집계 중)</span>
+      <span><i class="future"></i>아직 (오늘 이후)</span>
     </div>`;
   const cta = hideCta ? `<p class="toss-hint">막아 두지 않습니다. 파일을 올리면 이 날짜가 채워집니다.</p>`
     : `<div class="toss-cta"><button type="button" class="btn pri" id="tossPosBtn">토스포스 파일 올리기</button>

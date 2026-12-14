@@ -857,8 +857,8 @@
       else if (dg.hasR) cls.push('has-reg');
       else if (dg.hasN && rs.length) cls.push('has-none');
       if (d === today) cls.push('today');
-      const q = rs.length ? `<div class="q">${fmtN(ibsQtyOf(rs))}</div>` : '';
-      const dots = rs.length ? `<div class="ibs-dots">${dg.hasC ? '<i class="col"></i>' : ''}${dg.hasR ? '<i class="reg"></i>' : ''}${(!dg.hasC && !dg.hasR && dg.hasN) ? '<i class="none"></i>' : ''}</div>` : '';
+      const q = `<div class="q">${rs.length ? fmtN(ibsQtyOf(rs)) : ''}</div>`;
+      const dots = `<div class="ibs-dots">${rs.length ? `${dg.hasC ? '<i class="col"></i>' : ''}${dg.hasR ? '<i class="reg"></i>' : ''}${(!dg.hasC && !dg.hasR && dg.hasN) ? '<i class="none"></i>' : ''}` : ''}</div>`;
       const dim = Number(d.slice(8, 10));
       return `<button type="button" class="${cls.join(' ')}" data-ibs-day="${esc(d)}"><div class="d">${dim}</div>${q}${dots}</button>`;
     }).join('');
@@ -922,7 +922,7 @@
       ${prevBox}
       ${ibsBatchCard()}
       <div class="ibs-cal card">
-        <div class="ibs-cal-top"><h2>${esc(monthLabel)}</h2><div class="ibs-legend"><span><i class="col"></i>콜라보</span><span><i class="reg"></i>상설</span>${gs.none ? '<span><i class="none"></i>구분 없음</span>' : ''}</div></div>
+        <div class="ibs-cal-top"><h2>${esc(monthLabel)}</h2><div class="ibs-legend"><span><i class="col"></i>콜라보</span><span><i class="reg"></i>상설</span>${gs.none ? '<span><i class="none"></i>구분 없음</span>' : ''}<span><i class="idle"></i>일정 없음</span><span><i class="today"></i>오늘</span></div></div>
         <div class="ibs-week"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span><span class="sun">일</span></div>
         <div class="ibs-grid">${cal}</div>
       </div>
