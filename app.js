@@ -50,10 +50,11 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-14 22:02';   // 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-16 10:38';   // v160 앱 화면을 마지막으로 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ipHtml = s => esc(s).replaceAll('_', '_<wbr>');
 const fmt = n => (n == null || isNaN(n)) ? '-' : Math.round(n).toLocaleString('ko-KR');
 const won = n => fmt(n) + '원';
 const man = n => { if (n == null) return '-'; const a = Math.abs(n); if (a >= 1e8) return (n / 1e8).toFixed(a >= 1e9 ? 1 : 2).replace(/\.?0+$/, '') + '억'; if (a >= 1e4) return (n / 1e4).toFixed(a >= 1e6 ? 0 : 1).replace(/\.0$/, '') + '만'; return fmt(n); };
@@ -1740,17 +1741,17 @@ const STORE_KIND = { suwon: '팝업', limission: '팝업', museum: '전시', box
 const STORE_PLACE = { suwon: 'AK PLAZA 수원 5F', limission: 'AK PLAZA 홍대 4F', museum: 'AK PLAZA 홍대 4F', boxcafe: 'AK PLAZA 홍대 3F', omake: '현대백화점 신촌 B2', gukdae: 'SMG 홀딩스 물류창고' };
 // 처음 값: SMG NOW 26년 11월 소식(11/1)으로 진행 중 일정 확정, 그 밖은 SMG 홀딩스 전체 개최 일정(10/20 받은 표) 기준. 관리자가 앱에서 고치면 그 값이 우선합니다.
 const IP_PLAN_DEFAULT = [
-  ['suwon', '하이큐!! 쉬는시간', '2026-09-24', '2026-10-13', 'SMG-C', ''],
-  ['suwon', '에반게리온 Light & Shadow', '2026-10-15', '2026-11-24', '홀딩스', ''],
-  ['suwon', '진격의 거인 The Final Season', '2026-11-12', '2026-12-03', '홀딩스', '5F 팝토피아 · 에반게리온과 함께 진행'],
-  ['suwon', '주술회전 2 (MAPPA)', '2026-12-05', '2026-12-27', '홀딩스', ''],
+  ['suwon', '하이큐 쉬는시간', '2026-09-24', '2026-10-13', 'SMG-C', ''],
+  ['suwon', '에반게리온', '2026-10-15', '2026-11-24', '홀딩스', ''],
+  ['suwon', '진격의 거인', '2026-11-12', '2026-12-03', '홀딩스', '5F 팝토피아 · 에반게리온과 함께 진행'],
+  ['suwon', '주술회전_사멸회유', '2026-12-05', '2026-12-27', '홀딩스', ''],
   ['suwon', '슈가슈가룬 2', '2026-12-29', '2027-01-26', 'SMG-C', ''],
   ['suwon', '은혼 구작 2', '2027-01-28', '2027-02-24', 'SMG-C', ''],
   ['suwon', '약혼', '2027-02-25', '2027-03-24', '홀딩스', ''],
   ['limission', '다모여', '2026-09-24', '2026-10-14', '홀딩스', ''],
   ['limission', '쿠로코의 농구', '2026-10-15', '2026-11-10', 'SMG-C', ''],
   ['limission', '진격의 거인 The Final Season', '2026-11-12', '2026-12-03', '홀딩스', ''],
-  ['limission', '주술회전 2 (MAPPA)', '2026-12-03', '2026-12-30', '홀딩스', '슈가슈가룬 2와 기간 겹침'],
+  ['limission', '주술회전_사멸회유', '2026-12-03', '2026-12-30', '홀딩스', '슈가슈가룬 2와 기간 겹침'],
   ['limission', '슈가슈가룬 2', '2026-12-24', '2027-01-27', 'SMG-C', ''],
   ['limission', '은혼 구작 2', '2027-01-28', '2027-02-24', 'SMG-C', ''],
   ['limission', '약혼', '2027-02-25', '2027-03-24', '홀딩스', ''],
@@ -1769,7 +1770,32 @@ const IP_PLAN_DEFAULT = [
   ['omake', '하이큐 / 리락쿠마', '2026-12-10', '2027-01-13', '', ''],
   ['omake', '카제나', '2027-01-21', '2027-02-24', '', ''],
 ].map(([store, ip, start, end, host, note], i) => ({ id: 'd' + i, store, kind: STORE_KIND[store], ip, start, end, host, note }));
-const ipPlan = () => (S.ipPlan || IP_PLAN_DEFAULT).slice().sort((a, b) => a.start.localeCompare(b.start));
+// 서버에 옛 이름이 남아 있어도 화면에서만 새 이름으로 읽습니다. Firestore에는 쓰지 않습니다.
+function canonPlanRow(r) {
+  if (!r || !r.ip) return r;
+  let ip = r.ip, cats = r.cats, changed = false;
+  if (r.store === 'suwon') {
+    if (ip === '하이큐!! 쉬는시간') { ip = '하이큐 쉬는시간'; changed = true; }
+    else if (ip === '에반게리온 Light & Shadow') { ip = '에반게리온'; changed = true; }
+    else if (ip === '진격의 거인 The Final Season') { ip = '진격의 거인'; changed = true; }
+  }
+  const jjkName = ip === '주술회전 2 (MAPPA)' || ip === '주술회전_사멸회유';
+  const jjkRow = jjkName && (
+    r.id === 'd3' || r.id === 'd10' || r.id === 'd11'
+    || (r.store === 'suwon' && r.start === '2026-12-05' && r.end === '2026-12-27')
+    || (r.store === 'limission' && r.start === '2026-12-03' && r.end === '2026-12-30')
+  );
+  if (jjkRow) {
+    if (ip !== '주술회전_사멸회유') { ip = '주술회전_사멸회유'; changed = true; }
+    const pinned = cats && cats.length === 1 && norm(cats[0]) === norm('주술회전_사멸회유');
+    if (!pinned) { cats = ['주술회전_사멸회유']; changed = true; }
+  }
+  if (!changed) return r;
+  const next = { ...r, ip };
+  if (cats !== r.cats) next.cats = cats;
+  return next;
+}
+const ipPlan = () => (S.ipPlan || IP_PLAN_DEFAULT).map(canonPlanRow).sort((a, b) => a.start.localeCompare(b.start));
 const dDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const canIpEdit = () => isOwner() || can('approve');
 const mdw = fd;
@@ -1781,7 +1807,7 @@ function ipCard(st) {
   const t = today(), x = ipStatus(st), kind = STORE_KIND[st] || '';
   const nowB = x.now.map(r => {
     const tot = dDiff(r.start, r.end) + 1, gone = dDiff(r.start, t) + 1, left = dDiff(t, r.end);
-    return `<div class="ipnow"><div class="ipname">${esc(r.ip)}</div>
+    return `<div class="ipnow"><div class="ipname">${ipHtml(r.ip)}</div>
       <div class="ipmeta">${mdw(r.start)} ~ ${mdw(r.end)} · ${tot}일${r.host ? ' · ' + esc(r.host) : ''}</div>
       <div class="ipbar" aria-label="${gone}일째 / ${tot}일"><i style="width:${Math.min(100, gone / tot * 100).toFixed(1)}%"></i></div>
       <div class="ipmeta"><b>${gone}일째</b> · ${left === 0 ? '<b class="red">오늘 종료</b>' : `종료까지 <b>${left}일</b>`}</div>
@@ -2202,9 +2228,9 @@ function collabForecast(st, r, a, b, R) {
     ${recs.length ? `<h2 style="margin-top:14px">추가 발주 · 이동 추천 <span class="r">${recs.length}종 · 품절됐거나 ${left ? '종료 전 품절 예상' : ''}</span></h2><div class="tw"><table><thead><tr><th>상품명</th><th class="n">하루 판매</th><th class="n">현재고</th>${left ? '<th class="n">품절 예상</th>' : ''}<th class="n">필요</th><th>추천</th></tr></thead><tbody>
       ${recs.slice(0, 12).map(x => `<tr data-pid="${x.pid}" class="click"><td class="nm">${esc(x.p.name.replace(/^에바30주년팝업_/, ''))}</td><td class="n">${x.v.toFixed(1)}</td><td class="n ${x.now <= 0 ? 'qty-neg' : ''}"><b>${fmt(x.now)}</b></td>${left ? `<td class="n nowrap">${x.now <= 0 ? '<span class="pill p-bad">품절</span>' : `${md(addDays(last, Math.floor(x.out)))}`}</td>` : ''}<td class="n"><b>${fmt(x.lack)}</b></td><td class="rc nowrap">${x.src.length ? `<span class="pill p-info">이동</span> <span class="nowrap">${esc(shortName(x.src[0][0]))} ${fmt(x.src[0][1])}개</span>` : '<span class="pill p-warn">발주</span>'}</td></tr>`).join('')}</tbody></table></div>${recs.length > 12 ? `<p class="muted" style="font-size:12.5px">급한 순 12종만 보여 줍니다 (전체 ${recs.length}종)</p>` : ''}` : `<div class="note" style="margin-top:10px">✔ ${left ? '지금 속도면 종료일까지 품절될 상품이 없습니다.' : '품절된 상품이 없습니다.'}</div>`}
     <div class="muted" style="font-size:12px;margin-top:8px">필요 수량 = 하루 판매 × 남은 날 − 현재고${left ? '' : ' (종료 후: 1주일치)'} · 이동 = 내 권한 매장 중 재고가 있는 곳</div>
-    ${past.length ? `<h2 style="margin-top:14px">지난 콜라보와 비교 <span class="r">토스포스 IP 매출</span></h2><div class="tw"><table><thead><tr><th>콜라보</th><th class="hide-s">매장</th><th class="n">기간</th><th class="n">매출</th><th class="n">일평균</th></tr></thead><tbody>
-      <tr class="sel"><td><b>${esc(r.ip)}</b> <span class="pill p-bad">이번</span></td><td class="hide-s nowrap">${esc(shortName(st))}</td><td class="n">${el}일</td><td class="n"><b>${fmt(R.posS)}</b></td><td class="n"><b>${fmt(daily)}</b></td></tr>
-      ${past.map(x => `<tr><td>${esc(x.p.ip)} <span class="muted" style="font-size:12px">${fd(x.p.start)} ~</span></td><td class="hide-s nowrap">${esc(shortName(x.p.store))}</td><td class="n">${x.nd}일</td><td class="n">${fmt(x.s)}</td><td class="n">${fmt(x.s / (x.nd || 1))} ${chg(pct(daily, x.s / (x.nd || 1)))}</td></tr>`).join('')}</tbody></table></div><div class="muted" style="font-size:12px;margin-top:6px">일평균 옆 ▲▼ = 이번 콜라보가 그 콜라보보다 높거나 낮은 정도 · 기간 = 매출 자료가 있는 날 수</div>` : '<div class="muted" style="font-size:12.5px;margin-top:10px">비교할 지난 콜라보 매출 자료가 없습니다.</div>'}
+    ${past.length ? `<div class="cmp-block"><h2 style="margin-top:14px">지난 콜라보와 비교 <span class="r">토스포스 IP 매출</span></h2><div class="tw"><table class="cmp"><thead><tr><th>콜라보</th><th class="hide-s">매장</th><th class="n">기간</th><th class="n">매출</th><th class="n">일평균</th></tr></thead><tbody>
+      <tr class="sel"><td class="cmp-name"><b>${ipHtml(r.ip)}</b> <span class="pill p-bad">이번</span></td><td class="hide-s nowrap">${esc(shortName(st))}</td><td class="n">${el}일</td><td class="n"><b class="cmp-num">${fmt(R.posS)}</b></td><td class="n"><b class="cmp-num">${fmt(daily)}</b></td></tr>
+      ${past.map(x => `<tr><td class="cmp-name">${ipHtml(x.p.ip)} <span class="muted cmp-range"><span class="cmp-date">${fd(x.p.start)}</span><span class="cmp-date"> ~ ${fd(x.p.end)}</span></span></td><td class="hide-s nowrap">${esc(shortName(x.p.store))}</td><td class="n"><span class="cmp-num">${x.nd}일</span></td><td class="n"><span class="cmp-num">${fmt(x.s)}</span></td><td class="n"><span class="cmp-num">${fmt(x.s / (x.nd || 1))}</span> ${chg(pct(daily, x.s / (x.nd || 1)))}</td></tr>`).join('')}</tbody></table></div><div class="muted cmp-note" style="font-size:12px;margin-top:6px">일평균 옆 ▲▼ = 이번 콜라보가 그 콜라보보다 높거나 낮은 정도 · 기간 = 매출 자료가 있는 날 수</div></div>` : '<div class="muted" style="font-size:12.5px;margin-top:10px">비교할 지난 콜라보 매출 자료가 없습니다.</div>'}
   </div>`;
 }
 /* ───────── 사업부/채널 ───────── */
@@ -5478,7 +5504,7 @@ function popGuessName(raw) {
   const docs = (typeof popupDocs === 'function' ? popupDocs() : []) || [];
   const hit = docs.find(p => {
     const n = String(p.name || '').replace(/\s*팝업스토어\s*$/, '').trim();
-    return n && (p.name === raw || p.name.includes(s) || s.includes(n) || n.includes(s));
+    return n && (p.name === raw || p.name.includes(s) || s.includes(n) || n.includes(s) || norm(n) === norm(s));
   });
   return hit ? hit.name : (s + ' 팝업스토어');
 }
@@ -6989,9 +7015,22 @@ function mapPanel(im) {
 function readMapUI() { const m = {}; document.querySelectorAll('[data-mapf]').forEach(s => { if (s.value !== '') m[s.dataset.mapf] = +s.value; }); return m; }
 
 /* ───────── 콜라보 분석 ───────── */
-// IP 일정 이름 → 토스포스 카테고리 (일정마다 '카테고리'를 고치면 그 값이 우선). 하이큐 쉬는시간(콜라보) ≠ 하이큐 10주년(상설)
-const PLAN_CATS = { '하이큐!! 쉬는시간': ['하이큐 쉬는시간'], '에반게리온 Light & Shadow': ['에반게리온'], '진격의 거인 The Final Season': ['진격의 거인'], '주술회전 2 (MAPPA)': ['주술회전 2', 'MP-주술회전2'], '슈가슈가룬 2': ['슈가슈가룬 2', '슈슈룬2'], '은혼 구작 2': ['은혼 구작', '은혼 구작2'] };
-// 화면에 보여 줄 카테고리(설정값·기본값). 매칭은 catsOf가 별칭까지 넓힌다.
+// IP 일정 이름 → 토스포스 카테고리 (일정마다 '카테고리'를 고치면 그 값이 우선).
+// 이름이 곧 카테고리인 수원 콜라보와, 아직 매출이 없는 앞으로 일정은 그대로 둔다.
+// 홍대 진격의 거인 The Final Season 은 이름을 바꾸지 않고 카테고리 진격의 거인만 본다.
+// 주술회전_사멸회유 는 상설 주술회전·주술회전콜라보카페와 겹치지 않게 그 카테고리 하나만 본다.
+const PLAN_CATS = {
+  '하이큐 쉬는시간': ['하이큐 쉬는시간'],
+  '하이큐!! 쉬는시간': ['하이큐 쉬는시간'],
+  '에반게리온': ['에반게리온'],
+  '에반게리온 Light & Shadow': ['에반게리온'],
+  '진격의 거인': ['진격의 거인'],
+  '진격의 거인 The Final Season': ['진격의 거인'],
+  '주술회전_사멸회유': ['주술회전_사멸회유'],
+  '슈가슈가룬 2': ['슈가슈가룬 2', '슈슈룬2'],
+  '은혼 구작 2': ['은혼 구작', '은혼 구작2'],
+};
+// 화면에 보여 줄 카테고리(설정값·기본값). 설정된 카테고리는 catsOf가 그대로 쓰고, 없을 때만 별칭을 넓힌다.
 const catsLabel = r => (r.cats && r.cats.length ? r.cats : PLAN_CATS[r.ip] || [r.ip]);
 function catAliases(s) {
   const raw = String(s || '').trim();
@@ -7010,14 +7049,27 @@ function catKeys(s) {
   if (n.startsWith('mp') && n.length > 2) keys.add(n.slice(2));
   return keys;
 }
+function explicitCats(r) {
+  if (r && r.cats && r.cats.length) return r.cats;
+  if (r && Object.prototype.hasOwnProperty.call(PLAN_CATS, r.ip)) return PLAN_CATS[r.ip];
+  return null;
+}
 function catsOf(r) {
+  const set = explicitCats(r);
+  if (set) {
+    const all = [];
+    for (const s of set) {
+      const x = String(s || '').trim();
+      if (x && !all.some(y => norm(y) === norm(x))) all.push(x);
+    }
+    if (all.length) return all;
+  }
   const all = [];
   const add = s => {
     for (const x of catAliases(s)) {
       if (x && !all.some(y => norm(y) === norm(x))) all.push(x);
     }
   };
-  catsLabel(r).forEach(add);
   add(r && r.ip);
   return all.length ? all : (r && r.ip ? [r.ip] : []);
 }
@@ -7955,7 +8007,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
