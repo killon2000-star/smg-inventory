@@ -95,7 +95,7 @@ async function main() {
   ok(!live.hits.some(u => /firebase|googleapis|gstatic|firestore/i.test(u)), '연습 화면이 Firebase 에 접속하지 않음 ' + live.hits.filter(u => /firebase|googleapis|gstatic/i.test(u)).join(' '));
   ok(!live.errors.length, '콘솔 오류 없음 ' + live.errors.join(' | '));
   ok(await layout.locator('#app .suwon-badge').innerText() === '수원', '헤더에 수원 배지');
-  ok((await layout.locator('#app .brand img').getAttribute('src')) === 'logo-w.png', '공식 SMG STORE 로고');
+  ok((await layout.locator('#app .brand img').getAttribute('src')) === 'logo.png', '밝은 배경용 SMG STORE 로고');
   ok((await layout.locator('#app .brand').innerText()).trim() === '수원', '로고 옆에는 수원 배지만');
   ok((await layout.title()).includes('수원'), '페이지 제목에 수원');
 
@@ -173,7 +173,7 @@ async function main() {
   const loginNet = await boot(login, base + '/staff.html?login=1');
   ok(!loginNet.hits.some(u => /firebase|googleapis|gstatic|firestore/i.test(u)), '로그인 화면도 Firebase 에 접속하지 않음');
   ok(await login.locator('#login .suwon-badge').isVisible(), '로그인 화면에 수원');
-  ok(await login.locator('#login img').getAttribute('src') === 'logo-w.png', '로그인 화면에 SMG STORE 로고');
+  ok(await login.locator('#login img').getAttribute('src') === 'logo.png', '로그인 화면에 밝은 배경용 SMG STORE 로고');
   ok((await login.locator('#login .brand').innerText()).trim() === '수원', '로그인 로고 옆에는 수원 배지만');
   for (const [w, h] of [[430, 932], [768, 1024], [1024, 768], [1440, 900]]) {
     for (const zoom of [1, 1.25, 1.5]) {
