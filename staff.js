@@ -1,0 +1,1319 @@
+/* 수원 SMG STORE 직원용 재고 화면.
+   온인터앱과 같은 장부: 매장 실재고 = 창고 + 매대.
+   수원 stock 은 stores/suwon.q (합계), 매대는 stores/suwon.cab.
+   옮기기는 qty 0 · cab ±수량(유형 매대), 입고는 창고에 qty +수량(유형 입고).
+   연습 화면(?local=1, localhost)은 이 기기에만 저장하고 Firebase 에 연결하지 않는다.
+   실서비스 로그인은 있는 계정만 읽으며, 직원 계정을 새로 만들지 않는다. */
+(function () {
+  'use strict';
+
+  const ZOOMS = [0.95, 1, 1.1, 1.25, 1.4];
+  const KEY = 'smg-staff-practice-v1';
+  const ZOOM_KEY = 'smg-staff-zoom';
+  const IP_ORDER = ['주술회전', '진격의 거인', '슈가슈가룬'];
+  const IP_STYLE = {
+    '주술회전': { k: 'jjk', s: '주술' },
+    '진격의 거인': { k: 'aot', s: '진격' },
+    '슈가슈가룬': { k: 'sugar', s: '슈가' }
+  };
+  const POP_IP = { 'jjk-samyeol': '주술회전', 'aot-final': '진격의 거인', 'sugar-rune': '슈가슈가룬' };
+  const SEED = {
+    jj6: [0, 0], jj7: [24, 6], jj8: [0, 3], jj9: [12, 2], jj10: [15, 1],
+    jj11: [30, 8], jj12: [40, 10], jj13: [22, 6], jj14: [20, 4], jj15: [18, 5],
+    jj16: [9, 0], jj17: [36, 9], jj18: [16, 4], jj19: [8, 2], jj20: [6, 1],
+    jj21: [14, 3], jj22: [10, 2], jj23: [7, 1], jj27: [50, 12]
+  };
+  const ROLES = [
+    { role: 'bc', re: /바코드|barcode|ean|jan|upc|gtin|^코드$|상품코드|품목코드/ },
+    { role: 'name', re: /상품명|상품이름|제품명|품명|품목명|^이름$|^name$|^상품$/ },
+    { role: 'opt', re: /옵션/ },
+    { role: 'memo', re: /비고|메모|remark|^note$/ },
+    { role: 'in', re: /실입고/ },
+    { role: 'pull', re: /꺼낼/ },
+    { role: 'back', re: /되돌/ },
+    { role: 'on', re: /실재고|현재고|실사/ },
+    { role: 'wh', re: /^창고$|창고수량|창고재고/ },
+    { role: 'shelf', re: /매대|하부장/ },
+    { role: 'qty', re: /수량|개수|갯수|^qty$|^ea$|받은/ },
+    { role: 'ip', re: /^ip$|작품|브랜드/ }
+  ];
+
+  const $ = (s, el) => (el || document).querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fold = s => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+  const normHead = s => fold(s).replace(/[()（）\[\]_:./-]/g, '');
+  const nid = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const isBc = s => /^\d{8,14}$/.test(String(s || '').trim());
+  function nowKstIso(base) {
+    const t = new Date((base ? new Date(base).getTime() : Date.now()) + 9 * 3600 * 1000);
+    return t.toISOString();
+  }
+  function today() { return nowKstIso().slice(0, 10); }
+  function fmtWhen(iso) {
+    const t = nowKstIso(iso || Date.now());
+    return `${t.slice(0, 4)}.${t.slice(5, 7)}.${t.slice(8, 10)} ${t.slice(11, 16)}`;
+  }
+  function shortWhen(iso) {
+    const t = nowKstIso(iso || Date.now());
+    return `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11, 16)}`;
+  }
+  function guessIp(s) {
+    s = String(s || '');
+    if (/주술/.test(s)) return '주술회전';
+    if (/진격|aot/i.test(s)) return '진격의 거인';
+    if (/슈가/.test(s)) return '슈가슈가룬';
+    return '';
+  }
+  function ean13(n) {
+    const base = ('880' + String(n).padStart(9, '0')).slice(0, 12);
+    let sum = 0;
+    for (let i = 0; i < 12; i++) sum += (+base[i]) * (i % 2 ? 3 : 1);
+    return base + String((10 - (sum % 10)) % 10);
+  }
+  function barcodeFromMemo(memo) {
+    const m = String(memo || '').match(/바코드\s*[:：]?\s*(\d{8,14})/);
+    return m ? m[1] : '';
+  }
+  function isLocalHost() {
+    return location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.protocol === 'file:';
+  }
+  function flag(name) { return new RegExp('[?&]' + name + '=1(?:&|$)').test(location.search); }
+  function practiceLocked() { return flag('local') || isLocalHost(); }
+
+  const state = {
+    tab: 'stock', zoom: 1, live: false, me: null, dir: 'w2s', qty: '1', sel: null,
+    sIp: '', mIp: '', pick: null, cols: {}
+  };
+  let base = [];
+  let extra = [];
+  let deleted = [];
+  let overrides = {};
+  let whMap = {};
+  let shelfMap = {};
+  let uploads = [];
+  let moveLog = [];
+  let liveProducts = [];
+  let catById = {};
+  let catByBc = {};
+  let catByName = {};
+  let byId = {};
+  let byBc = {};
+  let readyResolve = function () {};
+  const ready = new Promise(r => { readyResolve = r; });
+
+  function who() { return (state.me && state.me.name) || '사원(연습)'; }
+  function wh(pid) { const n = whMap[pid]; return n == null || n === '' || isNaN(+n) ? 0 : +n; }
+  function shelf(pid) { const n = shelfMap[pid]; return n == null || n === '' || isNaN(+n) ? 0 : +n; }
+  function bins(pid) { const w = wh(pid), s = shelf(pid); return { wh: w, shelf: s, total: w + s }; }
+  function addBins(pid, dWh, dCab) {
+    whMap[pid] = wh(pid) + (+dWh || 0);
+    shelfMap[pid] = shelf(pid) + (+dCab || 0);
+  }
+  function sourceList() { return state.live ? liveProducts : base.concat(extra); }
+  function decorate(p) {
+    const cat = catById[p.id] || (p.barcode && catByBc[String(p.barcode)]) || catByName[fold(p.name)] || null;
+    const out = Object.assign({}, p, { options: (p.options || []).map(o => ({ name: o.name || '' })) });
+    if (cat) {
+      if (!out.img) out.img = cat.img || '';
+      if (!out.ip) out.ip = cat.ip || '';
+      if (!out.barcode && cat.barcode) out.barcode = cat.barcode;
+      if (!out.options.length && cat.options) out.options = cat.options.map(o => ({ name: o.name || '' }));
+    }
+    return out;
+  }
+  function applyOverride(p) {
+    const o = overrides[p.id];
+    if (!o) return p;
+    const next = Object.assign({}, p);
+    if (o.name) next.name = o.name;
+    if (o.barcode) next.barcode = o.barcode;
+    if (o.options) next.options = o.options.map(x => ({ name: x.name || '' }));
+    if (o.opt != null) next.opt = o.opt;
+    return next;
+  }
+  function allProducts() {
+    const dead = new Set(deleted);
+    return sourceList().filter(p => p && !dead.has(p.id)).map(p => applyOverride(decorate(p)));
+  }
+  function reindex() {
+    byId = {}; byBc = {};
+    for (const p of allProducts()) {
+      byId[p.id] = p;
+      if (p.barcode) byBc[String(p.barcode)] = p;
+    }
+  }
+  function ipsInUse() {
+    const set = [];
+    for (const p of allProducts()) if (p.ip && set.indexOf(p.ip) < 0) set.push(p.ip);
+    set.sort((a, b) => {
+      const ia = IP_ORDER.indexOf(a), ib = IP_ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b, 'ko');
+    });
+    return set;
+  }
+  function ipMeta(name) {
+    return IP_STYLE[name] || { k: 'etc', s: String(name || '기타').slice(0, 2) };
+  }
+
+  function persist() {
+    try { localStorage.setItem(ZOOM_KEY, String(state.zoom)); } catch (e) {}
+    const blob = { v: 1, wh: whMap, shelf: shelfMap, extra, deleted, overrides, uploads, moveLog, zoom: state.zoom };
+    try {
+      if (state.live && state.me) localStorage.setItem('smg-staff-live-hist-' + state.me.uid, JSON.stringify({ uploads, moveLog, deleted, overrides }));
+      else if (!state.live) localStorage.setItem(KEY, JSON.stringify(blob));
+    } catch (e) {}
+  }
+  function restorePractice() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+    if (!saved || !saved.wh) { seedBins(); persist(); return; }
+    whMap = saved.wh || {};
+    shelfMap = saved.shelf || {};
+    extra = saved.extra || [];
+    deleted = saved.deleted || [];
+    overrides = saved.overrides || {};
+    uploads = saved.uploads || [];
+    moveLog = saved.moveLog || [];
+  }
+  function seedBins() {
+    whMap = {}; shelfMap = {};
+    base.forEach((p, i) => {
+      const pair = SEED[p.id] || [(i * 3) % 11, i % 4];
+      whMap[p.id] = pair[0];
+      shelfMap[p.id] = pair[1];
+    });
+  }
+
+  function buildCatalog(data) {
+    const pops = (data.popups || []).slice().sort((a, b) => {
+      const ia = IP_ORDER.indexOf(POP_IP[a.id] || guessIp(a.name));
+      const ib = IP_ORDER.indexOf(POP_IP[b.id] || guessIp(b.name));
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    const list = [];
+    let n = 0;
+    for (const pop of pops) {
+      const ip = POP_IP[pop.id] || guessIp(pop.name) || '기타';
+      for (const item of pop.items || []) {
+        n++;
+        const bc = barcodeFromMemo(item.memo) || ean13(100000 + n);
+        list.push({
+          id: item.id,
+          name: item.name || '이름 없음',
+          barcode: bc,
+          ip,
+          img: item.image || '',
+          options: (item.options || []).map(o => ({ name: o.name || '' })),
+          opt: (item.options && item.options[0] && item.options[0].name) || '',
+          memo: '',
+          price: item.price == null ? null : item.price,
+          kind: item.kind || '판매'
+        });
+      }
+    }
+    return list;
+  }
+  function indexCatalog() {
+    catById = {}; catByBc = {}; catByName = {};
+    for (const p of base) {
+      catById[p.id] = p;
+      if (p.barcode) catByBc[String(p.barcode)] = p;
+      const k = fold(p.name);
+      if (k && !catByName[k]) catByName[k] = p;
+    }
+  }
+
+  function headerRoles(row) {
+    const map = {};
+    (row || []).forEach((cell, i) => {
+      const h = normHead(cell);
+      if (!h) return;
+      for (const r of ROLES) {
+        if (r.re.test(h) && map[r.role] == null) { map[r.role] = i; break; }
+      }
+    });
+    return map;
+  }
+  function findHeader(rows) {
+    let best = null, score = 1;
+    (rows || []).slice(0, 25).forEach((row, i) => {
+      const map = headerRoles(row);
+      const n = Object.keys(map).length;
+      if (n > score) { score = n; best = { i, map, labels: (row || []).map(c => String(c ?? '').trim()) }; }
+    });
+    return best;
+  }
+  function guessMap(body) {
+    const width = body.reduce((m, r) => Math.max(m, (r || []).length), 0);
+    const cols = [];
+    for (let c = 0; c < width; c++) {
+      const vals = body.map(r => String((r || [])[c] ?? '').trim()).filter(Boolean);
+      if (!vals.length) continue;
+      const numish = vals.filter(v => /^-?\d+([.,]\d+)?(개|ea)?$/i.test(v.replace(/\s/g, ''))).length / vals.length;
+      const bcish = vals.filter(isBc).length / vals.length;
+      const nameish = vals.filter(v => /[가-힣A-Za-z]{2,}/.test(v) && !isBc(v)).length / vals.length;
+      cols.push({ c, numish, bcish, nameish });
+    }
+    const map = {};
+    const bc = cols.filter(c => c.bcish >= 0.45).sort((a, b) => b.bcish - a.bcish)[0];
+    if (bc) map.bc = bc.c;
+    const name = cols.filter(c => c.c !== map.bc && c.nameish >= 0.4).sort((a, b) => b.nameish - a.nameish)[0];
+    if (name) map.name = name.c;
+    const qty = cols.filter(c => c.c !== map.bc && c.c !== map.name && c.numish >= 0.5).sort((a, b) => b.numish - a.numish)[0];
+    if (qty) map.qty = qty.c;
+    return map;
+  }
+  function qtyIndex(map, mode) {
+    if (mode === 'in') return map.in != null ? map.in : (map.qty != null ? map.qty : (map.on != null ? map.on : -1));
+    if (mode === 'w2s') return map.pull != null ? map.pull : (map.qty != null ? map.qty : -1);
+    if (mode === 's2w') return map.back != null ? map.back : (map.qty != null ? map.qty : -1);
+    if (mode === 'onhand') return map.on != null ? map.on : (map.qty != null ? map.qty : (map.in != null ? map.in : -1));
+    return map.qty != null ? map.qty : -1;
+  }
+  function parseQty(v) {
+    const s = String(v ?? '').trim().replace(/,/g, '').replace(/\s/g, '');
+    if (!s) return { n: 0, blank: true };
+    const m = s.match(/-?\d+(\.\d+)?/);
+    if (!m) return { n: 0, bad: true };
+    return { n: Math.round(+m[0]) };
+  }
+  function cell(row, i) { return i == null || i < 0 ? '' : String((row || [])[i] ?? '').trim(); }
+  function parseTable(rows, mode, pick) {
+    const list = rows || [];
+    const header = findHeader(list);
+    const map = Object.assign({}, header ? header.map : guessMap(list.filter(r => (r || []).some(c => String(c || '').trim()))));
+    if (pick) {
+      if (pick.bc != null) map.bc = pick.bc;
+      if (pick.name != null) map.name = pick.name;
+      if (pick.qty != null) { map.qty = pick.qty; map.in = map.pull = map.back = map.on = null; }
+    }
+    const qCol = qtyIndex(map, mode);
+    const useBins = mode === 'onhand' && map.wh != null && map.shelf != null && !(pick && pick.qty != null);
+    const items = [];
+    const readWarns = [];
+    list.forEach((row, i) => {
+      if (header && i === header.i) return;
+      if (!(row || []).some(c => String(c || '').trim())) return;
+      if (header && headerRoles(row).bc != null && headerRoles(row).name != null && i <= header.i) return;
+      const bc = cell(row, map.bc).replace(/^'/, '').replace(/\s/g, '');
+      let name = cell(row, map.name);
+      const opt = cell(row, map.opt);
+      const memo = cell(row, map.memo);
+      const ip = cell(row, map.ip) || guessIp(name);
+      if (/^(합계|총계|소계|total)$/i.test(name)) return;
+      const q = useBins ? { n: 0 } : parseQty(cell(row, qCol));
+      let whN = null, shN = null;
+      if (useBins) {
+        const w = parseQty(cell(row, map.wh));
+        const s = parseQty(cell(row, map.shelf));
+        whN = w.blank && w.n === 0 && cell(row, map.wh) === '' ? null : w.n;
+        shN = s.blank && cell(row, map.shelf) === '' ? null : s.n;
+        if (cell(row, map.wh) === '') whN = null;
+        if (cell(row, map.shelf) === '') shN = null;
+      }
+      if (!bc && !name && !memo && q.blank && whN == null && shN == null) return;
+      items.push({
+        line: i + 1,
+        bc: isBc(bc) ? bc : (bc || ''),
+        name, opt, memo, ip,
+        qty: useBins ? ((whN || 0) + (shN || 0)) : q.n,
+        blank: useBins ? (whN == null && shN == null) : !!q.blank,
+        bad: !!q.bad,
+        bins: useBins && (whN != null || shN != null),
+        wh: whN == null ? 0 : whN,
+        shelf: shN == null ? 0 : shN
+      });
+    });
+    if (!items.length) readWarns.push('표에서 데이터 줄을 찾지 못했어요.');
+    if (!header) readWarns.push('머리글이 없어 칸을 짐작해서 읽었어요.');
+    return { items, readWarns, labels: header ? header.labels : ((list[0] || []).map(c => String(c ?? '').trim())), headerMap: map };
+  }
+  function pickSheet(sheets, mode) {
+    let best = (sheets && sheets[0]) || { name: '', rows: [] };
+    let score = -1;
+    (sheets || []).forEach(sh => {
+      let s = 0;
+      (sh.rows || []).slice(0, 25).forEach(row => {
+        const map = headerRoles(row);
+        let n = Object.keys(map).length;
+        if (mode === 'in' && map.in != null) n += 3;
+        if (mode === 'onhand' && (map.on != null || (map.wh != null && map.shelf != null))) n += 3;
+        if (mode === 'w2s' && map.pull != null) n += 3;
+        if (mode === 's2w' && map.back != null) n += 3;
+        if (n > s) s = n;
+      });
+      if (!s) s = (sh.rows || []).filter(r => (r || []).some(c => String(c || '').trim())).length ? 1 : 0;
+      if (s > score) { score = s; best = sh; }
+    });
+    return best;
+  }
+
+  function findMatch(item) {
+    const warns = [];
+    if (item.bc && byBc[item.bc]) return { p: byBc[item.bc], warns, create: false };
+    let hits = [];
+    if (item.name) {
+      const n = fold(item.name);
+      hits = allProducts().filter(x => fold(x.name) === n);
+      if (item.ip) {
+        const narrow = hits.filter(x => x.ip === item.ip || fold(x.ip) === fold(item.ip));
+        if (narrow.length) hits = narrow;
+      }
+      if (!hits.length && n.length >= 2) hits = allProducts().filter(x => fold(x.name).includes(n) || n.includes(fold(x.name)));
+    }
+    if (hits.length === 1) {
+      if (!item.bc) warns.push('바코드가 없어 상품 이름으로 찾았어요');
+      return { p: hits[0], warns, create: false };
+    }
+    if (hits.length > 1) {
+      warns.push('같은 이름이 여러 개라 첫 상품으로 올렸어요');
+      return { p: hits[0], warns, create: false };
+    }
+    return { p: null, warns, create: true };
+  }
+  function createProduct(item) {
+    const prod = {
+      id: item.bc || nid(),
+      barcode: item.bc || '',
+      name: item.name || '이름 없음',
+      ip: item.ip || guessIp(item.name) || '기타',
+      img: '',
+      options: item.opt ? [{ name: item.opt }] : [],
+      opt: item.opt || '',
+      memo: item.memo || '',
+      price: null,
+      kind: '판매',
+      created: true
+    };
+    extra.push(prod);
+    reindex();
+    return byId[prod.id] || prod;
+  }
+  function effectOf(item, mode) {
+    const match = findMatch(item);
+    let created = false;
+    let p = match.p;
+    const warns = match.warns.slice();
+    if (!p) {
+      p = createProduct(item);
+      created = true;
+      warns.push('바코드를 재고에서 못 찾았어요. 새 상품으로 올렸어요');
+    }
+    const oldW = wh(p.id), oldS = shelf(p.id);
+    let newW = oldW, newS = oldS;
+    const qty = item.bad || item.blank ? 0 : item.qty;
+    if (item.bins) { newW = item.wh; newS = item.shelf; }
+    else if (mode === 'onhand') { newS = oldS; newW = qty - oldS; }
+    else if (mode === 'in') newW = oldW + qty;
+    else if (mode === 'w2s') { newW = oldW - qty; newS = oldS + qty; }
+    else if (mode === 's2w') { newW = oldW + qty; newS = oldS - qty; }
+    if (item.blank) warns.push(mode === 'onhand' ? '수량이 비어 있어 0으로 맞췄어요' : '수량이 비어 있어 0으로 올렸어요');
+    else if (item.bad) warns.push('수량을 숫자로 읽지 못했어요. 0으로 올렸어요');
+    else if (qty === 0 && !item.bins) warns.push('수량이 0이에요');
+    if (qty < 0) warns.push('수량이 마이너스예요. 그대로 반영했어요');
+    if (mode === 'w2s' && qty > oldW) warns.push('창고에는 ' + oldW + '개뿐이에요. 그대로 옮겼어요');
+    if (mode === 's2w' && qty > oldS) warns.push('매대에는 ' + oldS + '개뿐이에요. 그대로 옮겼어요');
+    if ((mode === 'onhand' || item.bins) && newW < 0) warns.push('창고가 마이너스로 보여요. 그대로 반영했어요');
+    if (item.bins && newS < 0) warns.push('매대가 마이너스로 보여요. 그대로 반영했어요');
+    const dWh = newW - oldW, dCab = newS - oldS;
+    addBins(p.id, dWh, dCab);
+    return {
+      line: item.line, pid: p.id, name: p.name, qty, dWh, dCab, created,
+      warn: warns.join(' · '), reverted: false,
+      snap: created ? Object.assign({}, extra[extra.length - 1]) : null
+    };
+  }
+  function applyItems(up, items) {
+    up.rows = [];
+    const moves = [];
+    const saves = [];
+    for (const item of items) {
+      const row = effectOf(item, up.mode);
+      up.rows.push(row);
+      const mv = moveFromDelta(row.pid, row.dWh, row.dCab, up.file, up.mode);
+      if (mv) moves.push(mv);
+      if (row.created) {
+        const p = extra[extra.length - 1];
+        if (p && p.id === row.pid) saves.push(p);
+      }
+    }
+    return { moves, saves };
+  }
+  function moveFromDelta(pid, dWh, dCab, file, mode) {
+    const qty = (+dWh || 0) + (+dCab || 0);
+    const cab = +dCab || 0;
+    if (!qty && !cab) return null;
+    let type = '실사 조정';
+    if (mode === 'in' || (qty && !cab)) type = qty > 0 && !cab ? '입고' : '실사 조정';
+    if (mode === 'w2s' || mode === 's2w' || (!qty && cab)) type = '매대';
+    let memo = '직원 화면';
+    if (mode === 'in') memo = '입고 · 창고';
+    else if (mode === 'w2s') memo = '창고 → 매대';
+    else if (mode === 's2w') memo = '매대 → 창고';
+    else if (mode === 'onhand') memo = '실재고 맞춤';
+    return {
+      id: nid(), date: today(), store: 'suwon', type, pid, qty, cab,
+      memo, by: who(), co: (state.me && state.me.company) || 'SMG STORE_수원',
+      at: new Date().toISOString(), file: file || ''
+    };
+  }
+  function undoRow(row) {
+    if (!row || row.reverted) return null;
+    addBins(row.pid, -row.dWh, -row.dCab);
+    if (row.created) {
+      extra = extra.filter(p => p.id !== row.pid);
+      deleted = deleted.filter(id => id !== row.pid);
+    }
+    row.reverted = true;
+    const mv = moveFromDelta(row.pid, -row.dWh, -row.dCab, '되돌리기', '');
+    return mv;
+  }
+  function redoRow(row) {
+    if (!row || !row.reverted) return null;
+    if (row.created && row.snap && !extra.some(p => p.id === row.pid) && !base.some(p => p.id === row.pid)) extra.push(row.snap);
+    deleted = deleted.filter(id => id !== row.pid);
+    addBins(row.pid, row.dWh, row.dCab);
+    row.reverted = false;
+    return moveFromDelta(row.pid, row.dWh, row.dCab, '다시 적용', '');
+  }
+
+  function hl(name, q) {
+    const raw = String(name || '');
+    const query = String(q || '').trim();
+    if (!query) return esc(raw);
+    const direct = raw.toLowerCase().indexOf(query.toLowerCase());
+    if (direct >= 0) return esc(raw.slice(0, direct)) + '<mark>' + esc(raw.slice(direct, direct + query.length)) + '</mark>' + esc(raw.slice(direct + query.length));
+    const cq = fold(query);
+    if (!cq) return esc(raw);
+    let compact = '', map = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (/\s/.test(raw[i])) continue;
+      map.push(i);
+      compact += raw[i].toLowerCase();
+    }
+    const j = compact.indexOf(cq);
+    if (j < 0) return esc(raw);
+    const a = map[j], b = map[j + cq.length - 1] + 1;
+    return esc(raw.slice(0, a)) + '<mark>' + esc(raw.slice(a, b)) + '</mark>' + esc(raw.slice(b));
+  }
+  function hit(p, q) {
+    const n = fold(q);
+    if (!n) return true;
+    if (fold(p.name).includes(n)) return true;
+    if (fold(p.ip).includes(n)) return true;
+    if (String(p.barcode || '').includes(String(q).replace(/\s/g, ''))) return true;
+    return (p.options || []).some(o => fold(o.name).includes(n));
+  }
+  function ph(p, cls) {
+    const ch = esc((p.name || '?').slice(0, 1));
+    if (p.img) return `<img class="${cls || 'im'}" src="${esc(p.img)}" alt="">`;
+    return `<span class="ph ${cls || 'im'}">${ch}</span>`;
+  }
+  function badges(p) {
+    const b = bins(p.id);
+    let h = '';
+    if (b.total <= 0) h += '<span class="badge b-bad">재고 없음</span>';
+    else {
+      if (b.shelf <= 0) h += '<span class="badge b-warn">매대가 비었어요</span>';
+      if (b.wh < 0 || b.shelf < 0) h += '<span class="badge b-bad">수량 확인</span>';
+    }
+    return h;
+  }
+  function nbox(kind, label, value) {
+    const cls = (value < 0 ? ' neg' : (value === 0 ? ' zero' : ''));
+    return `<div class="n ${kind}${cls}"><span class="l fit">${label}</span><span class="v num fit">${value}</span></div>`;
+  }
+  function chipRow(scope, cur) {
+    const ips = ipsInUse();
+    const all = allProducts();
+    const btn = (k, name) => {
+      const n = all.filter(p => !k || p.ip === k).length;
+      const on = cur === k ? ' on' : '';
+      return `<button type="button" class="ipchip${on}" data-scope="${scope}" data-ip="${esc(k)}">${esc(name)} <small class="num">${n}</small></button>`;
+    };
+    return btn('', '전체') + ips.map(ip => btn(ip, ip)).join('');
+  }
+  function tileRow() {
+    const ips = ipsInUse();
+    const btn = (k, name) => {
+      const meta = k ? ipMeta(name) : { k: 'all', s: '전체' };
+      const on = state.mIp === k ? ' on' : '';
+      return `<button type="button" class="iptile${on}" data-scope="move" data-ip="${esc(k)}"><span class="lg ${meta.k} fit">${esc(meta.s)}</span><span class="t fit">${esc(name)}</span></button>`;
+    };
+    return btn('', '전체') + ips.map(ip => btn(ip, ip)).join('');
+  }
+
+  function renderStock() {
+    const q = ($('#sQ') && $('#sQ').value) || '';
+    const list = allProducts().filter(p => (!state.sIp || p.ip === state.sIp) && hit(p, q));
+    let W = 0, S = 0;
+    allProducts().forEach(p => { const b = bins(p.id); W += b.wh; S += b.shelf; });
+    $('#stats').innerHTML =
+      `<div class="stat w"><span class="l fit">창고 합계</span><span class="v num fit" id="statWh">${W}<span class="u">개</span></span></div>` +
+      `<div class="stat s"><span class="l fit">매대 합계</span><span class="v num fit" id="statShelf">${S}<span class="u">개</span></span></div>` +
+      `<div class="stat t"><span class="l fit">매장 실재고</span><span class="v num fit" id="statTotal">${W + S}<span class="u">개</span></span></div>`;
+    $('#sIp').innerHTML = chipRow('stock', state.sIp);
+    const total = allProducts().length;
+    $('#sCount').textContent = (q || state.sIp) ? ('찾은 상품 ' + list.length + '개 (전체 ' + total + '개 중)') : ('상품 ' + total + '개');
+    $('#rows').innerHTML = list.length ? list.map(p => {
+      const b = bins(p.id);
+      return `<div class="row" data-open="${esc(p.id)}" role="button" tabindex="0">${ph(p)}<div class="nm"><b>${hl(p.name, q)}</b><div class="meta"><span class="badge b-gray">${esc(p.ip || '기타')}</span>${badges(p)}</div></div><div class="nums">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div><button type="button" class="btn editbtn" data-edit="${esc(p.id)}">고치기</button></div>`;
+    }).join('') : '<div class="empty">찾는 상품이 없어요. 글자를 줄이거나 검색 지우기를 눌러 보세요.</div>';
+    const latest = uploads.filter(u => u.mode === 'onhand')[0];
+    $('#onResult').innerHTML = latest ? resultHtml(latest) : '';
+    $('#stockHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'onhand'));
+  }
+  function renderMove() {
+    const q = ($('#mQ') && $('#mQ').value) || '';
+    $('#mIp').innerHTML = tileRow();
+    const list = allProducts().filter(p => (!state.mIp || p.ip === state.mIp) && hit(p, q));
+    const where = state.mIp ? state.mIp + ' 안에서 ' : '';
+    $('#mCount').innerHTML = q
+      ? ('<b>\'' + esc(q) + '\'</b> ' + where + '찾은 상품 <b>' + list.length + '개</b>')
+      : (where + '상품 <b>' + list.length + '개</b> · 하나를 눌러 고르세요');
+    $('#mCards').innerHTML = list.length ? list.map(p => {
+      const b = bins(p.id);
+      const sel = state.sel === p.id;
+      return `<button type="button" class="card-p${sel ? ' sel' : ''}" data-pick="${esc(p.id)}">${sel ? '<span class="badge b-ok chk">선택됨</span>' : ''}${ph(p, 'im')}<b>${hl(p.name, q)}</b><span class="mini num"><span class="w">창고 ${b.wh}</span><span class="s">매대 ${b.shelf}</span></span></button>`;
+    }).join('') : '<div class="empty" style="grid-column:1/-1">찾는 상품이 없어요. 글자를 줄여 보세요.</div>';
+    renderPanel(false);
+    renderLog();
+    const latest = uploads.filter(u => u.mode === 'w2s' || u.mode === 's2w')[0];
+    $('#moveResult').innerHTML = latest ? resultHtml(latest) : '';
+    $('#moveHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'w2s' || u.mode === 's2w'));
+  }
+  function renderPanel(keep) {
+    const el = $('#mPanel');
+    const prev = keep && document.activeElement && document.activeElement.id === 'qIn';
+    const pos = prev ? document.activeElement.selectionStart : 0;
+    const p = state.sel && byId[state.sel];
+    if (!p) {
+      el.innerHTML = '<h3><span class="stepno">2</span>옮길 수량 넣기</h3><div class="nosel">왼쪽(위)에서 상품을 먼저 골라 주세요.</div>';
+      return;
+    }
+    const b = bins(p.id);
+    const fromKey = state.dir === 'w2s' ? 'wh' : 'shelf';
+    const fromName = state.dir === 'w2s' ? '창고' : '매대';
+    const q = Math.max(0, parseInt(state.qty, 10) || 0);
+    const raw = String(state.qty ?? '');
+    const nfW = state.dir === 'w2s' ? b.wh - q : b.wh + q;
+    const nfS = state.dir === 'w2s' ? b.shelf + q : b.shelf - q;
+    let warn = '';
+    if (q > b[fromKey]) warn = `<div class="warnbox"><b>${fromName}에는 ${b[fromKey]}개뿐이에요.</b> 그래도 옮길 수 있어요. 옮기면 ${fromName}가 <b>${state.dir === 'w2s' ? nfW : nfS}개</b>로 보여요. 수량을 다시 확인해 주세요.</div>`;
+    else if (!q) warn = '<div class="warnbox"><b>수량이 0이에요.</b> 옮길 수량을 넣어 주세요.</div>';
+    el.innerHTML = `<h3><span class="stepno">2</span>옮길 수량 넣기</h3>
+      <div class="selhead">${ph(p)}<div class="who"><b>${esc(p.name)}</b><span class="badge b-gray">${esc(p.ip || '기타')}</span></div></div>
+      <div class="nowrow">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div>
+      <div class="dir"><button type="button" class="dirbtn${state.dir === 'w2s' ? ' on' : ''}" data-dir="w2s">창고 → 매대</button><button type="button" class="dirbtn${state.dir === 's2w' ? ' on' : ''}" data-dir="s2w">매대 → 창고</button></div>
+      <div class="stepper"><button type="button" class="pm" data-pm="-1" aria-label="하나 줄이기">−</button><input id="qIn" class="num" inputmode="numeric" value="${esc(raw)}" aria-label="옮길 수량"><button type="button" class="pm" data-pm="1" aria-label="하나 늘리기">+</button></div>
+      <div class="quick"><button type="button" class="btn sm" data-add="1">+1</button><button type="button" class="btn sm" data-add="5">+5</button><button type="button" class="btn sm" data-add="10">+10</button><button type="button" class="btn sm" data-all="1">${fromName} 전부</button></div>
+      ${warn}
+      <div class="after"><div class="ln"><span>창고</span><span class="num"><b>${b.wh}</b> → <b>${nfW}</b></span></div><div class="ln"><span>매대</span><span class="num"><b>${b.shelf}</b> → <b>${nfS}</b></span></div><div class="ln tot"><span>합계</span><span class="num"><b>${b.total}</b> <small>변함없음</small></span></div></div>
+      <div class="pair"><button type="button" class="btn pri" id="doMove" data-move="1">옮기기</button><button type="button" class="btn" data-unsel="1">선택 풀기</button><button type="button" class="btn" data-edit="${esc(p.id)}">이름 고치기</button></div>`;
+    const input = $('#qIn');
+    if (input) input.addEventListener('input', onQty);
+    if (prev && input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (e) {} }
+  }
+  function onQty(e) {
+    state.qty = String(e.target.value || '').replace(/[^0-9]/g, '');
+    renderPanel(true);
+    scheduleFit();
+  }
+  function renderLog() {
+    const rows = moveLog.slice(0, 5).map(l => {
+      const p = byId[l.pid];
+      const name = (p && p.name) || l.name || '상품';
+      let how = '수량을 고침';
+      if (l.dir === 'w2s') how = '창고 → 매대';
+      else if (l.dir === 's2w') how = '매대 → 창고';
+      else if (l.dir === 'del') how = '상품을 지움';
+      return `<div class="logrow"><div class="t"><b>${esc(name)}</b><br><span class="num">${how}${l.q ? ' · ' + l.q + '개' : ''} · ${shortWhen(l.at)}</span></div><button type="button" class="btn sm warn" data-undo="${esc(l.id)}">되돌리기</button></div>`;
+    }).join('');
+    $('#mLog').innerHTML = '<h3>방금 옮긴 기록</h3>' + (rows || '<p class="hint">아직 옮긴 기록이 없어요.</p>');
+  }
+  function renderIn() {
+    const spec = sampleSpec('in');
+    const head = spec.rows[0].map((h, i) => `<th${i === 2 ? ' class="r"' : ''}>${esc(h)}</th>`).join('');
+    const body = spec.rows.slice(1).map(r => `<tr><td class="num">${esc(r[0])}</td><td>${esc(r[1])}</td><td class="r num">${esc(r[2])}</td><td>${esc(r[3] || '')}</td></tr>`).join('');
+    $('#inExample').innerHTML = `<div class="tblwrap"><table class="tp"><colgroup><col class="c-bc"><col class="c-nm"><col class="c-q"><col class="c-memo"></colgroup><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    const latest = uploads.filter(u => u.mode === 'in')[0];
+    $('#inResult').innerHTML = latest ? resultHtml(latest) : '';
+    $('#inHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'in'));
+  }
+  function resultHtml(u) {
+    if (u.note && !u.rows.length) return `<div class="warnbox"><b>확인해 보세요</b><br>· ${esc(u.note)}</div>`;
+    const active = u.rows.filter(r => !r.reverted);
+    let dWh = 0, moved = 0;
+    active.forEach(r => { dWh += r.dWh || 0; moved += Math.abs(r.qty || 0); });
+    const problems = u.rows.filter(r => r.warn);
+    let line = '저장했어요. ' + (u.file || '') + ' · ' + u.rows.length + '줄 읽음';
+    if (u.sheet) line += ' · 시트 ' + u.sheet;
+    if (u.mode === 'in') line += ' · 창고 ' + (dWh > 0 ? '+' : '') + dWh + '개';
+    else if (u.mode === 'w2s' || u.mode === 's2w') line += ' · ' + moved + '개';
+    else line += ' · 실재고를 맞췄어요';
+    if (u.status === 'undone') line = '취소했어요. ' + (u.file || '') + ' · 수량을 되돌렸어요';
+    const box = u.status === 'undone' ? `<div class="warnbox">${esc(line)}</div>` : `<div class="okbox"><b>${u.status === 'undone' ? '취소했어요.' : '저장했어요.'}</b> ${esc(line.replace(/^저장했어요\.\s*/, ''))}</div>`;
+    const extra = (u.readWarns || []).concat(problems.map(r => r.line + '번째 줄: ' + r.warn));
+    const warn = extra.length ? `<div class="warnbox"><b>확인해 보세요 (${extra.length}건)</b> — 막지 않고 그대로 저장했어요.<br>${extra.map(t => '· ' + esc(t)).join('<br>')}</div>` : '';
+    return box + warn;
+  }
+  function histHtml(list) {
+    if (!list.length) return '<div class="empty">아직 올린 파일이 없어요.</div>';
+    return list.slice(0, 30).map(u => {
+      const undone = u.status === 'undone';
+      const problems = u.rows.filter(r => r.warn && !r.reverted);
+      const dWh = u.rows.filter(r => !r.reverted).reduce((a, r) => a + (r.dWh || 0), 0);
+      let bit = u.rows.length + '줄';
+      if (u.mode === 'in') bit += ' · 창고 ' + (dWh > 0 ? '+' : '') + dWh + '개';
+      if (undone) bit += ' · 취소해서 되돌렸어요';
+      else if (!problems.length) bit += ' · 경고 없음';
+      else bit += ' · 경고 ' + problems.length + '건';
+      const badge = undone ? '<span class="badge b-gray">취소됨</span>' : '<span class="badge b-ok">저장됨</span>';
+      let actions = '';
+      if (!undone) {
+        actions = '<div class="pair"><button type="button" class="btn sm warn" data-uundo="' + esc(u.id) + '">이 파일 통째로 취소</button>';
+        if (problems.length) actions += '<button type="button" class="btn sm" data-uwarn="' + esc(u.id) + '">문제 줄만 지우기 (' + problems.length + '건)</button>';
+        if (u.grid && u.grid.length) actions += '<button type="button" class="btn sm" data-upick="' + esc(u.id) + '">열 다시 고르기</button>';
+        actions += '</div>';
+      } else actions = '<div class="pair"><button type="button" class="btn sm" data-uredo="' + esc(u.id) + '">다시 적용하기</button></div>';
+      const pick = state.pick === u.id ? pickerHtml(u) : '';
+      return `<div class="hrow${undone ? ' undone' : ''}"><div class="top1"><span class="fn">${esc(u.file || '파일')}</span>${badge}</div><div class="info num"><span class="nw">${fmtWhen(u.at)}</span> · <span class="nw">${esc(u.by || who())}</span> · <span class="nw">${bit}</span></div>${actions}${pick}</div>`;
+    }).join('');
+  }
+  function pickerHtml(u) {
+    const labels = (u.labels && u.labels.length ? u.labels : (u.grid[0] || [])).map((c, i) => ({ i, t: String(c || '').trim() || ('칸 ' + (i + 1)) }));
+    const cur = state.cols[u.id] || {};
+    const group = (role, title) => `<div class="field"><span>${title}</span><div class="cols">${labels.map(c => `<button type="button" class="btn sm${cur[role] === c.i ? ' pri' : ''}" data-ccol="${esc(u.id)}|${role}|${c.i}">${esc(c.t)}</button>`).join('')}</div></div>`;
+    return `<div class="pick">${group('bc', '바코드 칸')}${group('name', '상품 이름 칸')}${group('qty', '수량 칸')}<div class="pair"><button type="button" class="btn pri sm" data-reread="${esc(u.id)}">이 열로 다시 읽기</button></div></div>`;
+  }
+  function render() {
+    reindex();
+    paintTabs();
+    renderStock();
+    renderMove();
+    renderIn();
+    const foot = $('#foot');
+    if (foot) foot.textContent = state.live
+      ? '수원 SMG STORE 직원용 재고 화면이에요. 지금 수원 매장 재고와 연결되어 있어요.'
+      : '수원 SMG STORE 직원용 재고 화면이에요. 연습 화면의 수량은 이 기기에만 저장되고, 실제 매장 재고는 바뀌지 않아요.';
+    scheduleFit();
+  }
+  function paintTabs() {
+    document.querySelectorAll('.tab').forEach(b => {
+      const on = b.dataset.tab === state.tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + state.tab));
+  }
+  function setTab(t) {
+    if (['in', 'move', 'stock'].indexOf(t) < 0) t = 'stock';
+    state.tab = t;
+    const url = location.pathname + location.search + '#' + t;
+    if (location.hash !== '#' + t) history.replaceState(null, '', url);
+    render();
+  }
+  function paintZoom() {
+    document.documentElement.style.setProperty('--zoom', String(ZOOMS[state.zoom] || 1));
+    document.querySelectorAll('#fsz button').forEach((b, i) => {
+      b.classList.toggle('on', i === state.zoom);
+      b.style.fontSize = (0.7 + i * 0.12) + 'rem';
+    });
+  }
+  function setZoom(i) {
+    state.zoom = Math.max(0, Math.min(ZOOMS.length - 1, i));
+    paintZoom();
+    persist();
+    scheduleFit();
+  }
+
+  function toast(m) {
+    const t = $('#toast');
+    t.hidden = false;
+    t.textContent = m;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { t.hidden = true; }, 2400);
+  }
+
+  function sampleSpec(mode) {
+    const ps = allProducts().filter(p => p.barcode && p.name);
+    const a = ps[0] || { barcode: '8800000000016', name: '샘플 상품', id: '' };
+    const b = ps[1] || a;
+    if (mode === 'w2s') return { file: '샘플_매대양식.xlsx', sheet: '매대', rows: [['바코드', '상품명', '꺼낼수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 1, '']] };
+    if (mode === 's2w') return { file: '샘플_매대되돌리기양식.xlsx', sheet: '매대', rows: [['바코드', '상품명', '되돌릴수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 1, '']] };
+    if (mode === 'onhand') return { file: '샘플_실재고양식.xlsx', sheet: '실재고', rows: [['바코드', '상품명', '실재고', '비고'], [a.barcode, a.name, bins(a.id).total, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, bins(b.id).total, '']] };
+    return { file: '샘플_실입고양식.xlsx', sheet: '실입고', rows: [['바코드', '상품명', '실입고수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 2, '']] };
+  }
+  async function downloadSample(mode) {
+    const spec = sampleSpec(mode);
+    const bytes = await SMGXlsx.write([{ name: spec.sheet, rows: spec.rows }]);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = spec.file;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2500);
+    toast(spec.file + '을 받았어요. 예시 줄을 지우고 적어도 되고, 그대로 다시 올려도 돼요.');
+  }
+
+  async function pushLive(moves, saves, dels) {
+    if (!state.live || !window.firebase) return;
+    const db = firebase.firestore();
+    const inc = firebase.firestore.FieldValue.increment;
+    const FieldPath = firebase.firestore.FieldPath;
+    const store = db.collection('stores').doc('suwon');
+    const q = {}, c = {};
+    (moves || []).forEach(m => {
+      if (m.qty) q[m.pid] = (q[m.pid] || 0) + m.qty;
+      if (m.cab) c[m.pid] = (c[m.pid] || 0) + m.cab;
+    });
+    let batch = db.batch(), n = 0;
+    const commit = async () => { if (!n) return; await batch.commit(); batch = db.batch(); n = 0; };
+    for (const m of moves || []) {
+      const copy = Object.assign({ uid: firebase.auth().currentUser.uid }, m);
+      batch.set(store.collection('moves').doc(m.id), copy);
+      n++;
+      if (n >= 350) await commit();
+    }
+    const args = [];
+    Object.keys(q).forEach(pid => { if (q[pid]) args.push(new FieldPath('q', pid), inc(q[pid])); });
+    Object.keys(c).forEach(pid => { if (c[pid]) args.push(new FieldPath('cab', pid), inc(c[pid])); });
+    if (args.length) {
+      await commit();
+      batch.update.apply(batch, [store].concat(args));
+      n++;
+    }
+    for (const p of saves || []) {
+      const row = {
+        id: p.id, name: p.name || '', barcode: p.barcode || '', sku: p.sku || '',
+        ip: p.ip || '', opt: p.opt || '', options: p.options || [], memo: p.memo || '',
+        kind: p.kind || '판매', price: p.price == null ? null : p.price,
+        updatedAt: new Date().toISOString()
+      };
+      batch.set(db.collection('products').doc(encodeId(p.id)), row, { merge: true });
+      n++;
+      if (n >= 350) await commit();
+    }
+    for (const id of dels || []) {
+      batch.delete(db.collection('products').doc(encodeId(id)));
+      n++;
+      if (n >= 350) await commit();
+    }
+    await commit();
+  }
+  function encodeId(id) { return encodeURIComponent(String(id)).replace(/\./g, '%2E'); }
+
+  async function finish(moves, saves, dels) {
+    reindex();
+    try { await pushLive(moves, saves, dels); }
+    catch (e) {
+      (moves || []).forEach(m => {
+        const cab = +m.cab || 0;
+        const dWh = (+m.qty || 0) - cab;
+        addBins(m.pid, -dWh, -cab);
+      });
+      toast('실제 매장 재고에 저장하지 못했어요. 화면 수량은 방금 것으로 되돌렸어요.');
+    }
+    persist();
+    render();
+  }
+
+  async function handleFile(file, mode) {
+    if (!file) return;
+    const up = {
+      id: nid(), file: file.name, at: new Date().toISOString(), by: who(), mode,
+      status: 'saved', rows: [], grid: null, labels: [], sheet: '', readWarns: [], note: ''
+    };
+    try {
+      const book = await SMGXlsx.read(file);
+      const sh = pickSheet(book.sheets, mode);
+      up.sheet = sh.name || '';
+      up.grid = (sh.rows || []).slice(0, 400);
+      const parsed = parseTable(up.grid, mode, null);
+      up.labels = parsed.labels || [];
+      up.readWarns = parsed.readWarns || [];
+      const applied = applyItems(up, parsed.items);
+      uploads.unshift(up);
+      await finish(applied.moves, applied.saves, []);
+      toast(up.rows.length ? '저장했어요.' : '읽을 줄이 없어요. 막지 않고 기록만 남겼어요.');
+    } catch (e) {
+      up.note = (e && e.message) || '파일을 열지 못했어요. xlsx 또는 csv로 올려 주세요.';
+      uploads.unshift(up);
+      persist();
+      render();
+      toast(up.note);
+    }
+  }
+  function manualIn() {
+    const bc = $('#manBc').value.trim();
+    const name = $('#manName').value.trim();
+    const qtyRaw = $('#manQty').value.trim();
+    const memo = $('#manMemo').value.trim();
+    if (!bc && !name && !qtyRaw && !memo) { toast('바코드나 상품 이름을 적어 주세요'); return; }
+    const grid = [['바코드', '상품명', '실입고수량', '비고'], [bc, name, qtyRaw, memo]];
+    const up = { id: nid(), file: '직접 입력', at: new Date().toISOString(), by: who(), mode: 'in', status: 'saved', rows: [], grid, labels: grid[0], sheet: '직접', readWarns: [], note: '' };
+    const parsed = parseTable(grid, 'in', null);
+    up.readWarns = parsed.readWarns || [];
+    const applied = applyItems(up, parsed.items);
+    uploads.unshift(up);
+    $('#manBc').value = $('#manName').value = $('#manQty').value = $('#manMemo').value = '';
+    finish(applied.moves, applied.saves, []);
+    toast('창고에 올렸어요.');
+  }
+  function doMove() {
+    const p = state.sel && byId[state.sel];
+    if (!p) { toast('상품을 먼저 골라 주세요'); return; }
+    const q = parseInt(state.qty, 10) || 0;
+    if (!q) { toast('수량을 넣어 주세요'); return; }
+    const dWh = state.dir === 'w2s' ? -q : q;
+    const dCab = state.dir === 'w2s' ? q : -q;
+    const from = state.dir === 'w2s' ? wh(p.id) : shelf(p.id);
+    addBins(p.id, dWh, dCab);
+    moveLog.unshift({ id: nid(), pid: p.id, dir: state.dir, q, dWh, dCab, at: new Date().toISOString(), name: p.name });
+    const mv = moveFromDelta(p.id, dWh, dCab, '직접 옮기기', state.dir);
+    const fromName = state.dir === 'w2s' ? '창고' : '매대';
+    const toName = state.dir === 'w2s' ? '매대' : '창고';
+    finish(mv ? [mv] : [], [], []);
+    toast(q > from ? (p.name + '을 옮겼어요. ' + fromName + ' 수량을 다시 확인해 주세요.') : (p.name + ' ' + fromName + ' → ' + toName + ' ' + q + '개 옮겼어요'));
+  }
+  function undoLog(id) {
+    const i = moveLog.findIndex(x => x.id === id);
+    if (i < 0) return;
+    const l = moveLog[i];
+    addBins(l.pid, -l.dWh, -l.dCab);
+    const saves = [];
+    const dels = [];
+    if (l.dir === 'del') {
+      deleted = deleted.filter(x => x !== l.pid);
+      if (l.snap && !base.some(p => p.id === l.pid) && !extra.some(p => p.id === l.pid)) extra.push(l.snap);
+      if (l.snap) saves.push(l.snap);
+    }
+    moveLog.splice(i, 1);
+    const mv = moveFromDelta(l.pid, -l.dWh, -l.dCab, '되돌리기', l.dir);
+    finish(mv ? [mv] : [], saves, dels);
+    toast('되돌렸어요');
+  }
+  function openEditor(pid) {
+    const p = byId[pid];
+    if (!p) return;
+    closeSheet();
+    const b = bins(pid);
+    const opts = (p.options || []).map((o, i) => `<label class="optrow"><span class="badge b-gray">옵션</span><input data-opt="${i}" value="${esc(o.name || '')}" aria-label="옵션 이름 ${i + 1}"></label>`).join('');
+    const bg = document.createElement('div');
+    bg.className = 'sheetbg';
+    bg.innerHTML = `<div class="sheet" role="dialog" aria-label="상품 고치기"><h2>상품 고치기</h2><p class="hint">${esc(p.ip || '수원')} · 비어 있어도 저장되고, 수량 경고는 막지 않아요.</p>
+      <div class="formgrid">
+        <label class="field full">상품 이름<input id="eName" value="${esc(p.name)}" aria-label="상품 이름"></label>
+        <label class="field">바코드<input id="eBc" class="num" value="${esc(p.barcode || '')}" aria-label="바코드"></label>
+        <label class="field">옵션 이름 묶음<input id="eOpt" value="${esc(p.opt || '')}" aria-label="옵션 이름"></label>
+        <label class="field">창고 수량<input id="eWh" class="num" inputmode="numeric" value="${b.wh}" aria-label="창고 수량"></label>
+        <label class="field">매대 수량<input id="eSh" class="num" inputmode="numeric" value="${b.shelf}" aria-label="매대 수량"></label>
+      </div>
+      <div id="eOpts">${opts}</div>
+      <div id="eWarn"></div>
+      <div class="pair" style="margin-top:.8rem"><button type="button" class="btn pri" data-save="${esc(pid)}">저장하기</button><button type="button" class="btn warn" data-del="${esc(pid)}">지우기</button><button type="button" class="btn" data-close="1">닫기</button></div>
+    </div>`;
+    bg.addEventListener('click', e => { if (e.target === bg) closeSheet(); });
+    document.body.appendChild(bg);
+    const warn = () => {
+      const w = parseInt($('#eWh').value, 10);
+      const s = parseInt($('#eSh').value, 10);
+      const bits = [];
+      if (isNaN(w) || isNaN(s) || $('#eWh').value.trim() === '' || $('#eSh').value.trim() === '') bits.push('수량이 비어 있으면 0으로 저장해요.');
+      if (w < 0 || s < 0) bits.push('마이너스 수량도 그대로 저장해요.');
+      $('#eWarn').innerHTML = bits.length ? `<div class="warnbox">${bits.map(esc).join('<br>')}</div>` : '';
+    };
+    $('#eWh').addEventListener('input', warn);
+    $('#eSh').addEventListener('input', warn);
+    warn();
+  }
+  function closeSheet() {
+    const bg = document.querySelector('.sheetbg');
+    if (bg) bg.remove();
+  }
+  function readEdit(pid) {
+    const prev = byId[pid];
+    if (!prev) return;
+    const name = $('#eName').value.trim();
+    const bc = $('#eBc').value.trim();
+    const opt = $('#eOpt').value.trim();
+    const options = [...document.querySelectorAll('#eOpts input')].map(i => ({ name: i.value.trim() }));
+    if (opt && !options.length) options.push({ name: opt });
+    const wRaw = $('#eWh').value.trim();
+    const sRaw = $('#eSh').value.trim();
+    const w = wRaw === '' || isNaN(parseInt(wRaw, 10)) ? 0 : parseInt(wRaw, 10);
+    const s = sRaw === '' || isNaN(parseInt(sRaw, 10)) ? 0 : parseInt(sRaw, 10);
+    const notes = [];
+    if (!name) notes.push('이름이 비어 있어 원래 이름을 유지했어요');
+    if (wRaw === '' || sRaw === '') notes.push('빈 수량은 0으로 저장했어요');
+    if (w < 0 || s < 0) notes.push('마이너스 수량도 저장했어요');
+    overrides[pid] = Object.assign({}, overrides[pid] || {}, {
+      name: name || prev.name,
+      barcode: bc || prev.barcode,
+      opt,
+      options
+    });
+    const dWh = w - wh(pid), dCab = s - shelf(pid);
+    addBins(pid, dWh, dCab);
+    moveLog.unshift({ id: nid(), pid, dir: 'edit', q: 0, dWh, dCab, at: new Date().toISOString(), name: name || prev.name });
+    reindex();
+    const saved = byId[pid];
+    const mv = moveFromDelta(pid, dWh, dCab, '직접 수정', 'edit');
+    closeSheet();
+    finish(mv ? [mv] : [], saved ? [saved] : [], []);
+    toast(notes.length ? notes.join(' · ') : '저장했어요');
+  }
+  function removeProduct(pid) {
+    const p = byId[pid];
+    if (!p) return;
+    const w = wh(pid), s = shelf(pid);
+    addBins(pid, -w, -s);
+    deleted.push(pid);
+    const snap = Object.assign({}, p, { options: (p.options || []).map(o => ({ name: o.name })) });
+    moveLog.unshift({ id: nid(), pid, dir: 'del', q: 0, dWh: -w, dCab: -s, at: new Date().toISOString(), name: p.name, snap });
+    const mv = moveFromDelta(pid, -w, -s, '상품 삭제', 'edit');
+    closeSheet();
+    finish(mv ? [mv] : [], [], [pid]);
+    toast('지웠어요. 방금 옮긴 기록에서 되돌릴 수 있어요.');
+  }
+  function undoUpload(id) {
+    const up = uploads.find(u => u.id === id);
+    if (!up || up.status === 'undone') return;
+    const moves = [];
+    for (let i = up.rows.length - 1; i >= 0; i--) {
+      const mv = undoRow(up.rows[i]);
+      if (mv) moves.push(mv);
+    }
+    up.status = 'undone';
+    reindex();
+    finish(moves, [], up.rows.filter(r => r.created).map(r => r.pid));
+    toast('이 파일을 취소하고 수량을 되돌렸어요');
+  }
+  function redoUpload(id) {
+    const up = uploads.find(u => u.id === id);
+    if (!up) return;
+    const moves = [], saves = [];
+    up.rows.forEach(r => {
+      const mv = redoRow(r);
+      if (mv) moves.push(mv);
+      if (r.created && r.snap) saves.push(r.snap);
+    });
+    up.status = 'saved';
+    reindex();
+    finish(moves, saves, []);
+    toast('다시 적용했어요');
+  }
+  function undoWarns(id) {
+    const up = uploads.find(u => u.id === id);
+    if (!up) return;
+    const moves = [], dels = [];
+    for (let i = up.rows.length - 1; i >= 0; i--) {
+      const r = up.rows[i];
+      if (!r.warn || r.reverted) continue;
+      const mv = undoRow(r);
+      if (mv) moves.push(mv);
+      if (r.created) dels.push(r.pid);
+    }
+    if (up.rows.length && up.rows.every(r => r.reverted)) up.status = 'undone';
+    reindex();
+    finish(moves, [], dels);
+    toast('문제 줄만 지웠어요');
+  }
+  function reread(id) {
+    const up = uploads.find(u => u.id === id);
+    if (!up || !up.grid) { toast('이 파일의 표가 없어요. 파일을 다시 올려 주세요'); return; }
+    const moves = [], dels = [];
+    for (let i = up.rows.length - 1; i >= 0; i--) {
+      const mv = undoRow(up.rows[i]);
+      if (mv) moves.push(mv);
+      if (up.rows[i].created) dels.push(up.rows[i].pid);
+    }
+    reindex();
+    const parsed = parseTable(up.grid, up.mode, state.cols[id] || null);
+    up.rows = [];
+    up.readWarns = parsed.readWarns || [];
+    up.status = 'saved';
+    const applied = applyItems(up, parsed.items);
+    finish(moves.concat(applied.moves), applied.saves, dels);
+    toast('고른 열로 다시 읽었어요');
+  }
+
+  function scheduleFit() {
+    requestAnimationFrame(() => { fit(); requestAnimationFrame(fit); });
+  }
+  function fit() {
+    const roots = [document.querySelector('.top'), document.querySelector('.view.on')].filter(Boolean);
+    roots.forEach(root => {
+      root.querySelectorAll('.fit').forEach(el => {
+        if (!el.getClientRects().length || el.clientWidth < 8) return;
+        el.style.fontSize = '';
+        el.style.whiteSpace = '';
+        let fs = parseFloat(getComputedStyle(el).fontSize);
+        const min = 11;
+        let n = 0;
+        while (el.scrollWidth > el.clientWidth + 1 && fs - 0.5 >= min && n++ < 40) {
+          fs -= 0.5;
+          el.style.fontSize = fs + 'px';
+        }
+        if (el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('num') && !el.closest('.n, .stat, .tab, .ipchip, .dirbtn')) el.style.whiteSpace = 'normal';
+      });
+    });
+    const view = document.querySelector('.view.on');
+    if (!view) return;
+    view.querySelectorAll('table.tp').forEach(tbl => {
+      const cells = [...tbl.querySelectorAll('th,td')];
+      tbl.style.fontSize = '';
+      cells.forEach(c => { c.style.whiteSpace = 'nowrap'; });
+      let fs = parseFloat(getComputedStyle(tbl).fontSize);
+      const min = 11;
+      let n = 0;
+      const over = () => cells.some(c => c.scrollWidth > c.clientWidth + 1);
+      while (over() && fs - 0.5 >= min && n++ < 30) { fs -= 0.5; tbl.style.fontSize = fs + 'px'; }
+      if (over()) cells.forEach(c => { if (c.tagName !== 'TH' && !c.classList.contains('num')) c.style.whiteSpace = 'normal'; });
+    });
+    view.querySelectorAll('.search input').forEach(inp => {
+      inp.style.fontSize = '';
+      const cs = getComputedStyle(inp);
+      let fs = parseFloat(cs.fontSize);
+      const min = 12;
+      const ctx = fit.ctx || (fit.ctx = document.createElement('canvas').getContext('2d'));
+      const avail = inp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const need = () => { ctx.font = cs.fontWeight + ' ' + fs + 'px ' + cs.fontFamily; return ctx.measureText(inp.placeholder || '').width; };
+      let n = 0;
+      while (need() > avail - 8 && fs - 0.5 >= min && n++ < 30) { fs -= 0.5; inp.style.fontSize = fs + 'px'; }
+    });
+  }
+
+  let pendingKind = 'in';
+  function onClick(e) {
+    if (e.target.closest('[data-edit]')) { openEditor(e.target.closest('[data-edit]').dataset.edit); return; }
+    const t = e.target.closest('button') || e.target.closest('[data-open]');
+    if (!t) return;
+    if (t.dataset.z != null) { setZoom(+t.dataset.z); return; }
+    if (t.dataset.tab) { setTab(t.dataset.tab); return; }
+    if (t.dataset.scope) {
+      const ip = t.dataset.ip || '';
+      if (t.dataset.scope === 'stock') state.sIp = ip;
+      else state.mIp = ip;
+      render();
+      return;
+    }
+    if (t.dataset.open) { state.sel = t.dataset.open; state.qty = '1'; setTab('move'); return; }
+    if (t.dataset.pick) { state.sel = t.dataset.pick; state.qty = '1'; render(); return; }
+    if (t.dataset.edit) { openEditor(t.dataset.edit); return; }
+    if (t.dataset.dir) { state.dir = t.dataset.dir; const zone = $('#moveZone'); if (zone) zone.dataset.kind = state.dir; render(); return; }
+    if (t.dataset.pm) { state.qty = String(Math.max(0, (parseInt(state.qty, 10) || 0) + (+t.dataset.pm))); render(); return; }
+    if (t.dataset.add) { state.qty = String((parseInt(state.qty, 10) || 0) + (+t.dataset.add)); render(); return; }
+    if (t.dataset.all) {
+      const p = state.sel && byId[state.sel];
+      state.qty = String(Math.max(0, p ? (state.dir === 'w2s' ? wh(p.id) : shelf(p.id)) : 0));
+      render();
+      return;
+    }
+    if (t.dataset.move) { doMove(); return; }
+    if (t.dataset.unsel) { state.sel = null; render(); return; }
+    if (t.dataset.undo) { undoLog(t.dataset.undo); return; }
+    if (t.dataset.save) { readEdit(t.dataset.save); return; }
+    if (t.dataset.del) { removeProduct(t.dataset.del); return; }
+    if (t.dataset.close) { closeSheet(); return; }
+    if (t.dataset.uundo) { undoUpload(t.dataset.uundo); return; }
+    if (t.dataset.uredo) { redoUpload(t.dataset.uredo); return; }
+    if (t.dataset.uwarn) { undoWarns(t.dataset.uwarn); return; }
+    if (t.dataset.upick) { state.pick = state.pick === t.dataset.upick ? null : t.dataset.upick; render(); return; }
+    if (t.dataset.ccol) {
+      const bits = t.dataset.ccol.split('|');
+      state.cols[bits[0]] = Object.assign({}, state.cols[bits[0]] || {}, { [bits[1]]: +bits[2] });
+      render();
+      return;
+    }
+    if (t.dataset.reread) { reread(t.dataset.reread); return; }
+    const files = { upBtn: 'in', upW2s: 'w2s', upS2w: 's2w', upOn: 'onhand' };
+    if (files[t.id]) {
+      pendingKind = files[t.id];
+      const zone = $('#moveZone');
+      if (zone && (pendingKind === 'w2s' || pendingKind === 's2w')) zone.dataset.kind = pendingKind;
+      $('#filePick').click();
+      return;
+    }
+    const samples = { inSample: 'in', pullSample: 'w2s', backSample: 's2w', onhandSample: 'onhand' };
+    if (samples[t.id]) { downloadSample(samples[t.id]); return; }
+    if (t.id === 'manGo') manualIn();
+  }
+
+  function showApp() {
+    $('#login').hidden = true;
+    $('#app').hidden = false;
+  }
+  function showLogin(msg) {
+    $('#login').hidden = false;
+    $('#app').hidden = true;
+    if (msg) $('#loginMsg').textContent = msg;
+  }
+
+  async function startLive() {
+    if (practiceLocked()) {
+      toast('연습 화면에서는 실제 매장 재고에 연결하지 않아요.');
+      showApp();
+      return;
+    }
+    $('#loginMsg').textContent = '구글 계정을 확인하고 있어요…';
+    try {
+      await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
+      await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js');
+      await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js');
+      await loadScript('config.js');
+      if (!firebase.apps.length) firebase.initializeApp(window.SMG_CONFIG);
+      const auth = firebase.auth();
+      const db = firebase.firestore();
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await auth.signInWithPopup(provider);
+      const u = auth.currentUser;
+      if (!u) throw new Error('로그인하지 못했어요.');
+      const userSnap = await db.collection('users').doc(u.uid).get();
+      if (!userSnap.exists || (userSnap.data() || {}).status !== 'active') {
+        await auth.signOut();
+        showLogin('등록된 계정이 아니에요. 계정을 새로 만들지 않았어요. 관리자에게 요청해 주세요.');
+        return;
+      }
+      const me = Object.assign({ uid: u.uid, email: u.email }, userSnap.data());
+      if (me.position === '매니저' || me.position === '사원') {
+        const st = await db.collection('staff').doc(u.email).get();
+        if (!st.exists || (st.data() || {}).status !== 'active') {
+          await auth.signOut();
+          showLogin('수원 매장 직원 명단에 없는 계정이에요. 명단은 바꾸지 않았어요.');
+          return;
+        }
+      }
+      const stores = (me.perms && me.perms.stores) || [];
+      if (!me.owner && stores.indexOf('suwon') < 0) {
+        await auth.signOut();
+        showLogin('수원 매장 재고를 볼 수 있는 계정이 아니에요.');
+        return;
+      }
+      state.live = true;
+      state.me = me;
+      extra = []; deleted = []; overrides = {}; uploads = []; moveLog = [];
+      whMap = {}; shelfMap = {};
+      try {
+        const hist = JSON.parse(localStorage.getItem('smg-staff-live-hist-' + u.uid) || 'null');
+        if (hist) { uploads = hist.uploads || []; moveLog = hist.moveLog || []; deleted = hist.deleted || []; overrides = hist.overrides || {}; }
+      } catch (e) {}
+      showApp();
+      db.collection('products').onSnapshot(snap => {
+        liveProducts = snap.docs.map(d => {
+          const x = d.data() || {};
+          const id = x.id || decodeURIComponent(String(d.id).replace(/%2E/gi, '.'));
+          return {
+            id, name: x.name || id, barcode: x.barcode || '', ip: x.ip || guessIp(x.name),
+            img: x.img || '', opt: x.opt || '',
+            options: Array.isArray(x.options) ? x.options.map(o => ({ name: (o && o.name) || '' })) : (x.opt ? [{ name: x.opt }] : []),
+            memo: x.memo || '', price: x.price == null ? null : x.price, kind: x.kind || ''
+          };
+        });
+        render();
+      }, () => toast('상품 목록을 가져오지 못했어요.'));
+      db.collection('stores').doc('suwon').onSnapshot(d => {
+        const x = d.exists ? d.data() : {};
+        const q = x.q || {}, cab = x.cab || {};
+        const ids = new Set(Object.keys(q).concat(Object.keys(cab)));
+        whMap = {}; shelfMap = {};
+        ids.forEach(pid => {
+          const total = +q[pid] || 0;
+          const s = +cab[pid] || 0;
+          shelfMap[pid] = s;
+          whMap[pid] = total - s;
+        });
+        render();
+      }, () => toast('수원 재고를 가져오지 못했어요.'));
+    } catch (e) {
+      showLogin('로그인하지 못했어요. 연습 화면에서 먼저 살펴볼 수 있어요.');
+    }
+  }
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      if (document.querySelector('script[src="' + src + '"]')) { res(); return; }
+      const s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = () => rej(new Error('연결하지 못했어요'));
+      document.head.appendChild(s);
+    });
+  }
+
+  function bind() {
+    document.body.addEventListener('click', onClick);
+    $('#sQ').addEventListener('input', () => render());
+    $('#mQ').addEventListener('input', () => render());
+    $('#sClear').addEventListener('click', () => { $('#sQ').value = ''; render(); });
+    $('#mClear').addEventListener('click', () => { $('#mQ').value = ''; render(); });
+    $('#filePick').addEventListener('change', () => {
+      const f = $('#filePick').files && $('#filePick').files[0];
+      $('#filePick').value = '';
+      if (f) handleFile(f, pendingKind);
+    });
+    document.querySelectorAll('.xlzone').forEach(z => {
+      z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('over'); });
+      z.addEventListener('dragleave', () => z.classList.remove('over'));
+      z.addEventListener('drop', e => {
+        e.preventDefault();
+        z.classList.remove('over');
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) handleFile(f, z.dataset.kind || 'in');
+      });
+    });
+    $('#loginBtn').addEventListener('click', startLive);
+    $('#practiceBtn').addEventListener('click', () => { showApp(); render(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeSheet();
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('row')) {
+        e.preventDefault();
+        state.sel = e.target.dataset.open;
+        state.qty = '1';
+        setTab('move');
+      }
+    });
+    window.addEventListener('resize', scheduleFit);
+  }
+
+  async function boot() {
+    try {
+      const z = +localStorage.getItem(ZOOM_KEY);
+      if (z >= 0 && z < ZOOMS.length) state.zoom = z;
+    } catch (e) {}
+    const hash = location.hash.replace('#', '');
+    if (['in', 'move', 'stock'].indexOf(hash) >= 0) state.tab = hash;
+    bind();
+    paintZoom();
+    if (flag('login') || !practiceLocked()) showLogin('');
+    else showApp();
+    try {
+      const res = await fetch('data/popup-products.json');
+      const data = await res.json();
+      base = buildCatalog(data);
+    } catch (e) {
+      base = [];
+    }
+    indexCatalog();
+    if (!state.live) restorePractice();
+    reindex();
+    render();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleFit);
+    readyResolve();
+  }
+
+  window.SMGStaff = {
+    ready,
+    state,
+    products: allProducts,
+    bins,
+    setTab,
+    setZoom,
+    parseTable,
+    render,
+    xlsx: window.SMGXlsx,
+    practiceLocked
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

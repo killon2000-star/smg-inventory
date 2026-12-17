@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="application-name" content="수원 SMG STORE 재고">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="수원 재고">
+<title>수원 SMG STORE 재고</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest-staff.json">
+<link rel="stylesheet" href="staff.css">
+</head>
+<body>
+<section class="login" id="login" hidden>
+  <div class="panel">
+    <div class="brand">
+      <img class="logo" src="logo.png" alt="SMG STORE" width="240" height="155">
+      <span class="suwon-badge">수원</span>
+    </div>
+    <h1>수원 매장 재고</h1>
+    <p>매장 직원용 화면이에요. 구글 계정으로 들어가면 수원 매장 재고를 보고 고칩니다. 입고 예정, 판매, 분석 메뉴는 없어요.</p>
+    <button type="button" class="btn pri" id="loginBtn">구글 계정으로 들어가기</button>
+    <button type="button" class="btn" id="practiceBtn">연습 화면 보기</button>
+    <p class="hint" id="loginMsg"></p>
+  </div>
+</section>
+
+<div id="app" hidden>
+<header class="top"><div class="top-in">
+  <div class="top-row">
+    <div class="brand">
+      <img class="logo" src="logo.png" alt="SMG STORE" width="240" height="155">
+      <span class="suwon-badge">수원</span>
+    </div>
+    <div class="fsz" id="fsz" aria-label="글자 크기">
+      <button type="button" data-z="0" aria-label="글자 크기 1단계">가</button>
+      <button type="button" data-z="1" aria-label="글자 크기 2단계">가</button>
+      <button type="button" data-z="2" aria-label="글자 크기 3단계">가</button>
+      <button type="button" data-z="3" aria-label="글자 크기 4단계">가</button>
+      <button type="button" data-z="4" aria-label="글자 크기 5단계">가</button>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="재고 메뉴">
+    <button type="button" class="tab" data-tab="in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v3h16v-3"/></svg><span class="fit">입고 올리기</span></button>
+    <button type="button" class="tab" data-tab="move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15m0 0l-4-4m4 4l-4 4"/><path d="M20 16H5m0 0l4-4m-4 4l4 4"/></svg><span class="fit">창고↔매대 옮기기</span></button>
+    <button type="button" class="tab on" data-tab="stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><span class="fit">재고 보기</span></button>
+  </nav>
+</div></header>
+
+<main class="page">
+<section class="view on" id="v-stock">
+  <h2>재고 보기</h2>
+  <p class="lead">수원 매장에 지금 있는 수량이에요. 합계는 창고와 매대를 더한 값이에요.</p>
+  <div class="stats" id="stats"></div>
+  <div class="toolbar"><div class="iprow" id="sIp"></div></div>
+  <div class="toolbar">
+    <div class="search">
+      <div class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="sQ" type="search" placeholder="상품 이름 검색" autocomplete="off" aria-label="상품 이름 검색"></div>
+      <button type="button" class="btn" id="sClear">검색 지우기</button>
+    </div>
+  </div>
+  <div class="count" id="sCount"></div>
+  <div class="listhead"><span></span><span>상품</span><span>창고</span><span>매대</span><span>합계</span><span></span></div>
+  <div class="rows" id="rows"></div>
+  <div class="card" id="stockUpCard">
+    <h3>실재고 엑셀로 맞추기</h3>
+    <p class="hint">샘플 양식의 실재고는 창고와 매대를 더한 수량이에요. 칸이 비거나 순서가 달라도 막지 않고, 경고만 보여요.</p>
+    <div class="xlzone" data-kind="onhand">
+      <div class="pair">
+        <button type="button" class="btn pri" id="upOn">엑셀 파일 올리기</button>
+        <button type="button" class="btn" id="onhandSample">샘플 양식 받기</button>
+      </div>
+      <span class="drophint">파일을 이 칸에 끌어다 놓아도 돼요.</span>
+    </div>
+    <div id="onResult"></div>
+  </div>
+  <div class="card">
+    <h3>올린 기록</h3>
+    <p class="hint">잘못 올렸으면 파일 전체를 취소하거나, 문제 줄만 지울 수 있어요.</p>
+    <div class="hist" id="stockHist"></div>
+  </div>
+</section>
+
+<section class="view" id="v-move">
+  <h2>창고↔매대 옮기기</h2>
+  <p class="lead">옮겨도 합계(매장 실재고)는 그대로예요. 순서대로 눌러 주세요.</p>
+  <div class="movegrid">
+    <div>
+      <div class="card">
+        <h3><span class="stepno">1</span>상품 고르기</h3>
+        <p class="hint">작품 이름을 누르면 그 작품만 보여요. 이름 검색은 글자를 칠 때마다 바로 줄어들어요.</p>
+        <div class="iptiles" id="mIp"></div>
+        <div class="search">
+          <div class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="mQ" type="search" placeholder="상품 이름 검색" autocomplete="off" aria-label="상품 이름 검색"></div>
+          <button type="button" class="btn" id="mClear">검색 지우기</button>
+        </div>
+        <div class="count" id="mCount"></div>
+        <div class="cards" id="mCards"></div>
+      </div>
+    </div>
+    <div class="sticky">
+      <div class="card" id="mPanel"></div>
+      <div class="card" id="mLog"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>엑셀로 한꺼번에 옮기기</h3>
+    <p class="hint">샘플 양식에 바코드와 옮길 수량을 적어서 올려요. 창고보다 많아도 막지 않고 경고만 보여요.</p>
+    <div class="xlzone" data-kind="w2s" id="moveZone">
+      <div class="pair">
+        <button type="button" class="btn pri" id="upW2s">창고 → 매대 엑셀 올리기</button>
+        <button type="button" class="btn pri" id="upS2w">매대 → 창고 엑셀 올리기</button>
+        <button type="button" class="btn" id="pullSample">창고→매대 양식</button>
+        <button type="button" class="btn" id="backSample">매대→창고 양식</button>
+      </div>
+      <span class="drophint">방향 버튼을 누른 뒤, 파일을 이 칸에 끌어다 놓아도 돼요.</span>
+    </div>
+    <div id="moveResult"></div>
+  </div>
+  <div class="card">
+    <h3>올린 기록</h3>
+    <p class="hint">파일 전체를 취소하면 옮기기 전 수량으로 돌아가요.</p>
+    <div class="hist" id="moveHist"></div>
+  </div>
+</section>
+
+<section class="view" id="v-in">
+  <h2>입고 올리기</h2>
+  <p class="lead">물건이 수원 매장에 도착하면 개수를 세어 올려 주세요. 올린 수량은 <b>창고</b>에 들어가요.</p>
+  <div class="card">
+    <h3><span class="stepno">1</span>양식 받고 칸에 적기</h3>
+    <p class="hint">샘플 양식은 바코드, 상품명, 실입고수량, 비고예요. 열 이름이 조금 달라도 찾아요. 빈칸이 있어도 막지 않아요.</p>
+    <div id="inExample"></div>
+  </div>
+  <div class="card">
+    <h3><span class="stepno">2</span>엑셀 올리기</h3>
+    <div class="xlzone" data-kind="in">
+      <div class="pair">
+        <button type="button" class="btn pri" id="upBtn">엑셀 파일 올리기</button>
+        <button type="button" class="btn" id="inSample">샘플 양식 받기</button>
+      </div>
+      <span class="drophint">샘플 양식을 받아 칸에 적은 뒤 올리거나, 이 칸에 파일을 끌어다 놓으세요.</span>
+    </div>
+    <div id="inResult"></div>
+  </div>
+  <div class="card">
+    <h3>직접 적어서 올리기</h3>
+    <div class="formgrid">
+      <label class="field">바코드<input id="manBc" inputmode="numeric" autocomplete="off" aria-label="바코드"></label>
+      <label class="field">상품명<input id="manName" autocomplete="off" aria-label="상품명"></label>
+      <label class="field">실입고수량<input id="manQty" class="num" inputmode="numeric" autocomplete="off" aria-label="실입고수량"></label>
+      <label class="field">비고<input id="manMemo" autocomplete="off" aria-label="비고"></label>
+      <div class="full"><button type="button" class="btn pri" id="manGo">창고에 올리기</button></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>올린 기록</h3>
+    <p class="hint">잘못 올렸으면 ‘이 파일 통째로 취소’를 누르세요. 창고 수량이 올리기 전으로 돌아가요.</p>
+    <div class="hist" id="inHist"></div>
+  </div>
+</section>
+<p class="foot" id="foot"></p>
+</main>
+</div>
+<input type="file" id="filePick" accept=".xlsx,.xls,.csv,text/csv" hidden>
+<div id="toast" class="toast" hidden role="status"></div>
+<script src="staff-xlsx.js"></script>
+<script src="staff.js"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+</body>
+</html>
