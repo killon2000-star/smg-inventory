@@ -24,7 +24,7 @@
     <h1>수원 매장 재고</h1>
     <p>매장 직원용 화면이에요. 구글 계정으로 들어가면 수원 매장 재고를 보고 고칩니다. 입고 예정, 판매, 분석 메뉴는 없어요.</p>
     <button type="button" class="btn pri" id="loginBtn">구글 계정으로 들어가기</button>
-    <button type="button" class="btn" id="practiceBtn">연습 화면 보기</button>
+    <button type="button" class="btn quiet" id="practiceBtn">연습 화면 보기</button>
     <p class="hint" id="loginMsg"></p>
   </div>
 </section>
@@ -70,9 +70,9 @@
     <h3>실재고 엑셀로 맞추기</h3>
     <p class="hint">샘플 양식의 실재고는 창고와 매대를 더한 수량이에요. 칸이 비거나 순서가 달라도 막지 않고, 경고만 보여요.</p>
     <div class="xlzone" data-kind="onhand">
-      <div class="pair">
+      <div class="pair family">
         <button type="button" class="btn pri" id="upOn">엑셀 파일 올리기</button>
-        <button type="button" class="btn" id="onhandSample">샘플 양식 받기</button>
+        <button type="button" class="btn sub" id="onhandSample">샘플 양식 받기</button>
       </div>
       <span class="drophint">파일을 이 칸에 끌어다 놓아도 돼요.</span>
     </div>
@@ -88,6 +88,10 @@
 <section class="view" id="v-move">
   <h2>창고↔매대 옮기기</h2>
   <p class="lead">옮겨도 합계(매장 실재고)는 그대로예요. 순서대로 눌러 주세요.</p>
+  <p class="keys" aria-label="방향 색">
+    <span class="key w2s">청록 · 창고 → 매대</span>
+    <span class="key s2w">파랑 · 매대 → 창고</span>
+  </p>
   <div class="movegrid">
     <div>
       <div class="card">
@@ -107,17 +111,21 @@
       <div class="card" id="mLog"></div>
     </div>
   </div>
-  <div class="card">
+  <div class="card" id="moveExcelCard">
     <h3>엑셀로 한꺼번에 옮기기</h3>
-    <p class="hint">샘플 양식에 바코드와 옮길 수량을 적어서 올려요. 창고보다 많아도 막지 않고 경고만 보여요.</p>
+    <p class="hint">같은 색이 한 짝이에요. 양식에 바코드와 옮길 수량을 적어서 올려요. 창고보다 많아도 막지 않고 경고만 보여요.</p>
     <div class="xlzone" data-kind="w2s" id="moveZone">
-      <div class="pair">
-        <button type="button" class="btn pri" id="upW2s">창고 → 매대 엑셀 올리기</button>
-        <button type="button" class="btn pri" id="upS2w">매대 → 창고 엑셀 올리기</button>
-        <button type="button" class="btn" id="pullSample">창고→매대 양식</button>
-        <button type="button" class="btn" id="backSample">매대→창고 양식</button>
+      <div class="dirgroups">
+        <div class="dirgroup w2s on" data-dir="w2s" role="group" aria-label="창고에서 매대로" aria-current="true">
+          <button type="button" class="btn w2s" id="upW2s">창고 → 매대 엑셀 올리기</button>
+          <button type="button" class="btn w2s sub" id="pullSample">창고→매대 양식</button>
+        </div>
+        <div class="dirgroup s2w" data-dir="s2w" role="group" aria-label="매대에서 창고로">
+          <button type="button" class="btn s2w" id="upS2w">매대 → 창고 엑셀 올리기</button>
+          <button type="button" class="btn s2w sub" id="backSample">매대→창고 양식</button>
+        </div>
       </div>
-      <span class="drophint">방향 버튼을 누른 뒤, 파일을 이 칸에 끌어다 놓아도 돼요.</span>
+      <span class="drophint" id="moveDropHint">지금 선택된 방향은 <b class="w2s">창고 → 매대</b>예요. 청록 버튼으로 올리거나, 이 청록 칸에 파일을 끌어다 놓으세요.</span>
     </div>
     <div id="moveResult"></div>
   </div>
@@ -139,9 +147,9 @@
   <div class="card">
     <h3><span class="stepno">2</span>엑셀 올리기</h3>
     <div class="xlzone" data-kind="in">
-      <div class="pair">
+      <div class="pair family">
         <button type="button" class="btn pri" id="upBtn">엑셀 파일 올리기</button>
-        <button type="button" class="btn" id="inSample">샘플 양식 받기</button>
+        <button type="button" class="btn sub" id="inSample">샘플 양식 받기</button>
       </div>
       <span class="drophint">샘플 양식을 받아 칸에 적은 뒤 올리거나, 이 칸에 파일을 끌어다 놓으세요.</span>
     </div>
