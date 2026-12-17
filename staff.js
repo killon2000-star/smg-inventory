@@ -581,6 +581,24 @@
     const latest = uploads.filter(u => u.mode === 'w2s' || u.mode === 's2w')[0];
     $('#moveResult').innerHTML = latest ? resultHtml(latest) : '';
     $('#moveHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'w2s' || u.mode === 's2w'));
+    paintMoveZone();
+  }
+  function paintMoveZone() {
+    const zone = $('#moveZone');
+    if (!zone) return;
+    const toShelf = state.dir !== 's2w';
+    zone.dataset.kind = toShelf ? 'w2s' : 's2w';
+    zone.querySelectorAll('.dirgroup').forEach(g => {
+      const on = g.dataset.dir === zone.dataset.kind;
+      g.classList.toggle('on', on);
+      if (on) g.setAttribute('aria-current', 'true');
+      else g.removeAttribute('aria-current');
+    });
+    const hint = $('#moveDropHint');
+    if (!hint) return;
+    hint.innerHTML = toShelf
+      ? '지금 선택된 방향은 <b class="w2s">창고 → 매대</b>예요. 청록 버튼으로 올리거나, 이 청록 칸에 파일을 끌어다 놓으세요.'
+      : '지금 선택된 방향은 <b class="s2w">매대 → 창고</b>예요. 파란 버튼으로 올리거나, 이 파란 칸에 파일을 끌어다 놓으세요.';
   }
   function renderPanel(keep) {
     const el = $('#mPanel');
@@ -592,24 +610,27 @@
       return;
     }
     const b = bins(p.id);
-    const fromKey = state.dir === 'w2s' ? 'wh' : 'shelf';
-    const fromName = state.dir === 'w2s' ? '창고' : '매대';
+    const toShelf = state.dir === 'w2s';
+    const fromKey = toShelf ? 'wh' : 'shelf';
+    const fromName = toShelf ? '창고' : '매대';
+    const dirLabel = toShelf ? '창고 → 매대' : '매대 → 창고';
     const q = Math.max(0, parseInt(state.qty, 10) || 0);
     const raw = String(state.qty ?? '');
-    const nfW = state.dir === 'w2s' ? b.wh - q : b.wh + q;
-    const nfS = state.dir === 'w2s' ? b.shelf + q : b.shelf - q;
+    const nfW = toShelf ? b.wh - q : b.wh + q;
+    const nfS = toShelf ? b.shelf + q : b.shelf - q;
     let warn = '';
-    if (q > b[fromKey]) warn = `<div class="warnbox"><b>${fromName}에는 ${b[fromKey]}개뿐이에요.</b> 그래도 옮길 수 있어요. 옮기면 ${fromName}가 <b>${state.dir === 'w2s' ? nfW : nfS}개</b>로 보여요. 수량을 다시 확인해 주세요.</div>`;
+    if (q > b[fromKey]) warn = `<div class="warnbox"><b>${fromName}에는 ${b[fromKey]}개뿐이에요.</b> 그래도 옮길 수 있어요. 옮기면 ${fromName}가 <b>${toShelf ? nfW : nfS}개</b>로 보여요. 수량을 다시 확인해 주세요.</div>`;
     else if (!q) warn = '<div class="warnbox"><b>수량이 0이에요.</b> 옮길 수량을 넣어 주세요.</div>';
     el.innerHTML = `<h3><span class="stepno">2</span>옮길 수량 넣기</h3>
       <div class="selhead">${ph(p)}<div class="who"><b>${esc(p.name)}</b><span class="badge b-gray">${esc(p.ip || '기타')}</span></div></div>
       <div class="nowrow">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div>
-      <div class="dir"><button type="button" class="dirbtn${state.dir === 'w2s' ? ' on' : ''}" data-dir="w2s">창고 → 매대</button><button type="button" class="dirbtn${state.dir === 's2w' ? ' on' : ''}" data-dir="s2w">매대 → 창고</button></div>
+      <div class="dir"><button type="button" class="dirbtn w2s${toShelf ? ' on' : ''}" data-dir="w2s" aria-pressed="${toShelf ? 'true' : 'false'}">창고 → 매대</button><button type="button" class="dirbtn s2w${toShelf ? '' : ' on'}" data-dir="s2w" aria-pressed="${toShelf ? 'false' : 'true'}">매대 → 창고</button></div>
+      <div class="dirnow ${state.dir}">${dirLabel}${q ? ' <span class="num">· ' + q + '개</span>' : ''}</div>
       <div class="stepper"><button type="button" class="pm" data-pm="-1" aria-label="하나 줄이기">−</button><input id="qIn" class="num" inputmode="numeric" value="${esc(raw)}" aria-label="옮길 수량"><button type="button" class="pm" data-pm="1" aria-label="하나 늘리기">+</button></div>
-      <div class="quick"><button type="button" class="btn sm" data-add="1">+1</button><button type="button" class="btn sm" data-add="5">+5</button><button type="button" class="btn sm" data-add="10">+10</button><button type="button" class="btn sm" data-all="1">${fromName} 전부</button></div>
+      <div class="quick"><button type="button" class="btn sm" data-add="1">+1</button><button type="button" class="btn sm" data-add="5">+5</button><button type="button" class="btn sm" data-add="10">+10</button><button type="button" class="btn sm sub ${state.dir}" data-all="1">${fromName} 전부</button></div>
       ${warn}
-      <div class="after"><div class="ln"><span>창고</span><span class="num"><b>${b.wh}</b> → <b>${nfW}</b></span></div><div class="ln"><span>매대</span><span class="num"><b>${b.shelf}</b> → <b>${nfS}</b></span></div><div class="ln tot"><span>합계</span><span class="num"><b>${b.total}</b> <small>변함없음</small></span></div></div>
-      <div class="pair"><button type="button" class="btn pri" id="doMove" data-move="1">옮기기</button><button type="button" class="btn" data-unsel="1">선택 풀기</button><button type="button" class="btn" data-edit="${esc(p.id)}">이름 고치기</button></div>`;
+      <div class="after"><div class="ln"><span class="lab w">창고</span><span class="num"><b>${b.wh}</b> → <b>${nfW}</b></span></div><div class="ln"><span class="lab s">매대</span><span class="num"><b>${b.shelf}</b> → <b>${nfS}</b></span></div><div class="ln tot"><span>합계</span><span class="num"><b>${b.total}</b> <small>변함없음</small></span></div></div>
+      <div class="pair"><button type="button" class="btn go ${state.dir}" id="doMove" data-move="1">${dirLabel} 옮기기</button><button type="button" class="btn" data-unsel="1">선택 풀기</button><button type="button" class="btn" data-edit="${esc(p.id)}">이름 고치기</button></div>`;
     const input = $('#qIn');
     if (input) input.addEventListener('input', onQty);
     if (prev && input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (e) {} }
@@ -623,11 +644,11 @@
     const rows = moveLog.slice(0, 5).map(l => {
       const p = byId[l.pid];
       const name = (p && p.name) || l.name || '상품';
-      let how = '수량을 고침';
-      if (l.dir === 'w2s') how = '창고 → 매대';
-      else if (l.dir === 's2w') how = '매대 → 창고';
-      else if (l.dir === 'del') how = '상품을 지움';
-      return `<div class="logrow"><div class="t"><b>${esc(name)}</b><br><span class="num">${how}${l.q ? ' · ' + l.q + '개' : ''} · ${shortWhen(l.at)}</span></div><button type="button" class="btn sm warn" data-undo="${esc(l.id)}">되돌리기</button></div>`;
+      let tag = '<span class="badge b-gray">수량 고침</span>';
+      if (l.dir === 'w2s') tag = '<span class="badge b-w2s">창고 → 매대</span>';
+      else if (l.dir === 's2w') tag = '<span class="badge b-s2w">매대 → 창고</span>';
+      else if (l.dir === 'del') tag = '<span class="badge b-bad">상품 지움</span>';
+      return `<div class="logrow"><div class="t"><b>${esc(name)}</b><br>${tag} <span class="num">${l.q ? l.q + '개 · ' : ''}${shortWhen(l.at)}</span></div><button type="button" class="btn sm warn" data-undo="${esc(l.id)}">되돌리기</button></div>`;
     }).join('');
     $('#mLog').innerHTML = '<h3>방금 옮긴 기록</h3>' + (rows || '<p class="hint">아직 옮긴 기록이 없어요.</p>');
   }
@@ -649,7 +670,8 @@
     let line = '저장했어요. ' + (u.file || '') + ' · ' + u.rows.length + '줄 읽음';
     if (u.sheet) line += ' · 시트 ' + u.sheet;
     if (u.mode === 'in') line += ' · 창고 ' + (dWh > 0 ? '+' : '') + dWh + '개';
-    else if (u.mode === 'w2s' || u.mode === 's2w') line += ' · ' + moved + '개';
+    else if (u.mode === 'w2s') line += ' · 창고 → 매대 ' + moved + '개';
+    else if (u.mode === 's2w') line += ' · 매대 → 창고 ' + moved + '개';
     else line += ' · 실재고를 맞췄어요';
     if (u.status === 'undone') line = '취소했어요. ' + (u.file || '') + ' · 수량을 되돌렸어요';
     const box = u.status === 'undone' ? `<div class="warnbox">${esc(line)}</div>` : `<div class="okbox"><b>${u.status === 'undone' ? '취소했어요.' : '저장했어요.'}</b> ${esc(line.replace(/^저장했어요\.\s*/, ''))}</div>`;
@@ -662,28 +684,48 @@
     return list.slice(0, 30).map(u => {
       const undone = u.status === 'undone';
       const problems = u.rows.filter(r => r.warn && !r.reverted);
-      const dWh = u.rows.filter(r => !r.reverted).reduce((a, r) => a + (r.dWh || 0), 0);
+      const kept = u.rows.filter(r => !r.reverted);
+      const dWh = kept.reduce((a, r) => a + (r.dWh || 0), 0);
+      const moved = kept.reduce((a, r) => a + Math.abs(r.qty || 0), 0);
       let bit = u.rows.length + '줄';
       if (u.mode === 'in') bit += ' · 창고 ' + (dWh > 0 ? '+' : '') + dWh + '개';
+      else if (u.mode === 'w2s') bit += ' · 창고 → 매대 ' + moved + '개';
+      else if (u.mode === 's2w') bit += ' · 매대 → 창고 ' + moved + '개';
       if (undone) bit += ' · 취소해서 되돌렸어요';
       else if (!problems.length) bit += ' · 경고 없음';
       else bit += ' · 경고 ' + problems.length + '건';
       const badge = undone ? '<span class="badge b-gray">취소됨</span>' : '<span class="badge b-ok">저장됨</span>';
+      const dirMark = u.mode === 'w2s' ? '<span class="badge b-w2s">창고 → 매대</span>' : (u.mode === 's2w' ? '<span class="badge b-s2w">매대 → 창고</span>' : '');
       let actions = '';
       if (!undone) {
         actions = '<div class="pair"><button type="button" class="btn sm warn" data-uundo="' + esc(u.id) + '">이 파일 통째로 취소</button>';
-        if (problems.length) actions += '<button type="button" class="btn sm" data-uwarn="' + esc(u.id) + '">문제 줄만 지우기 (' + problems.length + '건)</button>';
+        if (problems.length) actions += '<button type="button" class="btn sm caution" data-uwarn="' + esc(u.id) + '">문제 줄만 지우기 (' + problems.length + '건)</button>';
         if (u.grid && u.grid.length) actions += '<button type="button" class="btn sm" data-upick="' + esc(u.id) + '">열 다시 고르기</button>';
         actions += '</div>';
-      } else actions = '<div class="pair"><button type="button" class="btn sm" data-uredo="' + esc(u.id) + '">다시 적용하기</button></div>';
+      } else actions = '<div class="pair"><button type="button" class="btn sm redo" data-uredo="' + esc(u.id) + '">다시 적용하기</button></div>';
       const pick = state.pick === u.id ? pickerHtml(u) : '';
-      return `<div class="hrow${undone ? ' undone' : ''}"><div class="top1"><span class="fn">${esc(u.file || '파일')}</span>${badge}</div><div class="info num"><span class="nw">${fmtWhen(u.at)}</span> · <span class="nw">${esc(u.by || who())}</span> · <span class="nw">${bit}</span></div>${actions}${pick}</div>`;
+      return `<div class="hrow${undone ? ' undone' : ''}"><div class="top1"><span class="fn">${esc(u.file || '파일')}</span><span class="pair">${dirMark}${badge}</span></div><div class="info num"><span class="nw">${fmtWhen(u.at)}</span> · <span class="nw">${esc(u.by || who())}</span> · <span class="nw">${bit}</span></div>${actions}${pick}</div>`;
     }).join('');
+  }
+  function shownQtyCol(map) {
+    if (!map) return null;
+    if (map.qty != null) return map.qty;
+    if (map.in != null) return map.in;
+    if (map.pull != null) return map.pull;
+    if (map.back != null) return map.back;
+    if (map.on != null) return map.on;
+    return null;
   }
   function pickerHtml(u) {
     const labels = (u.labels && u.labels.length ? u.labels : (u.grid[0] || [])).map((c, i) => ({ i, t: String(c || '').trim() || ('칸 ' + (i + 1)) }));
-    const cur = state.cols[u.id] || {};
-    const group = (role, title) => `<div class="field"><span>${title}</span><div class="cols">${labels.map(c => `<button type="button" class="btn sm${cur[role] === c.i ? ' pri' : ''}" data-ccol="${esc(u.id)}|${role}|${c.i}">${esc(c.t)}</button>`).join('')}</div></div>`;
+    const detected = u.headerMap || {};
+    const chosen = state.cols[u.id] || {};
+    const cur = {
+      bc: chosen.bc != null ? chosen.bc : detected.bc,
+      name: chosen.name != null ? chosen.name : detected.name,
+      qty: chosen.qty != null ? chosen.qty : shownQtyCol(detected)
+    };
+    const group = (role, title) => `<div class="field"><span>${title}</span><div class="cols">${labels.map(c => `<button type="button" class="btn sm${cur[role] === c.i ? ' pickon' : ''}" data-ccol="${esc(u.id)}|${role}|${c.i}" aria-pressed="${cur[role] === c.i ? 'true' : 'false'}">${esc(c.t)}</button>`).join('')}</div></div>`;
     return `<div class="pick">${group('bc', '바코드 칸')}${group('name', '상품 이름 칸')}${group('qty', '수량 칸')}<div class="pair"><button type="button" class="btn pri sm" data-reread="${esc(u.id)}">이 열로 다시 읽기</button></div></div>`;
   }
   function render() {
@@ -833,6 +875,7 @@
       up.grid = (sh.rows || []).slice(0, 400);
       const parsed = parseTable(up.grid, mode, null);
       up.labels = parsed.labels || [];
+      up.headerMap = parsed.headerMap || {};
       up.readWarns = parsed.readWarns || [];
       const applied = applyItems(up, parsed.items);
       uploads.unshift(up);
@@ -855,6 +898,7 @@
     const grid = [['바코드', '상품명', '실입고수량', '비고'], [bc, name, qtyRaw, memo]];
     const up = { id: nid(), file: '직접 입력', at: new Date().toISOString(), by: who(), mode: 'in', status: 'saved', rows: [], grid, labels: grid[0], sheet: '직접', readWarns: [], note: '' };
     const parsed = parseTable(grid, 'in', null);
+    up.headerMap = parsed.headerMap || {};
     up.readWarns = parsed.readWarns || [];
     const applied = applyItems(up, parsed.items);
     uploads.unshift(up);
@@ -1032,6 +1076,7 @@
     }
     reindex();
     const parsed = parseTable(up.grid, up.mode, state.cols[id] || null);
+    up.headerMap = parsed.headerMap || up.headerMap || {};
     up.rows = [];
     up.readWarns = parsed.readWarns || [];
     up.status = 'saved';
@@ -1090,7 +1135,11 @@
   function onClick(e) {
     if (e.target.closest('[data-edit]')) { openEditor(e.target.closest('[data-edit]').dataset.edit); return; }
     const t = e.target.closest('button') || e.target.closest('[data-open]');
-    if (!t) return;
+    if (!t) {
+      const group = e.target.closest('.dirgroup');
+      if (group && (group.dataset.dir === 'w2s' || group.dataset.dir === 's2w')) { state.dir = group.dataset.dir; render(); }
+      return;
+    }
     if (t.dataset.z != null) { setZoom(+t.dataset.z); return; }
     if (t.dataset.tab) { setTab(t.dataset.tab); return; }
     if (t.dataset.scope) {
@@ -1132,13 +1181,18 @@
     const files = { upBtn: 'in', upW2s: 'w2s', upS2w: 's2w', upOn: 'onhand' };
     if (files[t.id]) {
       pendingKind = files[t.id];
-      const zone = $('#moveZone');
-      if (zone && (pendingKind === 'w2s' || pendingKind === 's2w')) zone.dataset.kind = pendingKind;
+      if (pendingKind === 'w2s' || pendingKind === 's2w') state.dir = pendingKind;
+      render();
       $('#filePick').click();
       return;
     }
     const samples = { inSample: 'in', pullSample: 'w2s', backSample: 's2w', onhandSample: 'onhand' };
-    if (samples[t.id]) { downloadSample(samples[t.id]); return; }
+    if (samples[t.id]) {
+      const mode = samples[t.id];
+      if (mode === 'w2s' || mode === 's2w') { state.dir = mode; render(); }
+      downloadSample(mode);
+      return;
+    }
     if (t.id === 'manGo') manualIn();
   }
 

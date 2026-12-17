@@ -168,6 +168,91 @@ async function main() {
   await layout.locator('.card-p', { hasText: '컬러 소프트 키링' }).click();
   await layout.evaluate(() => { window.SMGStaff.state.qty = '5'; window.SMGStaff.render(); window.scrollTo(0, 0); });
   await shot(layout, 'staff-move-laptop1366');
+  await layout.screenshot({ path: path.join(OUT, 'staff-move-laptop1366-full.png'), fullPage: true });
+  console.log('SHOT', path.join(OUT, 'staff-move-laptop1366-full.png'));
+  await layout.locator('#moveExcelCard').scrollIntoViewIfNeeded();
+  await layout.locator('#moveExcelCard').screenshot({ path: path.join(OUT, 'staff-move-excel-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-move-excel-laptop1366.png'));
+  await layout.mouse.move(0, 0);
+  const pairW = await layout.evaluate(() => {
+    const bg = id => getComputedStyle(document.getElementById(id)).backgroundColor;
+    const fg = id => getComputedStyle(document.getElementById(id)).color;
+    const flat = s => String(s || '').replace(/\s+/g, ' ');
+    const zone = document.getElementById('moveZone');
+    const groups = [...zone.querySelectorAll('.dirgroup')].map(g => g.dataset.dir);
+    const go = document.getElementById('doMove');
+    return {
+      groups: groups.join(','),
+      wParent: document.getElementById('upW2s').parentElement === document.getElementById('pullSample').parentElement,
+      sParent: document.getElementById('upS2w').parentElement === document.getElementById('backSample').parentElement,
+      wBefore: !!(document.getElementById('upW2s').parentElement.compareDocumentPosition(document.getElementById('upS2w').parentElement) & Node.DOCUMENT_POSITION_FOLLOWING),
+      upDiff: bg('upW2s') !== bg('upS2w'),
+      subDiff: bg('pullSample') !== bg('backSample'),
+      wSubNotFill: bg('pullSample') !== bg('upW2s') && fg('pullSample') !== fg('upW2s'),
+      sSubNotFill: bg('backSample') !== bg('upS2w') && fg('backSample') !== fg('upS2w'),
+      goMatch: bg('doMove') === bg('upW2s'),
+      goText: flat(go.innerText),
+      zone: zone.dataset.kind,
+      hint: flat(document.getElementById('moveDropHint').innerText),
+      dirOn: document.querySelector('[data-dir="w2s"].dirbtn').classList.contains('on') && !document.querySelector('[data-dir="s2w"].dirbtn').classList.contains('on')
+    };
+  });
+  ok(pairW.groups === 'w2s,s2w' && pairW.wParent && pairW.sParent && pairW.wBefore, '엑셀 올리기와 양식이 방향별로 붙어 있음');
+  ok(pairW.upDiff && pairW.subDiff && pairW.wSubNotFill && pairW.sSubNotFill, '반대 방향은 다른 색, 양식은 같은 계열의 연한 버튼');
+  ok(pairW.goMatch && pairW.goText.includes('창고 → 매대') && pairW.zone === 'w2s' && pairW.hint.includes('창고 → 매대') && pairW.dirOn, '직접 옮기기·드롭존이 창고 → 매대 색과 같음');
+  await layout.click('[data-dir="s2w"]');
+  await layout.locator('#mPanel').screenshot({ path: path.join(OUT, 'staff-move-direct-s2w-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-move-direct-s2w-laptop1366.png'));
+  await layout.locator('#moveExcelCard').scrollIntoViewIfNeeded();
+  await layout.locator('#moveExcelCard').screenshot({ path: path.join(OUT, 'staff-move-excel-s2w-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-move-excel-s2w-laptop1366.png'));
+  await layout.mouse.move(0, 0);
+  const pairS = await layout.evaluate(() => {
+    const bg = id => getComputedStyle(document.getElementById(id)).backgroundColor;
+    const zone = document.getElementById('moveZone');
+    return {
+      goMatch: bg('doMove') === bg('upS2w'),
+      goNotW: bg('doMove') !== bg('upW2s'),
+      goText: document.getElementById('doMove').innerText,
+      zone: zone.dataset.kind,
+      hint: document.getElementById('moveDropHint').innerText,
+      border: getComputedStyle(zone).borderTopColor,
+      upBorder: getComputedStyle(document.getElementById('upS2w')).borderTopColor
+    };
+  });
+  ok(pairS.goMatch && pairS.goNotW && pairS.goText.includes('매대 → 창고') && pairS.zone === 's2w' && pairS.hint.includes('매대 → 창고'), '매대 → 창고를 고르면 실행 버튼과 드롭존이 파랑');
+  ok(pairS.border === pairS.upBorder, '드롭존 테두리 색이 매대 → 창고 버튼과 같음');
+  const [backDl] = await Promise.all([
+    layout.waitForEvent('download'),
+    layout.click('#backSample')
+  ]);
+  ok(backDl.suggestedFilename() === '샘플_매대되돌리기양식.xlsx', '매대→창고 양식 파일 이름');
+  ok(await layout.evaluate(() => document.getElementById('moveZone').dataset.kind) === 's2w', '매대→창고 양식을 받으면 드롭 방향도 매대 → 창고');
+  const [pullBack] = await Promise.all([
+    layout.waitForEvent('download'),
+    layout.click('#pullSample')
+  ]);
+  ok(pullBack.suggestedFilename() === '샘플_매대양식.xlsx', '창고→매대 양식 파일 이름');
+  ok(await layout.evaluate(() => {
+    const bg = id => getComputedStyle(document.getElementById(id)).backgroundColor;
+    return document.getElementById('moveZone').dataset.kind === 'w2s' && bg('doMove') === bg('upW2s');
+  }), '창고→매대 양식을 받으면 방향이 청록으로 돌아옴');
+  await frame(layout, 430, 932, 'move');
+  await layout.locator('.card-p', { hasText: '컬러 소프트 키링' }).click();
+  await layout.evaluate(() => { window.SMGStaff.state.qty = '5'; window.SMGStaff.render(); });
+  await layout.screenshot({ path: path.join(OUT, 'staff-move-iphone430-full.png'), fullPage: true });
+  console.log('SHOT', path.join(OUT, 'staff-move-iphone430-full.png'));
+  await layout.locator('#moveExcelCard').scrollIntoViewIfNeeded();
+  await layout.locator('#moveExcelCard').screenshot({ path: path.join(OUT, 'staff-move-excel-iphone430.png') });
+  console.log('SHOT', path.join(OUT, 'staff-move-excel-iphone430.png'));
+  await frame(layout, 1366, 768, 'in');
+  await layout.screenshot({ path: path.join(OUT, 'staff-in-laptop1366-full.png'), fullPage: true });
+  await layout.locator('#upBtn').locator('xpath=ancestor::div[contains(@class,"card")]').screenshot({ path: path.join(OUT, 'staff-in-excel-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-in-excel-laptop1366.png'));
+  await frame(layout, 1366, 768, 'stock');
+  await layout.locator('#upOn').locator('xpath=ancestor::div[contains(@class,"card")]').screenshot({ path: path.join(OUT, 'staff-stock-excel-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-stock-excel-laptop1366.png'));
+  await layout.screenshot({ path: path.join(OUT, 'staff-stock-laptop1366-full.png'), fullPage: true });
 
   const login = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const loginNet = await boot(login, base + '/staff.html?login=1');
@@ -190,6 +275,14 @@ async function main() {
   await shot(login, 'staff-login-desktop1440');
   await login.setViewportSize({ width: 1366, height: 768 });
   await shot(login, 'staff-login-laptop1366');
+  const loginColors = await login.evaluate(() => {
+    const pri = getComputedStyle(document.getElementById('loginBtn'));
+    const quiet = getComputedStyle(document.getElementById('practiceBtn'));
+    return { priBg: pri.backgroundColor, quietBg: quiet.backgroundColor, priBd: pri.borderTopColor, quietBd: quiet.borderTopColor };
+  });
+  ok(loginColors.priBg !== loginColors.quietBg && loginColors.priBd !== loginColors.quietBd, '로그인과 연습 화면 버튼 색이 다름');
+  await login.hover('#practiceBtn');
+  await shot(login, 'staff-login-practice-hover-laptop1366');
   await login.setViewportSize({ width: 430, height: 932 });
   await shot(login, 'staff-login-iphone430');
   await login.close();
@@ -331,6 +424,18 @@ async function main() {
   ok(created, '없는 바코드는 새 상품으로 등록');
   const whWeird = await page.evaluate(() => +document.getElementById('statWh').innerText.replace(/[^\d-]/g, ''));
   ok(whWeird === whWeirdBefore + 4, '새 상품 수량만 창고에 반영');
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; });
+  await page.locator('#inHist').scrollIntoViewIfNeeded();
+  await page.locator('#inHist').screenshot({ path: path.join(OUT, 'staff-in-hist-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-in-hist-laptop1366.png'));
+  await page.locator('#inHist').getByRole('button', { name: '열 다시 고르기' }).first().click();
+  ok(await page.locator('#inHist .btn.pickon').count() >= 3, '지금 읽는 바코드·이름·수량 열이 연한 색으로 보여요');
+  const picked = await page.evaluate(() => [...document.querySelectorAll('#inHist .btn.pickon')].map(b => b.innerText));
+  ok(picked.includes('코드') && picked.includes('상품이름') && picked.includes('받은수량'), '고른 열이 코드·상품이름·받은수량');
+  await page.locator('#inHist .pick').screenshot({ path: path.join(OUT, 'staff-in-cols-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-in-cols-laptop1366.png'));
+  await page.locator('#inHist').getByRole('button', { name: '열 다시 고르기' }).first().click();
   await page.locator('#inHist').getByRole('button', { name: /문제 줄만 지우기/ }).click();
   const afterProblems = await page.evaluate(() => ({
     has: window.SMGStaff.products().some(p => p.barcode === '8805550000007'),
@@ -371,6 +476,19 @@ async function main() {
     return wh + shelf === total;
   });
   ok(totalSame, '엑셀로 옮겨도 실재고 합계는 창고+매대');
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; });
+  await page.locator('#moveHist').scrollIntoViewIfNeeded();
+  await page.locator('#moveHist').screenshot({ path: path.join(OUT, 'staff-move-hist-laptop1366.png') });
+  console.log('SHOT', path.join(OUT, 'staff-move-hist-laptop1366.png'));
+  const moveBadge = await page.evaluate(() => {
+    const b = document.querySelector('#moveHist .b-w2s');
+    const undo = document.querySelector('#moveHist .btn.warn');
+    if (!b || !undo) return null;
+    const bb = getComputedStyle(b), ub = getComputedStyle(undo);
+    return { text: b.innerText, bColor: bb.color, uColor: ub.color, diff: bb.color !== ub.color && bb.backgroundColor !== ub.backgroundColor };
+  });
+  ok(!!moveBadge && moveBadge.text.includes('창고 → 매대') && moveBadge.diff, '옮긴 기록에 방향 색이 있고 되돌리기는 그 색과 다름');
 
   const keyBefore = await page.evaluate(() => localStorage.getItem('smg-staff-practice-v1'));
   await page.reload({ waitUntil: 'domcontentloaded' });
