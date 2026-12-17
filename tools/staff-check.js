@@ -61,6 +61,14 @@ async function audit(page) {
       }
       if (el.tagName === 'BUTTON' && r.height + 0.5 < 44) offenders.push('작은버튼 ' + (el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').slice(0, 24) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
     });
+    document.querySelectorAll('img.logo').forEach(img => {
+      const r = img.getBoundingClientRect();
+      if (r.width < 2 || !img.naturalWidth) return;
+      const want = img.naturalWidth / img.naturalHeight;
+      const got = r.width / r.height;
+      if (Math.abs(got - want) > 0.03) offenders.push('로고잘림 비율 ' + got.toFixed(3) + '/' + want.toFixed(3));
+      if (img.clientWidth + 1 < img.naturalWidth && img.clientHeight + 1 < img.naturalHeight && Math.abs(img.clientWidth / img.clientHeight - want) > 0.03) offenders.push('로고박스');
+    });
     return { sw: doc.scrollWidth, W, offenders: offenders.slice(0, 8) };
   });
 }
@@ -87,7 +95,8 @@ async function main() {
   ok(!live.hits.some(u => /firebase|googleapis|gstatic|firestore/i.test(u)), '연습 화면이 Firebase 에 접속하지 않음 ' + live.hits.filter(u => /firebase|googleapis|gstatic/i.test(u)).join(' '));
   ok(!live.errors.length, '콘솔 오류 없음 ' + live.errors.join(' | '));
   ok(await layout.locator('#app .suwon-badge').innerText() === '수원', '헤더에 수원 배지');
-  ok((await layout.locator('#app .brand img').getAttribute('src')) === 'logo.png', 'SMG STORE 로고');
+  ok((await layout.locator('#app .brand img').getAttribute('src')) === 'logo-w.png', '공식 SMG STORE 로고');
+  ok((await layout.locator('#app .brand').innerText()).trim() === '수원', '로고 옆에는 수원 배지만');
   ok((await layout.title()).includes('수원'), '페이지 제목에 수원');
 
   const views = [[430, 932], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1440, 900], [1536, 864], [1920, 1080], [2560, 1440]];
@@ -128,13 +137,59 @@ async function main() {
   await shot(layout, 'staff-in-iphone430');
   await frame(layout, 1440, 900, 'in');
   await shot(layout, 'staff-in-desktop1440');
+  await frame(layout, 1366, 768, 'stock');
+  const laptopAlign = await layout.evaluate(() => {
+    const mid = r => r.top + r.height / 2;
+    const input = document.getElementById('sQ').getBoundingClientRect();
+    const clear = document.getElementById('sClear').getBoundingClientRect();
+    const logo = document.querySelector('#app .brand .logo').getBoundingClientRect();
+    const badge = document.querySelector('#app .suwon-badge').getBoundingClientRect();
+    const fsz = document.querySelector('#fsz button').getBoundingClientRect();
+    const heads = [...document.querySelectorAll('.listhead span')].slice(2, 5).map(el => el.getBoundingClientRect());
+    const nums = [...document.querySelectorAll('.row .n')].slice(0, 3).map(el => el.getBoundingClientRect());
+    const edit = document.querySelector('.editbtn').getBoundingClientRect();
+    const cols = heads.map((h, i) => Math.abs(h.left - nums[i].left) < 4 && Math.abs(h.right - nums[i].right) < 4);
+    return {
+      search: Math.abs(input.height - clear.height) < 2 && Math.abs(mid(input) - mid(clear)) < 2 && clear.height <= 52,
+      oneLine: document.getElementById('sClear').scrollHeight <= document.getElementById('sClear').clientHeight + 1,
+      header: Math.abs(mid(logo) - mid(badge)) < 2 && Math.abs(mid(logo) - mid(fsz)) < 2 && Math.abs(logo.height - 44) < 1.5 && Math.abs(badge.height - 44) < 1.5 && Math.abs(fsz.height - 44) < 1.5,
+      cols: cols.every(Boolean),
+      editLine: Math.abs(mid(edit) - mid(nums[0])) < 8
+    };
+  });
+  ok(laptopAlign.search && laptopAlign.oneLine, '노트북 검색창과 검색 지우기 높이가 같음');
+  ok(laptopAlign.header, '노트북 로고·수원 배지·글자 버튼 높이와 세로 중앙이 같음');
+  ok(laptopAlign.cols, '노트북 창고·매대·합계 머리글과 수량 칸이 같은 열');
+  ok(laptopAlign.editLine, '노트북 고치기 버튼이 행과 같은 줄');
+  await shot(layout, 'staff-stock-laptop1366');
+  await frame(layout, 1366, 768, 'in');
+  await shot(layout, 'staff-in-laptop1366');
+  await frame(layout, 1366, 768, 'move');
+  await layout.locator('.card-p', { hasText: '컬러 소프트 키링' }).click();
+  await layout.evaluate(() => { window.SMGStaff.state.qty = '5'; window.SMGStaff.render(); window.scrollTo(0, 0); });
+  await shot(layout, 'staff-move-laptop1366');
 
   const login = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const loginNet = await boot(login, base + '/staff.html?login=1');
   ok(!loginNet.hits.some(u => /firebase|googleapis|gstatic|firestore/i.test(u)), '로그인 화면도 Firebase 에 접속하지 않음');
   ok(await login.locator('#login .suwon-badge').isVisible(), '로그인 화면에 수원');
-  ok(await login.locator('#login img').getAttribute('src') === 'logo.png', '로그인 화면에 SMG STORE 로고');
+  ok(await login.locator('#login img').getAttribute('src') === 'logo-w.png', '로그인 화면에 SMG STORE 로고');
+  ok((await login.locator('#login .brand').innerText()).trim() === '수원', '로그인 로고 옆에는 수원 배지만');
+  for (const [w, h] of [[430, 932], [768, 1024], [1024, 768], [1440, 900]]) {
+    for (const zoom of [1, 1.25, 1.5]) {
+      await login.setViewportSize({ width: Math.max(280, Math.round(w / zoom)), height: Math.max(520, Math.round(h / zoom)) });
+      for (const font of [0, 1, 2, 3, 4]) {
+        await login.evaluate(font => window.SMGStaff.setZoom(font), font);
+        const a = await audit(login);
+        ok(a.sw <= a.W + 1 && !a.offenders.length, `로그인 로고 ${w}x${h} 확대 ${zoom} 글자 ${font + 1} sw ${a.sw}/${a.W} ${a.offenders.join('; ')}`);
+      }
+    }
+  }
+  await login.evaluate(() => window.SMGStaff.setZoom(1));
+  await login.setViewportSize({ width: 1440, height: 900 });
   await shot(login, 'staff-login-desktop1440');
+  await login.setViewportSize({ width: 1366, height: 768 });
+  await shot(login, 'staff-login-laptop1366');
   await login.setViewportSize({ width: 430, height: 932 });
   await shot(login, 'staff-login-iphone430');
   await login.close();
@@ -164,7 +219,7 @@ async function main() {
   await page.click('#sClear');
   ok((await page.locator('#sQ').inputValue()) === '', '검색 지우기');
 
-  await page.locator('.rowhit', { hasText: '컬러 소프트 키링' }).click();
+  await page.locator('.row .nm', { hasText: '컬러 소프트 키링' }).click();
   await page.waitForFunction(() => location.hash === '#move');
   const start = await page.evaluate(() => {
     const p = window.SMGStaff.products().find(x => x.name === '컬러 소프트 키링');

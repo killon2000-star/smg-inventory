@@ -557,7 +557,7 @@
     $('#sCount').textContent = (q || state.sIp) ? ('찾은 상품 ' + list.length + '개 (전체 ' + total + '개 중)') : ('상품 ' + total + '개');
     $('#rows').innerHTML = list.length ? list.map(p => {
       const b = bins(p.id);
-      return `<div class="row"><button type="button" class="rowhit" data-open="${esc(p.id)}">${ph(p)}<div class="nm"><b>${hl(p.name, q)}</b><div class="meta"><span class="badge b-gray">${esc(p.ip || '기타')}</span>${badges(p)}</div></div><div class="nums">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div></button><div class="rowfoot"><button type="button" class="btn editbtn" data-edit="${esc(p.id)}">고치기</button></div></div>`;
+      return `<div class="row" data-open="${esc(p.id)}" role="button" tabindex="0">${ph(p)}<div class="nm"><b>${hl(p.name, q)}</b><div class="meta"><span class="badge b-gray">${esc(p.ip || '기타')}</span>${badges(p)}</div></div><div class="nums">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div><button type="button" class="btn editbtn" data-edit="${esc(p.id)}">고치기</button></div>`;
     }).join('') : '<div class="empty">찾는 상품이 없어요. 글자를 줄이거나 검색 지우기를 눌러 보세요.</div>';
     const latest = uploads.filter(u => u.mode === 'onhand')[0];
     $('#onResult').innerHTML = latest ? resultHtml(latest) : '';
@@ -635,7 +635,7 @@
     const spec = sampleSpec('in');
     const head = spec.rows[0].map((h, i) => `<th${i === 2 ? ' class="r"' : ''}>${esc(h)}</th>`).join('');
     const body = spec.rows.slice(1).map(r => `<tr><td class="num">${esc(r[0])}</td><td>${esc(r[1])}</td><td class="r num">${esc(r[2])}</td><td>${esc(r[3] || '')}</td></tr>`).join('');
-    $('#inExample').innerHTML = `<div class="tblwrap"><table class="tp"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    $('#inExample').innerHTML = `<div class="tblwrap"><table class="tp"><colgroup><col class="c-bc"><col class="c-nm"><col class="c-q"><col class="c-memo"></colgroup><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
     const latest = uploads.filter(u => u.mode === 'in')[0];
     $('#inResult').innerHTML = latest ? resultHtml(latest) : '';
     $('#inHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'in'));
@@ -1057,7 +1057,7 @@
           fs -= 0.5;
           el.style.fontSize = fs + 'px';
         }
-        if (el.scrollWidth > el.clientWidth + 1) el.style.whiteSpace = 'normal';
+        if (el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('num') && !el.closest('.n, .stat, .tab, .ipchip, .dirbtn')) el.style.whiteSpace = 'normal';
       });
     });
     const view = document.querySelector('.view.on');
@@ -1088,7 +1088,8 @@
 
   let pendingKind = 'in';
   function onClick(e) {
-    const t = e.target.closest('button');
+    if (e.target.closest('[data-edit]')) { openEditor(e.target.closest('[data-edit]').dataset.edit); return; }
+    const t = e.target.closest('button') || e.target.closest('[data-open]');
     if (!t) return;
     if (t.dataset.z != null) { setZoom(+t.dataset.z); return; }
     if (t.dataset.tab) { setTab(t.dataset.tab); return; }
@@ -1263,7 +1264,15 @@
     });
     $('#loginBtn').addEventListener('click', startLive);
     $('#practiceBtn').addEventListener('click', () => { showApp(); render(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeSheet();
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('row')) {
+        e.preventDefault();
+        state.sel = e.target.dataset.open;
+        state.qty = '1';
+        setTab('move');
+      }
+    });
     window.addEventListener('resize', scheduleFit);
   }
 
