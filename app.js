@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-23 20:10';   // v161 블랙톤 대비를 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-24 05:35';   // v162 토스포스 신규·기존 매출리포트 엑셀을 모두 읽음 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -5651,7 +5651,7 @@ function posDrawer() {
   return `<div class="hd"><h3>토스포스 매출리포트 올리기</h3><button class="x" data-close aria-label="닫기">×</button></div>
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
     <div class="field"><label for="posStore">매장</label><select class="inp" id="posStore">${myStores().map(s => `<option value="${s}" ${s === pick ? 'selected' : ''}>${esc(storeName(s))}</option>`).join('')}</select></div>
-    <div class="drop"><div style="font-weight:700">토스포스에서 받은 zip 또는 xlsx</div><div class="muted" style="font-size:13px;margin:4px 0 10px">zip은 관리 › 파일 비밀번호에 등록한 비밀번호로 앱이 풉니다</div><button class="btn" id="posFileBtn">파일 고르기</button></div>
+    <div class="drop"><div style="font-weight:700">토스포스에서 받은 zip 또는 xlsx</div><div class="muted" style="font-size:13px;margin:4px 0 10px">기존 양식과 새 양식(일자별 상품 주문 합계)을 모두 읽습니다. zip은 관리 › 파일 비밀번호에 등록한 비밀번호로 앱이 풉니다</div><button class="btn" id="posFileBtn">파일 고르기</button></div>
   </div>
   ${tossStatusInDrawer()}
   ${pv ? pv.err ? `<div class="note bad">🔺 ${esc(pv.err)}</div>` : `<div class="card"><h2>확인 · ${esc(storeName(pv.store))}</h2>
@@ -5690,6 +5690,64 @@ function posRecalc(pv) {
   pv.neg = Object.entries(use).map(([pid, q]) => ({ pid, now: stockOf(store, pid), after: stockOf(store, pid) - q })).filter(x => x.after < 0).sort((a, b) => a.after - b.after);
   return pv;
 }
+function posSheetKey(name) { return String(name || '').replace(/[\s\u00a0]+/g, ''); }
+function posHeadKey(s) { return String(s ?? '').replace(/[\r\n]+/g, '').replace(/\s+/g, ''); }
+function posDayKey(v) {
+  if (v == null || v === '') return '';
+  if (Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v)) {
+    const p = x => String(x).padStart(2, '0');
+    return v.getFullYear() + '-' + p(v.getMonth() + 1) + '-' + p(v.getDate());
+  }
+  if (typeof v === 'number') return excelSerialDate(v);
+  const m = String(v).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+function posFindSheet(wb, pick) {
+  const names = (wb && wb.SheetNames) || Object.keys((wb && wb.Sheets) || {});
+  for (const n of names) if (pick(posSheetKey(n), n) && wb.Sheets[n]) return wb.Sheets[n];
+  return null;
+}
+function posPaySheet(wb) {
+  return posFindSheet(wb, k => k === '결제합계') || posFindSheet(wb, k => k.includes('결제합계') && !k.includes('상세') && !k.includes('수단'));
+}
+function posItemSheet(wb) {
+  return posFindSheet(wb, k => k === '일자별상품주문합계' || (k.includes('일자별') && k.includes('상품주문합계')))
+    || posFindSheet(wb, k => (k === '상품주문합계' || k.includes('상품주문합계')) && !k.includes('기간별') && !k.includes('상세'));
+}
+function posHeaderMap(rows, fields, fallback) {
+  const max = Math.min((rows || []).length, 20);
+  for (let i = 0; i < max; i++) {
+    const heads = (rows[i] || []).map(posHeadKey);
+    if (!heads.some(Boolean)) continue;
+    const map = {};
+    for (const f of fields) {
+      for (let c = 0; c < heads.length; c++) {
+        const h = heads[c]; if (!h) continue;
+        const hit = f.aliases.some(a => { const k = posHeadKey(a); return h === k || (f.prefix && k && h.startsWith(k)); });
+        if (hit) { map[f.key] = c; break; }
+      }
+    }
+    const need = fields.filter(f => f.need).map(f => f.key);
+    if (need.length && need.every(k => map[k] != null)) return { cols: { ...fallback, ...map }, start: i + 1 };
+  }
+  return { cols: { ...fallback }, start: 0 };
+}
+function posPayCols(rows) {
+  return posHeaderMap(rows, [
+    { key: 'date', aliases: ['기간', '날짜'], need: true },
+    { key: 's', aliases: ['결제금액', '매출'], need: true },
+    { key: 'p', aliases: ['결제건수', '건수'], need: true },
+  ], { date: 0, s: 1, p: 3 });
+}
+function posItemCols(rows) {
+  return posHeaderMap(rows, [
+    { key: 'date', aliases: ['기간', '날짜'], need: true },
+    { key: 'name', aliases: ['상품명'], need: true },
+    { key: 'ip', aliases: ['카테고리', 'IP'] },
+    { key: 'q', aliases: ['판매건수', '수량'] },
+    { key: 's', aliases: ['실판매금액', '금액'], prefix: true },
+  ], { date: 0, name: 1, ip: 3, q: 4, s: 8 });
+}
 async function readPos(f, store) { await needX();
   try {
     let buf = await f.arrayBuffer(); let wbs = [];
@@ -5704,16 +5762,23 @@ async function readPos(f, store) { await needX();
     } else wbs = [XLSX.read(buf, { type: 'array' })];
     const payMap = {}, items = {}, seenItem = {};
     for (const wb of wbs) {
-      if (!wb.Sheets['결제 합계'] || !wb.Sheets['상품 주문 합계']) throw new Error('토스포스 매출리포트가 아닙니다 (결제 합계·상품 주문 합계 시트가 없음).');
-      const pay = XLSX.utils.sheet_to_json(wb.Sheets['결제 합계'], { header: 1, defval: '' });
-      const it = XLSX.utils.sheet_to_json(wb.Sheets['상품 주문 합계'], { header: 1, defval: '' });
+      const paySh = posPaySheet(wb), itSh = posItemSheet(wb);
+      if (!paySh || !itSh) throw new Error('토스포스 매출리포트가 아닙니다 (결제 합계와 일자별 상품 주문 합계 또는 상품 주문 합계 시트가 없음).');
+      const pay = XLSX.utils.sheet_to_json(paySh, { header: 1, defval: '' });
+      const it = XLSX.utils.sheet_to_json(itSh, { header: 1, defval: '' });
+      const payIx = posPayCols(pay), itIx = posItemCols(it);
       const inThis = {};
-      for (const r of pay) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) { payMap[r[0]] = { date: r[0], s: +r[1] || 0, p: +r[3] || 0 }; inThis[r[0]] = 1; }
+      for (let i = payIx.start; i < pay.length; i++) {
+        const r = pay[i] || [], date = posDayKey(r[payIx.cols.date]);
+        if (!date) continue;
+        payMap[date] = { date, s: +r[payIx.cols.s] || 0, p: +r[payIx.cols.p] || 0 }; inThis[date] = 1;
+      }
       const started = {};
-      for (const r of it) if (/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) {
-        const d = r[0];
+      for (let i = itIx.start; i < it.length; i++) {
+        const r = it[i] || [], d = posDayKey(r[itIx.cols.date]);
+        if (!d) continue;
         if (!started[d] && (inThis[d] || !seenItem[d])) { items[d] = []; seenItem[d] = 1; inThis[d] = 1; started[d] = 1; }
-        (items[d] ||= []).push({ name: String(r[1]).trim(), ip: String(r[3]).trim() || '미분류', q: +r[4] || 0, s: +r[8] || 0 });
+        (items[d] ||= []).push({ name: String(r[itIx.cols.name] ?? '').trim(), ip: String(r[itIx.cols.ip] ?? '').trim() || '미분류', q: +r[itIx.cols.q] || 0, s: +r[itIx.cols.s] || 0 });
       }
     }
     const days = Object.keys(payMap).sort().map(d => payMap[d]);
