@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-16 10:38';   // v160 앱 화면을 마지막으로 고친 시각 (한국 시간)
+const APP_VERSION = '2026-12-23 20:10';   // v161 블랙톤 대비를 고친 시각 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -687,7 +687,8 @@ function storeMenu() {
 }
 /* ───────── 월간 일정 (공식 팝업·카페·전시. 개인 일정은 넣지 않음) ───────── */
 const SCHED_TYPES = { popup: '팝업', cafe: '카페', exhibit: '전시' };
-const SCHED_VENUE_COLOR = { '수원': '#19776A', '홍대 리밋션': '#2F6FDB', '홍대 뮤지엄': '#7B4B9A', '홍대 카페': '#C48A2A', '신촌': '#C45B4A', '오마케': '#3C8F7A', '홍대 2층 신규': '#5C6BC0', '기타 외부': '#6B7280' };
+const SCHED_VENUE_COLOR = { '수원': 'var(--v-suwon)', '홍대 리밋션': 'var(--v-limission)', '홍대 뮤지엄': 'var(--v-museum)', '홍대 카페': 'var(--v-cafe)', '신촌': 'var(--v-sinchon)', '오마케': 'var(--v-omake)', '홍대 2층 신규': 'var(--v-hongdae2)', '기타 외부': 'var(--v-etc)' };
+const SCHED_VENUE_INK = { '수원': 'var(--v-suwon-ink)', '홍대 리밋션': 'var(--v-limission-ink)', '홍대 뮤지엄': 'var(--v-museum-ink)', '홍대 카페': 'var(--v-cafe-ink)', '신촌': 'var(--v-sinchon-ink)', '오마케': 'var(--v-omake-ink)', '홍대 2층 신규': 'var(--v-hongdae2-ink)', '기타 외부': 'var(--v-etc-ink)' };
 function schedVenueKey(v) {
   const s = String(v || '');
   if (/수원/.test(s)) return '수원';
@@ -707,7 +708,13 @@ function schedTypeOf(venue, title, section) {
 }
 function schedColor(key) {
   if (SCHED_VENUE_COLOR[key]) return SCHED_VENUE_COLOR[key];
-  const pal = ['#19776A', '#2F6FDB', '#7B4B9A', '#C48A2A', '#C45B4A', '#3C8F7A', '#8A5A2B', '#3E6B8A'];
+  const pal = ['var(--v-suwon)', 'var(--v-limission)', 'var(--v-museum)', 'var(--v-cafe)', 'var(--v-sinchon)', 'var(--v-omake)', 'var(--v-hongdae2)', 'var(--v-etc)'];
+  let h = 0; for (const ch of key) h = (h + ch.charCodeAt(0)) % pal.length;
+  return pal[h];
+}
+function schedInk(key) {
+  if (SCHED_VENUE_INK[key]) return SCHED_VENUE_INK[key];
+  const pal = ['var(--v-suwon-ink)', 'var(--v-limission-ink)', 'var(--v-museum-ink)', 'var(--v-cafe-ink)', 'var(--v-sinchon-ink)', 'var(--v-omake-ink)', 'var(--v-hongdae2-ink)', 'var(--v-etc-ink)'];
   let h = 0; for (const ch of key) h = (h + ch.charCodeAt(0)) % pal.length;
   return pal[h];
 }
@@ -953,7 +960,7 @@ function schedView() {
     agenda.push(`<section class="mcal-agday${iso === day ? ' on' : ''}"><button type="button" class="mcal-agdate${wkI === 0 ? ' sun' : ''}${wkI === 6 ? ' sat' : ''}" data-sday="${iso}" aria-label="${d}일 ${dow[wkI]}"><b>${d}</b><span>${dow[wkI]}</span></button><div class="mcal-agitems">${items.map(e => `<button type="button" class="mcal-agitem ${e.source === 'plan' ? 'plan' : 'official'}" data-sday="${iso}"><i style="background:${schedColor(e.venueKey)}"></i><span class="mcal-agbody"><b>${esc(e.title)}</b><small>${esc(e.venueKey)} · ${esc(SCHED_TYPES[e.type] || '')} · ${e.source === 'plan' ? '내부 예정' : '공식 발표'}${e.end !== e.start ? ' · ' + esc(e.start.slice(5)) + '~' + esc(e.end.slice(5)) : ''}</small></span></button>`).join('')}</div></section>`);
   }
   const srcLabel = e => e.source === 'plan' ? '내부 예정' : '공식 발표';
-  const evBlock = e => `<div class="mcal-ev"><div class="mcal-evmeta"><b style="color:${schedColor(e.venueKey)}">${esc(e.venueKey)}</b><span class="ty">${esc(SCHED_TYPES[e.type] || '')}</span><span>${srcLabel(e)}</span></div><div class="mcal-evtitle">${esc(e.title)}</div><div class="muted">${e.undated ? '날짜 미정' : esc(e.start) + (e.end && e.end !== e.start ? ' ~ ' + esc(e.end) : '')}${e.time ? ' · ' + esc(e.time) : ''}${e.open ? ' · 종료 미정' : ''}</div>${e.note ? `<div class="muted">${esc(e.note)}</div>` : ''}${e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">공식 발표 원문</a>` : ''}</div>`;
+  const evBlock = e => `<div class="mcal-ev"><div class="mcal-evmeta"><b style="color:${schedInk(e.venueKey)}">${esc(e.venueKey)}</b><span class="ty">${esc(SCHED_TYPES[e.type] || '')}</span><span>${srcLabel(e)}</span></div><div class="mcal-evtitle">${esc(e.title)}</div><div class="muted">${e.undated ? '날짜 미정' : esc(e.start) + (e.end && e.end !== e.start ? ' ~ ' + esc(e.end) : '')}${e.time ? ' · ' + esc(e.time) : ''}${e.open ? ' · 종료 미정' : ''}</div>${e.note ? `<div class="muted">${esc(e.note)}</div>` : ''}${e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">공식 발표 원문</a>` : ''}</div>`;
   const subLine = e => `<div class="mcal-sub"><b>${esc(e.title)}</b><span class="muted">${srcLabel(e)} · ${esc(e.start)}${e.end && e.end !== e.start ? ' ~ ' + esc(e.end) : ''}${e.time ? ' · ' + esc(e.time) : ''}</span>${e.note ? `<span class="muted">${esc(e.note)}</span>` : ''}${e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">공식 발표 원문</a>` : ''}</div>`;
   const groupBlock = g => `${evBlock(g.main)}${g.kids.filter(k => schedCovers(k, day)).map(subLine).join('')}`;
   const printList = groups.map(g => `<p><b>${esc(g.main.start.slice(5))}${g.main.end !== g.main.start ? '~' + esc(g.main.end.slice(5)) : ''}</b> ${esc(g.main.venueKey)} · ${esc(SCHED_TYPES[g.main.type] || '')} · ${esc(g.main.title)} · ${srcLabel(g.main)}${g.kids.map(k => `<br><span class="mcal-sub">· ${esc(k.title)} (${esc(k.start.slice(5))}${k.end !== k.start ? '~' + esc(k.end.slice(5)) : ''})</span>`).join('')}</p>`).join('');
@@ -988,7 +995,7 @@ function schedView() {
   <article class="mcal">
     <header class="mcal-top"><h2>${y}년 ${m}월</h2><p class="src">${month.length ? `이 달 ${month.length}건 · 장소 ${venues.length}곳` : '이 달에 겹치는 일정이 없습니다. 위에서 파일을 올리세요.'}</p></header>
     <ul class="mcal-leg">${venues.map(e => `<li><i style="background:${schedColor(e.venueKey)}"></i><span>${esc(e.venueKey)}</span></li>`).join('')}<li><i class="official"></i><span>공식 발표</span></li><li><i class="plan"></i><span>내부 예정</span></li><li><span class="ty">팝업</span><span class="ty">카페</span><span class="ty">전시</span></li></ul>
-    ${undated.length ? `<aside class="mcal-undated"><h3>날짜 미정</h3>${undated.map(e => `<p><b style="color:${schedColor(e.venueKey)}">${esc(e.venueKey)}</b> ${srcLabel(e)} · ${esc(e.title)}</p>`).join('')}</aside>` : ''}
+    ${undated.length ? `<aside class="mcal-undated"><h3>날짜 미정</h3>${undated.map(e => `<p><b style="color:${schedInk(e.venueKey)}">${esc(e.venueKey)}</b> ${srcLabel(e)} · ${esc(e.title)}</p>`).join('')}</aside>` : ''}
     <div class="mcal-split">
     <div class="mcal-phone"><div class="mcal-dow">${dow.map((d, i) => `<span class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</span>`).join('')}</div><div class="mcal-phdays" style="--weeks:${weeks.length}">${phoneDays}</div></div>
     <section class="mcal-detail"><h3>${day ? md(day) + ' 일정' : '날짜를 누르면 그 날이 여기에 나옵니다'}</h3>
@@ -6230,7 +6237,7 @@ function closeDonut(R) {
   const colors = ['#19776A', '#0D4A42', '#2F6FDB', '#C4A35A'];
   const VBW = 320, VBH = 348, cx = 160, cy = 124, rad = 78, sw = 80, fs = 15, lh = 17, C = 2 * Math.PI * rad;
   const at = (deg, r) => ({ x: cx + Math.sin(deg * Math.PI / 180) * r, y: cy - Math.cos(deg * Math.PI / 180) * r });
-  const block = (x, y, lines, on) => lines.map((ln, i) => `<text class="${on ? 'onslice' : 'lab'}" text-anchor="middle" font-weight="800" font-size="${fs}" fill="${on ? '#fff' : '#111'}" x="${x.toFixed(1)}" y="${(y + i * lh).toFixed(1)}">${esc(ln)}</text>`).join('');
+  const block = (x, y, lines, on) => lines.map((ln, i) => `<text class="${on ? 'onslice' : 'lab'}" text-anchor="middle" font-weight="800" font-size="${fs}" fill="${on ? '#fff' : 'currentColor'}" x="${x.toFixed(1)}" y="${(y + i * lh).toFixed(1)}">${esc(ln)}</text>`).join('');
   let off = 0, ang = 0, arcs = '';
   const labels = [];
   if (parts.length === 1) arcs = `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="none" stroke="${colors[0]}" stroke-width="${sw}"/>`;
@@ -6261,7 +6268,7 @@ function closeDonut(R) {
       const gap = 40;
       const y = down ? a.y + gap + fs * 0.95 : a.y - gap - lh * (L.lines.length - 1) - 4;
       const tip = down ? { x, y: y - fs * 1.2 } : { x, y: y + lh * (L.lines.length - 1) + 6 };
-      arcs += `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${tip.x.toFixed(1)}" y2="${tip.y.toFixed(1)}" stroke="#333" stroke-width="1.4"/>`;
+      arcs += `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${tip.x.toFixed(1)}" y2="${tip.y.toFixed(1)}" stroke="currentColor" stroke-width="1.4"/>`;
       arcs += block(x, y, L.lines, false);
     }
   });
@@ -7170,7 +7177,7 @@ function collabView() {
   const split = `<div class="card"><h2>콜라보 매출 ${fmt(R.posS)}원 <span class="r">토스포스 · ${fmt(R.posQ)}개</span></h2>
     <div class="tw"><table><thead><tr><th>구분</th><th class="n">상품</th><th class="n">수량</th><th class="n">매출</th><th class="n">비중</th></tr></thead><tbody>
       <tr><td><b style="color:var(--ok)">입고된 상품 판매</b></td><td class="n">${fmt(sp.inN)}종</td><td class="n">${fmt(sp.inQ)}</td><td class="n"><b>${fmt(sp.inS)}</b></td><td class="n">${(sp.inS / tot * 100).toFixed(1)}%</td></tr>
-      <tr><td><b style="color:#8a4b00">입고 없는 상품 판매</b></td><td class="n">${fmt(sp.noN)}종</td><td class="n">${fmt(sp.noQ)}</td><td class="n"><b>${fmt(sp.noS)}</b></td><td class="n">${(sp.noS / tot * 100).toFixed(1)}%</td></tr>
+      <tr><td><b style="color:var(--warn-ink)">입고 없는 상품 판매</b></td><td class="n">${fmt(sp.noN)}종</td><td class="n">${fmt(sp.noQ)}</td><td class="n"><b>${fmt(sp.noS)}</b></td><td class="n">${(sp.noS / tot * 100).toFixed(1)}%</td></tr>
     </tbody><tfoot><tr class="tot"><td>합계</td><td class="n">${fmt(sp.inN + sp.noN)}종</td><td class="n">${fmt(sp.inQ + sp.noQ)}</td><td class="n">${fmt(sp.inS + sp.noS)}</td><td class="n">100%</td></tr></tfoot></table></div>
     ${sp.noList.length ? `<div class="muted" style="font-size:12.5px;margin-top:8px">🔸 입고 기록 없이 팔린 상품: ${sp.noList.slice(0, 5).map(([n, x]) => `${esc(n.replace(/^에바30주년팝업_/, ''))} ${fmt(x.q)}개`).join(' · ')}${sp.noList.length > 5 ? ` 외 ${sp.noList.length - 5}종` : ''} — 입고 등록이 빠졌거나 상품 목록에 없는 이름입니다.</div>` : ''}</div>`;
   const etc = `<div class="card"><h2>기타 내역 <span class="r">이동 · 창고 · 반품 · 폐기 · 실사 조정</span></h2>${R.etcList.length ? `<div class="tw"><table><thead><tr><th>날짜</th><th>구분</th><th>상품명</th><th class="n">수량</th><th class="hide-s">메모</th></tr></thead><tbody>
@@ -7189,7 +7196,7 @@ function collabView() {
   const cvp = `<div class="card"><h2>콜라보 vs 상설 <span class="r">${esc(shortName(st0))} 전체 매출 · 같은 기간</span></h2>
     <div class="g-bar" role="img" aria-label="콜라보 ${Math.round(R.colS / all * 100)}%"><i class="pos" style="width:${R.colS / all * 100}%"></i><i class="mac" style="width:${R.permS / all * 100}%"></i></div>
     <div class="tw"><table><thead><tr><th>구분</th><th class="n">수량</th><th class="n">매출</th><th class="n">비중</th></tr></thead><tbody>
-      <tr><td><b style="color:var(--pos,#1f5fbf)">콜라보</b> <span class="muted">(기간 중 일정에 있는 IP)</span></td><td class="n">${fmt(R.colQ)}</td><td class="n"><b>${fmt(R.colS)}</b></td><td class="n">${(R.colS / all * 100).toFixed(1)}%</td></tr>
+      <tr><td><b style="color:var(--sat)">콜라보</b> <span class="muted">(기간 중 일정에 있는 IP)</span></td><td class="n">${fmt(R.colQ)}</td><td class="n"><b>${fmt(R.colS)}</b></td><td class="n">${(R.colS / all * 100).toFixed(1)}%</td></tr>
       <tr><td><b>상설</b> <span class="muted">(그 밖 IP · 예: 하이큐 10주년)</span></td><td class="n">${fmt(R.permQ)}</td><td class="n"><b>${fmt(R.permS)}</b></td><td class="n">${(R.permS / all * 100).toFixed(1)}%</td></tr>
     </tbody><tfoot><tr class="tot"><td>합계</td><td class="n">${fmt(R.colQ + R.permQ)}</td><td class="n">${fmt(R.colS + R.permS)}</td><td class="n">100%</td></tr></tfoot></table></div></div>`;
   const ips = Object.entries(R.ipAll).sort((x, y) => y[1].s - x[1].s); const mx = ips.length ? ips[0][1].s || 1 : 1;
