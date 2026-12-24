@@ -1,0 +1,43 @@
+/* 공통 휴대폰 바코드 찍기 · 미등록 연결 창 */
+.bc-flash{position:fixed;inset:0;background:#1E7A46;opacity:0;pointer-events:none;z-index:90;transition:opacity .08s}
+.bc-flash.on{opacity:.38}
+.bc-ov{position:fixed;inset:0;z-index:80;background:rgba(15,18,20,.55);display:flex;align-items:flex-end;justify-content:center}
+.bc-sheet{width:min(560px,100%);max-height:min(94vh,920px);overflow:auto;background:var(--bg,#F2F2F3);color:var(--ink,#141416);border-radius:18px 18px 0 0;padding:12px 14px 18px;box-sizing:border-box}
+@media(min-width:700px){.bc-ov{align-items:center}.bc-sheet{border-radius:18px;margin:16px}}
+.bc-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:8px}
+.bc-hd h2{margin:0;font-size:1.15rem;line-height:1.3;word-break:keep-all}
+.bc-x{flex:none;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;border:1.5px solid var(--line,#C9C9D0);background:var(--surface,#fff);color:var(--ink,#141416);font-size:1.3rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.bc-stage{position:relative;background:#111;border-radius:14px;overflow:hidden;min-height:220px}
+.bc-stage video,.bc-stage canvas{display:block;width:100%;height:240px;object-fit:cover;background:#111}
+.bc-stage .bc-aim{position:absolute;inset:18% 10%;border:3px solid #3DDC97;border-radius:12px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+.bc-stage .bc-hint{position:absolute;left:8px;right:8px;bottom:10px;text-align:center;color:#fff;font-weight:800;font-size:.92rem;text-shadow:0 1px 2px #000;word-break:keep-all}
+.bc-tools{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:8px}
+.bc-tools button{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#141416;font-size:1.15rem;font-weight:800}
+.bc-tools button.on{background:#F5C518;color:#141416}
+.bc-ok{position:absolute;left:10px;top:10px;background:#1E7A46;color:#fff;border-radius:999px;padding:6px 10px;font-size:.82rem;font-weight:800}
+.bc-man{display:flex;gap:8px;align-items:stretch;margin-top:10px}
+.bc-man input{flex:1 1 auto;min-width:0;min-height:48px;border:2px solid var(--line,#7d7d88);border-radius:12px;padding:0 12px;background:var(--surface,#fff);color:var(--ink,#141416);font-variant-numeric:tabular-nums;text-align:right;font-weight:800}
+.bc-man button,.bc-btn{min-height:48px;padding:0 14px;border-radius:12px;border:0;background:var(--teal,var(--green,#19776A));color:#fff;font-weight:800;white-space:nowrap}
+.bc-btn.ghost{background:var(--surface,#fff);color:var(--ink,#141416);border:1.5px solid var(--line,#8d8d98)}
+.bc-btn.warn{background:#fff;color:#A8232A;border:1.5px solid #A8232A}
+.bc-note{margin:8px 0 0;color:var(--ink-2,#3A3A40);font-size:.9rem;word-break:keep-all}
+.bc-codebox{margin:10px 0;padding:10px 12px;border-radius:12px;background:var(--warn-bg,#FFF3E0);border:1.5px solid var(--warn-line,#E8A33D);color:var(--ink,#141416)}
+.bc-codebox .k{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:.82rem;font-weight:800;color:var(--warn,#8A4B00)}
+.bc-codebox .v{margin-top:4px;font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.04em;text-align:right}
+.bc-search{display:flex;gap:8px;margin:8px 0}
+.bc-search input{flex:1 1 auto;min-width:0;min-height:48px;border:2px solid var(--teal,var(--green,#19776A));border-radius:12px;padding:0 12px;background:var(--surface,#fff);color:var(--ink,#141416)}
+.bc-hit{display:flex;gap:8px;align-items:center;padding:10px;border:1.5px solid var(--line,#C9C9D0);border-radius:12px;background:var(--surface,#fff);margin-bottom:8px}
+.bc-hit .who{flex:1 1 auto;min-width:0}
+.bc-hit b{display:block;word-break:keep-all;line-height:1.3}
+.bc-hit .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:.8rem;font-weight:800;color:var(--ink-2,#3A3A40)}
+.bc-badge{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 8px;border-radius:999px;font-size:.75rem;font-weight:800;border:1.5px solid transparent}
+.bc-badge.miss{background:var(--warn-bg,#FFF3E0);color:var(--warn,#8A4B00);border-color:var(--warn-line,#E8A33D)}
+.bc-badge.pend{background:#FFF3E0;color:#8A4B00;border-color:#E8A33D}
+.bc-pair{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.bc-pair .bc-btn{flex:1 1 140px}
+.bc-linkbtn{flex:none;min-height:48px;padding:0 12px;border:0;border-radius:12px;background:var(--teal,var(--green,#19776A));color:#fff;font-weight:800;white-space:normal;word-break:keep-all;line-height:1.2;max-width:7.2rem}
+:root[data-theme="dark"] .bc-sheet{background:var(--bg);color:var(--ink)}
+:root[data-theme="dark"] .bc-x,:root[data-theme="dark"] .bc-man input,:root[data-theme="dark"] .bc-search input,:root[data-theme="dark"] .bc-hit,:root[data-theme="dark"] .bc-btn.ghost{background:var(--surface);color:var(--ink);border-color:var(--line)}
+:root[data-theme="dark"] .bc-codebox{background:var(--warn-bg);color:var(--ink);border-color:var(--warn-line)}
+:root[data-theme="dark"] .bc-codebox .k{color:var(--warn-ink,var(--warn))}
+:root[data-theme="dark"] .bc-note,:root[data-theme="dark"] .bc-hit .meta{color:var(--ink-2)}

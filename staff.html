@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest-staff.json">
 <link rel="stylesheet" href="staff.css">
+<link rel="stylesheet" href="barcode.css">
 </head>
 <body>
 <section class="login" id="login" hidden>
@@ -49,9 +50,14 @@
     <button type="button" class="tab" data-tab="move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15m0 0l-4-4m4 4l-4 4"/><path d="M20 16H5m0 0l4-4m-4 4l4 4"/></svg><span class="fit">창고↔매대 옮기기</span></button>
     <button type="button" class="tab on" data-tab="stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><span class="fit">재고 보기</span></button>
   </nav>
+  <div class="scanbar" id="scanBar">
+    <button type="button" class="btn pri scanmain" id="scanOpen">📷 바코드 찍기</button>
+    <button type="button" class="btn scanman" id="scanManBtn">🔢 숫자 직접 입력</button>
+  </div>
 </div></header>
 
 <main class="page">
+<div class="scanwrap" id="scanWrap" hidden></div>
 <section class="view on" id="v-stock">
   <h2>재고 보기</h2>
   <p class="lead">수원 매장에 지금 있는 수량이에요. 합계는 창고와 매대를 더한 값이에요.</p>
@@ -131,6 +137,7 @@
 <section class="view" id="v-in">
   <h2>입고 올리기</h2>
   <p class="lead">물건이 수원 매장에 도착하면 개수를 세어 올려 주세요. 올린 수량은 <b>창고</b>에 들어가요.</p>
+  <div class="card" id="inScanCard"></div>
   <div class="card">
     <h3><span class="stepno">1</span>양식 받고 칸에 적기</h3>
     <p class="hint">샘플 양식은 바코드, 상품명, 실입고수량, 비고예요. 열 이름이 조금 달라도 찾아요. 빈칸이 있어도 막지 않아요.</p>
@@ -169,6 +176,7 @@
 <input type="file" id="filePick" accept=".xlsx,.xls,.csv,text/csv" hidden>
 <div id="toast" class="toast" hidden role="status"></div>
 <script src="staff-xlsx.js"></script>
+<script src="barcode.js"></script>
 <script src="staff.js"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 </body>

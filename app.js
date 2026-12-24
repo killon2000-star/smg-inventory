@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-24 05:35';   // v162 토스포스 신규·기존 매출리포트 엑셀을 모두 읽음 (한국 시간)
+const APP_VERSION = '2026-12-24 17:20';   // v163 휴대폰 바코드 찍기·작업자 기록·미등록 연결 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -160,6 +160,7 @@ const DemoBackend = {
   async saveUplog(row) { S.uplog = [row, ...(S.uplog || []).filter(x => x.id !== row.id)].slice(0, 400); try { localStorage.setItem('smg-uplog', JSON.stringify(S.uplog)); } catch (e) {} return true; },
   async replaceSchedules() { return true; },
   async saveInbound(ib) { S.inbounds = S.inbounds || []; const i = S.inbounds.findIndex(x => x.id === ib.id); const copy = JSON.parse(JSON.stringify(ib)); if (i >= 0) S.inbounds[i] = copy; else S.inbounds.push(copy); try { localStorage.setItem('smg-inbounds-demo', JSON.stringify(S.inbounds)); } catch (e) {} return true; },
+  async saveProduct(p) { const i = S.products.findIndex(x => x.id === p.id); if (i >= 0) S.products[i] = Object.assign({}, S.products[i], p); else S.products.push(p); indexProducts(); persistDemoState(); return true; },
   async refreshInboundSchedule(st) { return !!(S.ibSchedules && S.ibSchedules[st || 'suwon'] && ((S.ibSchedules[st || 'suwon'].rows || []).length)); },
   async saveInboundSchedule(doc, opt) {
     const id = doc && doc.store;
@@ -349,11 +350,95 @@ function pasteZone(id) {
 }
 function gunBox() {
   const on = !!S.ui.gun;
-  return `<div class="gunwrap"><button type="button" class="btn ${on ? 'pri' : ''}" id="gunToggle">바코드 스캔</button>${on ? `<div class="gunbox${S.ui.scanBad ? ' bad' : ''}"><input id="gunIn" class="inp" autocomplete="off" placeholder="스캐너로 바코드를 찍으세요" aria-label="바코드 스캔"><p class="src">${esc(S.ui.scanMsg || '찍으면 수량이 1개 늘어납니다. 수량은 칸에서 고쳐도 됩니다.')}</p></div>` : ''}</div>`;
+  return `<div class="gunwrap"><div class="scanpair"><button type="button" class="btn pri" id="camScanBtn">📷 바코드 찍기</button><button type="button" class="btn ${on ? 'pri' : ''}" id="gunToggle">스캐너 입력</button></div>${on ? `<div class="gunbox${S.ui.scanBad ? ' bad' : ''}"><input id="gunIn" class="inp" autocomplete="off" placeholder="스캐너로 바코드를 찍으세요" aria-label="바코드 스캔"><p class="src">${esc(S.ui.scanMsg || '찍으면 수량이 1개 늘어납니다. 수량은 칸에서 고쳐도 됩니다.')}</p></div>` : ''}</div>`;
+}
+function whoName() { return (S.user && S.user.name) || ''; }
+function clockSec(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  if (isNaN(d)) return '';
+  const k = new Date(d.getTime() + 9 * 3600e3);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(k.getUTCHours())}:${p(k.getUTCMinutes())}:${p(k.getUTCSeconds())}`;
+}
+function stampSec(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  if (isNaN(d)) return '';
+  const k = new Date(d.getTime() + 9 * 3600e3);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(k.getUTCMonth() + 1)}.${p(k.getUTCDate())} ${p(k.getUTCHours())}:${p(k.getUTCMinutes())}:${p(k.getUTCSeconds())}`;
+}
+function noteHqScan(code, p, kind) {
+  S.ui.scanLog = S.ui.scanLog || [];
+  S.ui.scanLog.unshift({ at: new Date().toISOString(), by: whoName(), code: String(code || ''), name: (p && p.name) || '', pid: p && p.id, kind: kind || '스캔', qty: kind === '실사' ? null : 1 });
+  S.ui.scanLog = S.ui.scanLog.slice(0, 120);
+}
+function pendingBarcodeList() {
+  return (S.products || []).filter(p => p.barcodeMeta && p.barcodeMeta.status === 'pending');
+}
+function pendingBarcodeCard() {
+  const list = pendingBarcodeList();
+  if (!list.length) return '';
+  const admin = can('approve') || isOwner();
+  return `<div class="card bcpend"><h2>바코드 연결 확인 전 <span class="r">${fmt(list.length)}종</span></h2>
+    <p class="src">직원이 현장에서 바로 연결한 번호입니다. 확인하거나 되돌릴 수 있습니다.</p>
+    <div class="tw"><table><thead><tr><th>상품</th><th>바코드</th><th>연결한 사람</th><th>시각</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>
+    ${list.map(p => `<tr><td class="nm">${esc(p.name)} <span class="pendpill">관리자 확인 전</span></td><td class="num">${esc(p.barcode || '')}</td><td>${esc((p.barcodeMeta && p.barcodeMeta.linkedBy) || '')}</td><td class="num">${esc(stampSec(p.barcodeMeta && p.barcodeMeta.linkedAt))}</td>${admin ? `<td><button type="button" class="btn sm pri" data-bcok="${esc(p.id)}">확인 완료</button> <button type="button" class="btn sm" data-bcundo="${esc(p.id)}">연결 해제</button></td>` : ''}</tr>`).join('')}
+    </tbody></table></div></div>`;
+}
+async function confirmBarcode(pid) {
+  const p = S.P[pid]; if (!p || !p.barcodeMeta) return;
+  p.barcodeMeta = Object.assign({}, p.barcodeMeta, { status: 'confirmed', confirmedBy: whoName(), confirmedAt: new Date().toISOString() });
+  if (DB.saveProduct) await DB.saveProduct(p);
+  persistDemoState(); toast('바코드 연결을 확인했습니다'); render();
+}
+async function undoBarcode(pid) {
+  const p = S.P[pid]; if (!p) return;
+  const prev = (p.barcodeMeta && p.barcodeMeta.prevBarcode) || '';
+  p.barcode = prev; p.barcodeMeta = Object.assign({}, p.barcodeMeta || {}, { status: 'reverted', revertedBy: whoName(), revertedAt: new Date().toISOString() });
+  indexProducts();
+  if (DB.saveProduct) await DB.saveProduct(p);
+  persistDemoState(); toast('바코드 연결을 되돌렸습니다'); render();
+}
+function linkHqBarcode(pid, code) {
+  const p = S.P[pid]; if (!p) return;
+  const prev = p.barcode || '';
+  const other = productByBarcode(code);
+  if (other && other.id !== pid) {
+    other.barcode = '';
+    other.barcodeMeta = { status: 'pending', linkedBy: whoName(), linkedAt: new Date().toISOString(), prevBarcode: code };
+    if (DB.saveProduct) DB.saveProduct(other);
+  }
+  p.barcode = code;
+  p.barcodeMeta = { status: 'pending', linkedBy: whoName(), linkedAt: new Date().toISOString(), prevBarcode: prev };
+  indexProducts();
+  if (DB.saveProduct) DB.saveProduct(p);
+  persistDemoState();
+  noteHqScan(code, p, '연결');
+  toast(`${p.name}에 연결했습니다. 관리자 확인 전입니다`);
+  handleHqScan(code, 'link');
+}
+function openHqUnmatched(code) {
+  const products = (S.products || []).map(p => ({ id: p.id, name: p.name, ip: p.ip, barcode: p.barcode || '', wh: roomOf(S.stores[0] || 'suwon', p.id), shelf: shelfOf(S.stores[0] || 'suwon', p.id) }));
+  if (!window.SMGBarcode) { toast('바코드 찍기를 불러오지 못했습니다'); return; }
+  SMGBarcode.openLink({
+    code, products,
+    onLink: (pid, bc) => linkHqBarcode(pid, bc),
+    onLater: () => toast('나중에 연결해도 됩니다. 이름 검색으로 계속할 수 있습니다'),
+    onRescan: () => openHqScan(),
+    onManual: c => handleHqScan(c, 'manual')
+  });
+}
+function openHqScan(opt) {
+  if (!window.SMGBarcode) { toast('바코드 찍기를 불러오지 못했습니다'); return; }
+  SMGBarcode.open({
+    continuous: !!(opt && opt.continuous) || S.view === 'count' || S.view === 'inbound' || S.view === 'entry',
+    onCode: code => handleHqScan(code, 'camera')
+  });
 }
 function scanFlash(code) {
   const p = productByBarcode(code);
-  if (!p) { S.ui.scanBad = true; S.ui.scanMsg = `없는 바코드 ${code}`; S.ui.scanHit = ''; beep(false); render(); return; }
+  if (!p) { S.ui.scanBad = true; S.ui.scanMsg = `처음 보는 바코드 ${code} · 상품을 연결해 주세요`; S.ui.scanHit = ''; beep(false); noteHqScan(code, null, '미등록'); openHqUnmatched(code); render(); return; }
+  noteHqScan(code, p, S.view === 'count' ? '실사' : '스캔');
   const view = S.view;
   if (view === 'inbound') {
     const ib = S.inbounds.find(x => x.id === S.ui.ib);
@@ -394,6 +479,7 @@ function scanFlash(code) {
       prev.matched.unshift(m);
     }
     m.qty += 1; m.diff = m.qty - m.book;
+    if (S.ui.scanLog && S.ui.scanLog[0]) S.ui.scanLog[0].qty = m.qty;
     S.ui.scanHit = p.id; S.ui.scanBad = false; S.ui.scanMsg = `${p.name} 실사 ${fmt(m.qty)}`; beep(true); render(); return;
   }
   S.ui.scanBad = true; S.ui.scanMsg = '이 화면에서는 스캔을 더하지 않습니다'; beep(false); render();
@@ -2700,12 +2786,14 @@ function productsView() {
   };
   const heads = oneSuwon && pilot ? '<th class="n bin-wide">창고</th><th class="n bin-wide">매대</th><th class="n">실재고</th>' : `<th class="n">${multi ? '합계' : '재고'}</th>`;
   return `${head(stockFloor() ? '현재 수량 확인' : '상품·재고', `${fmt(rows.length)}종 · ${pilot ? SHELF_IPS.join(' · ') + ' · ' : ''}${freshLine(st) || '이름·바코드·품번·IP로 찾기'}`, `<button class="btn" id="scanBtn">${ic('scan')} 카메라 스캔</button>${stockFloor() ? '' : '<button class="btn pri" id="stockDoc">재고 문서 출력</button>'}`)}
+  ${pendingBarcodeCard()}
   ${canRegQty() ? `<div class="card"><h2>수량 등록</h2><p class="src">입고 예정과 실재고는 따로, 어떤 순서로든 등록할 수 있습니다. 현재 수량 화면에서도 실재고를 바로 넣을 수 있습니다.</p>${actPair('prPlanGo','prStockGo')}</div>` : ''}
   ${upBatchCard(['현재 수량', '입고예정 등록', '실재고 입력', '실사'])}
   ${oneSuwon ? dirPair() : ''}${freshTable(st, { sales: false })}
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
     ${pilot ? `<p class="src">지금은 ${esc(SHELF_IPS.join(' · '))}만 창고와 매대로 나눕니다. 실재고 = 창고 + 매대.</p><button class="btn" type="button" id="shelfAll">다른 IP 보기</button>` : (oneSuwon ? '<button class="btn" type="button" id="shelfAll">에반게리온 · 진격의 거인만</button>' : '')}
-    <div class="row"><div class="search">${ic('search')}<input class="inp" id="pq" type="search" placeholder="상품명, 바코드, 품번, IP" value="${esc(S.ui.q)}" autocomplete="off"></div>
+    <div class="pqrow"><div class="search">${ic('search')}<input class="inp" id="pq" type="search" placeholder="상품명, 바코드, 품번, IP" value="${esc(S.ui.q)}" autocomplete="off"></div>
+      <button type="button" class="btn" id="pqScan" aria-label="바코드 찍기">📷</button>
       ${pilot ? '' : `<select class="inp" id="pip" style="width:auto;min-width:160px" aria-label="IP"><option value="">IP 전체</option>${ips.map(i => `<option ${S.ui.ip === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select>`}</div>
     <div class="chips">${[['all', '재고 등록 상품'], ['in', '재고 있음'], ['out', '품절'], ['neg', '마이너스'], ['risk', '품절 위험순'], ['low', `품절 임박 (${LOW_QTY}개↓·${LOW_DAYS}일 내)`], ['dead', '악성재고']].map(([k, t]) => `<button class="chip ${S.ui.f === k ? 'on' : ''}" data-pf="${k}">${t}</button>`).join('')}</div>
     ${deadNote(st)}
@@ -2948,7 +3036,7 @@ function movesTable(list, withName = true, compact = false) {
   if (!list.length) return '<div class="empty">기록이 없습니다</div>';
   const canDel = !compact && S.view === 'records' && typeof can === 'function' && can('move');
   return `<div class="tw"><table><thead><tr><th class="hide-s">날짜</th>${S.stores.length > 1 || compact ? '<th class="hide-s">매장</th>' : ''}<th class="hide-s">구분</th>${withName ? '<th>상품명</th>' : '<th class="show-s">내용</th>'}<th class="n">수량</th><th class="hide-s">메모</th>${canDel ? '<th></th>' : ''}</tr></thead><tbody>
-  ${list.map(m => { const n = m.type === '하부장' || m.type === '매대' ? (m.cab || 0) : m.qty; const isMv = m.type === '매장 이동' || m.type === '매장 이동(받음)'; const del = canDel && isMv && !m.voided ? `<button type="button" class="btn sm danger" data-mvrecdel="${esc(m.id)}">삭제</button>` : (canDel ? '' : ''); return `<tr class="${m.voided ? 'muted' : ''}"><td class="nowrap num hide-s" style="text-align:left">${md(m.date)}</td>${S.stores.length > 1 || compact ? `<td class="nowrap hide-s">${sdot(m.store)}${esc(shortName(m.store))}</td>` : ''}<td class="hide-s">${typePill(m.type)}</td>${withName ? `<td class="nm"><span class="show-s muted" style="font-size:12px">${md(m.date)} · ${S.stores.length > 1 || compact ? esc(shortName(m.store)) + ' · ' : ''}${typePill(m.type)}<br></span>${esc((S.P[m.pid] || {}).name || m.pid)}</td>` : `<td class="show-s muted" style="font-size:12px">${md(m.date)} · ${typePill(m.type)}</td>`}<td class="n ${n < 0 ? 'qty-neg' : ''}" style="font-weight:600">${n > 0 ? '+' : ''}${fmt(n)}</td><td class="hide-s muted" style="font-size:12px">${esc(m.memo || '')}${m.by && !/claude/i.test(m.by) ? ` · ${esc(m.by === '자동(POS)' ? (m.upBy ? `POS 파일 · ${whoText(m.upBy, m.co)}` : '자동(POS)') : whoText(m.by, m.co))}` : ''}${m.file ? `<br><span style="font-size:11px">📎 ${esc(m.file)}</span>` : ''}${m.voided ? ' · 삭제됨' : ''}</td>${canDel ? `<td>${del}</td>` : ''}</tr>`; }).join('')}
+  ${list.map(m => { const n = m.type === '하부장' || m.type === '매대' ? (m.cab || 0) : m.qty; const isMv = m.type === '매장 이동' || m.type === '매장 이동(받음)'; const del = canDel && isMv && !m.voided ? `<button type="button" class="btn sm danger" data-mvrecdel="${esc(m.id)}">삭제</button>` : (canDel ? '' : ''); const when = `${md(m.date)}${m.at ? ' ' + clockSec(m.at) : ''}`; return `<tr class="${m.voided ? 'muted' : ''}"><td class="nowrap num hide-s" style="text-align:left">${when}</td>${S.stores.length > 1 || compact ? `<td class="nowrap hide-s">${sdot(m.store)}${esc(shortName(m.store))}</td>` : ''}<td class="hide-s">${typePill(m.type)}</td>${withName ? `<td class="nm"><span class="show-s muted" style="font-size:12px">${when} · ${S.stores.length > 1 || compact ? esc(shortName(m.store)) + ' · ' : ''}${typePill(m.type)}<br></span>${esc((S.P[m.pid] || {}).name || m.pid)}</td>` : `<td class="show-s muted" style="font-size:12px">${when} · ${typePill(m.type)}</td>`}<td class="n ${n < 0 ? 'qty-neg' : ''}" style="font-weight:600">${n > 0 ? '+' : ''}${fmt(n)}</td><td class="hide-s muted" style="font-size:12px">${esc(m.memo || '')}${m.by && !/claude/i.test(m.by) ? ` · ${esc(m.by === '자동(POS)' ? (m.upBy ? `POS 파일 · ${whoText(m.upBy, m.co)}` : '자동(POS)') : whoText(m.by, m.co))}` : ''}${m.file ? `<br><span style="font-size:11px">📎 ${esc(m.file)}</span>` : ''}${m.voided ? ' · 삭제됨' : ''}</td>${canDel ? `<td>${del}</td>` : ''}</tr>`; }).join('')}
   </tbody></table></div>`;
 }
 function typePill(t) { const pos = ['입고', '창고에서 가져옴', '매장 이동(받음)']; const label = t === '하부장' ? '매대' : t; return `<span class="pill ${t === COUNT_TYPE || t === '하부장' || t === '매대' ? 'p-info' : pos.includes(t) ? 'p-ok' : t === '판매' ? 'p-mute' : 'p-warn'}">${esc(label)}</span>`; }
@@ -3433,6 +3521,7 @@ function inboundView() {
   const ib = S.inbounds.find(x => x.id === S.ui.ib);
   if (ib) { ibDropStale(ib); return ibDetailView(ib); }
   return `${head('입고 확인', '입고 예정과 실재고를 따로, 어떤 순서로든 등록합니다')}
+  <div class="card">${gunBox()}</div>
   <div class="card"><h2>입고 일정</h2><p class="src">날짜별 입고 예정과 화물·택배 시간을 크게 봅니다. 엑셀의 물류 일정 탭을 올리면 됩니다. 올리기 전에 콜라보 상품인지 상설 상품인지 고릅니다.</p><button type="button" class="btn pri ibs-go" id="ibsGo">입고 일정 보기</button></div>
   <div class="glist">${list.map(x => `<div class="grow" style="display:flex;gap:8px;align-items:stretch"><button type="button" class="grow" data-ib="${esc(x.id)}"><b>${goodsBadge(x)} ${esc(x.title)}</b><div class="code">${esc(storeName(x.store))} · ${x.items.length}종 · ${x.status === 'received' ? '입고 완료' : '실입고 입력'}</div></button><button type="button" class="btn danger" data-ibdel="${esc(x.id)}">삭제</button></div>`).join('') || '<p class="src">아직 입고 예정이 없습니다. 실재고는 바로 입력할 수 있습니다.</p>'}</div>`;
 }
@@ -3734,7 +3823,7 @@ function entryView() {
       <div class="field" style="grid-column:span 2;min-width:0"><label for="eMemo">메모</label><input class="inp" id="eMemo" value="${esc(e.memo)}" placeholder="예: 10/21 출고리스트, 파손 사유"></div>
     </div>
     <div class="seg" role="tablist"><button class="${e.mode === 'hand' ? 'on' : ''}" data-em="hand">직접 입력·스캔</button><button class="${e.mode === 'file' ? 'on' : ''}" data-em="file">파일·링크로 올리기</button></div>
-    ${e.mode === 'hand' ? `<div class="row"><div class="search">${ic('search')}<input class="inp" id="eq" placeholder="상품명·바코드·품번 입력 후 Enter" autocomplete="off"></div><button class="btn" id="scanBtn2">${ic('scan')} 스캔</button></div><div id="eSug"></div>` : importBox()}
+    ${e.mode === 'hand' ? `<div class="row"><div class="search">${ic('search')}<input class="inp" id="eq" placeholder="상품명·바코드·품번 입력 후 Enter" autocomplete="off"></div><button class="btn pri" id="scanBtn2">📷 바코드 찍기</button></div><div id="eSug"></div>` : importBox()}
   </div>
   ${e.mode === 'hand' ? entryLines(e) : importPreview()}`;
 }
@@ -4578,13 +4667,58 @@ function countTemplate() {
   const name = `${storeName(st)}_실사양식_${today()}.xlsx`;
   XLSX.writeFile(wb, name);
 }
+function countScanPanel() {
+  const p = S.ui.cntPrev;
+  const matched = (p && p.matched) || [];
+  const scans = (S.ui.scanLog || []).filter(x => x.kind === '실사' || x.kind === '미등록' || x.kind === '연결');
+  const scanN = matched.reduce((a, m) => a + (m.qty || 0), 0);
+  const same = matched.filter(m => m.diff === 0).length;
+  const diffN = matched.filter(m => m.diff !== 0).length;
+  const missN = ((p && p.fresh) || []).length + scans.filter(x => x.kind === '미등록').length;
+  const mode = S.ui.cntScanMode || 'plus';
+  const rows = matched.map(m => {
+    const diff = m.diff || 0;
+    const stt = diff === 0 ? '<span class="pill p-ok">같음</span>' : (diff < 0 ? `<span class="pill p-warn">${fmt(Math.abs(diff))}개 모자람</span>` : `<span class="pill p-warn">${fmt(diff)}개 많음</span>`);
+    return `<tr class="${diff ? 'flag' : ''}"><td class="nm">${esc(m.name)}<div class="code">${esc(m.code)}</div></td><td class="n">${fmt(m.book)}</td><td class="n">${fmt(m.qty)}</td><td class="n">${diff > 0 ? '+' : ''}${fmt(diff)}</td><td>${stt}</td></tr>`;
+  }).join('');
+  const unk = ((p && p.fresh) || []).map(x => `<tr><td class="nm">처음 보는 바코드 ${esc(x.bc || '')}<div class="code">아직 상품에 연결되지 않음</div></td><td class="n">-</td><td class="n">${fmt(x.qty)}</td><td class="n">-</td><td><span class="pendpill">연결 필요</span></td></tr>`).join('');
+  return `<div class="cntscan">
+    <div>
+      <div class="cam"><b>바코드 연속 스캔</b><p>찍을 때마다 수량이 1개 늘어납니다. 작업자 ${esc(whoName())}</p>
+        <button type="button" class="btn pri" id="cntCam">📷 바코드 찍기</button></div>
+      <div class="scanpair" style="margin-top:8px">
+        <button type="button" class="btn ${mode === 'plus' ? 'pri' : ''}" data-cntmode="plus">연속 스캔 (찍을 때마다 +1)</button>
+        <button type="button" class="btn ${mode === 'qty' ? 'pri' : ''}" data-cntmode="qty">한 번 찍고 수량 적기</button>
+      </div>
+      <div class="pqrow" style="margin-top:8px"><input id="hqManBc" class="inp" inputmode="numeric" placeholder="바코드 번호 직접 입력" aria-label="바코드 번호 직접 입력" style="flex:1 1 160px;min-height:48px"><button type="button" class="btn pri" id="hqManGo">번호로 넣기</button></div>
+    </div>
+    <div>
+      <div class="cntstats">
+        <div class="cntstat"><span class="l">스캔한 상품</span><span class="v">${fmt(matched.length)}종</span></div>
+        <div class="cntstat"><span class="l">스캔 횟수</span><span class="v">${fmt(scanN)}번</span></div>
+        <div class="cntstat"><span class="l">장부와 같음</span><span class="v">${fmt(same)}종</span></div>
+        <div class="cntstat"><span class="l">차이 있음 (경고만)</span><span class="v">${fmt(diffN)}종</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="padding:8px 12px"><div class="tw"><table><thead><tr><th>상품</th><th class="n">장부 수량</th><th class="n">실사 수량</th><th class="n">차이</th><th>상태</th></tr></thead><tbody>${rows || '<tr><td colspan="5">아직 찍은 상품이 없습니다. 바코드를 찍어 주세요.</td></tr>'}${unk}</tbody></table></div></div>
+  ${diffN || missN ? `<div class="note warn"><b>확인이 필요한 곳이 있어요 (막지 않고 경고만 해요)</b><br>장부와 다른 상품 ${fmt(diffN)}종 · 처음 보는 바코드는 상품에 연결하면 다음부터 바로 알아봐요.</div>` : ''}
+  <div class="card"><h2>스캔 기록 <span class="r">모두 ${fmt(scans.length)}줄 · 최근 순</span></h2>
+    <div class="cntlog tw"><table><thead><tr><th>시각</th><th>작업자</th><th>상품</th><th class="n">실사</th></tr></thead><tbody>
+    ${scans.slice(0, 40).map(x => `<tr><td class="num">${esc(clockSec(x.at))}</td><td>${esc(x.by || '')}</td><td>${esc(x.name || x.code || '')}</td><td class="n">${x.qty == null ? '-' : fmt(x.qty)}</td></tr>`).join('') || '<tr><td colspan="4">아직 스캔 기록이 없습니다.</td></tr>'}
+    </tbody></table></div>
+    <p class="src">요약 · 다음 할 일: 차이 난 ${fmt(diffN)}종은 창고와 매대를 한 번 더 세어 보세요. 실사 결과는 확인을 눌러야 장부에 반영돼요.</p>
+    <div class="scanpair"><button type="button" class="btn" id="cntExcelRecv">실사 결과 엑셀로 받기</button><button type="button" class="btn" id="cntScanClear">스캔 기록 비우기</button>${(matched.length) ? '<button type="button" class="btn pri" data-cntgo="1">실사 결과 확인</button>' : ''}</div>
+  </div>`;
+}
 function countView() {
   if (S.ui.cntUndo === undefined) { try { S.ui.cntUndo = JSON.parse(localStorage.getItem('smg-count-undo') || 'null'); } catch (e) { S.ui.cntUndo = null; } }
   const st = S.stores[0];
   const p = S.ui.cntPrev;
   const kind = isOnhand() ? '실재고 입력' : '실사';
   const sel = p ? countSel(p) : { m: 0, n: 0 };
-  return `${head(kind, `${esc(storeName(st))} · 입고 예정이 없어도 ${isOnhand() ? '실재고' : '실사'}를 바로 등록할 수 있습니다`, (sel.m || sel.n) ? `<button class="btn pri" data-cntgo="1">${countRegLabel(p)}</button>` : '')}
+  return `${head(kind, `${esc(storeName(st))} · 바코드를 찍을 때마다 실사 수량이 1개씩 늘어요`, (sel.m || sel.n) ? `<button class="btn pri" data-cntgo="1">${countRegLabel(p)}</button>` : '')}
+  ${isOnhand() ? '' : countScanPanel()}
   <div class="card cntbox">
     ${excelZone('cntFile', isOnhand() ? 'onhand' : 'count')}
     ${colPickHtml('cnt')}
@@ -6556,7 +6690,7 @@ function pwView() {
 function productsAdmin() {
   const dupBar = Object.entries(S.byCode).filter(([k, v]) => v.length > 1);
   const dupName = Object.values(S.byName).filter(v => v.length > 1);
-  return `<div class="card"><h2>상품 목록 <span class="r">${fmt(S.products.length)}종</span></h2>
+  return `${pendingBarcodeCard()}<div class="card"><h2>상품 목록 <span class="r">${fmt(S.products.length)}종</span></h2>
     <p class="muted" style="margin:0 0 10px;font-size:13px">새 상품은 엑셀로 한꺼번에 등록하거나 한 개씩 추가합니다. 같은 바코드는 두 번 등록되지 않습니다.</p>
     ${dupBar.length || dupName.length ? `<div class="alerts">${dupBar.map(([k, v]) => `<div class="al"><span class="ic">🔺</span><span class="tx"><b>바코드·품번 중복</b> ${esc(k)} — ${v.map(p => esc(p.name)).join(' / ')}</span></div>`).join('')}
     ${dupName.map(v => `<div class="al"><span class="ic">🔸</span><span class="tx"><b>같은 이름, 다른 품번</b> ${esc(v[0].name)} — ${v.map(p => `${esc(p.barcode || p.sku)}${p.price ? ` (${fmt(p.price)}원)` : ''}`).join(' / ')}</span></div>`).join('')}</div>` : '<div class="empty">✔ 중복 없음</div>'}</div>`;
@@ -6762,22 +6896,28 @@ function alertBox(t) { const d = document.createElement('div'); d.className = 't
 
 /* ───────── 바코드 스캔 ───────── */
 async function scan(cb) {
-  if (S.mode === 'demo') { alertBox('미리보기 화면에서는 카메라를 쓸 수 없습니다. 실제 앱에서는 휴대폰 카메라로 바코드를 읽습니다.'); return; }
-  if (!window.Html5Qrcode) await loadScript('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js');
-  S.ui.drawer = () => `<div class="hd"><h3>바코드 스캔</h3><button class="x" data-close aria-label="닫기">×</button></div><div id="reader" style="width:100%;background:#000;border-radius:8px;overflow:hidden"></div><p class="muted">바코드를 화면 가운데에 맞춰 주세요.</p>`;
-  render();
-  const qr = new Html5Qrcode('reader');
-  S.ui.stopScan = () => qr.stop().catch(() => { });
-  qr.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 120 } }, txt => { S.ui.stopScan(); S.ui.drawer = null; cb(txt); }).catch(() => { S.ui.drawer = null; render(); alertBox('카메라를 열지 못했습니다. 브라우저에서 카메라 권한을 허용해 주세요.'); });
+  openHqScan({ continuous: S.view === 'count' || S.view === 'inbound' || S.view === 'entry' });
+  if (typeof cb === 'function' && cb !== onScanned) S.ui._scanCb = cb;
 }
-function onScanned(code) {
+function handleHqScan(code, src) {
+  code = String(code || '').trim();
+  if (!code) return;
+  if (S.ui._scanCb) { const cb = S.ui._scanCb; S.ui._scanCb = null; cb(code); return; }
+  onScanned(code, src);
+}
+function onScanned(code, src) {
+  code = String(code || '').trim().replace(/^'/, '');
   let c = findProduct(code);
-  if (!c.length) { const g = ensureProduct({ bc: code, name: '이름 없음', barcode: code }); alertBox(`🔸 ${code} — 없던 상품이라 새로 등록했습니다. 이름을 나중에 고칠 수 있습니다.`); c = [g.prod]; }
+  if (!c.length) { noteHqScan(code, null, '미등록'); openHqUnmatched(code); return; }
   if (c.length > 1) alertBox(`🔸 같은 바코드 상품이 ${c.length}개입니다. 첫 번째를 열었습니다.`);
-  if (S.view === 'inbound' && S.ui.ib && S.ui.ib !== 'new') { const ib = S.inbounds.find(x => x.id === S.ui.ib); let it = ib && (ib.items || []).find(x => x.pid === c[0].id || x.bc === code || x.code === code); if (!it && ib) { it = { key: 'p:' + c[0].id, pid: c[0].id, name: c[0].name, code: c[0].barcode || code, bc: c[0].barcode || code, plan: 0, actual: 0, note: '입고 예정에 없어 추가함', warn: true }; ib.items.push(it); alertBox('🔸 이 입고 예정에 없던 상품이라 줄에 추가했습니다.'); } if (it) { it.actual = (it.actual || 0) + 1; if (DB.saveInbound) DB.saveInbound(ib); toast(`${it.name} 실제 ${it.actual}개`); } return; }
-  if (S.view === 'entry') { addLine(c[0].id, 1); render(); }
-  else if (S.view === 'count') { S.ui.countQ = code; render(); }
-  else openProduct(c[0].id);
+  if (S.view === 'inbound' && S.ui.ib && S.ui.ib !== 'new') { noteHqScan(code, c[0], '입고'); const ib = S.inbounds.find(x => x.id === S.ui.ib); let it = ib && (ib.items || []).find(x => x.pid === c[0].id || x.bc === code || x.code === code); if (!it && ib) { it = { key: 'p:' + c[0].id, pid: c[0].id, name: c[0].name, code: c[0].barcode || code, bc: c[0].barcode || code, plan: 0, actual: 0, note: '입고 예정에 없어 추가함', warn: true }; ib.items.push(it); alertBox('🔸 이 입고 예정에 없던 상품이라 줄에 추가했습니다.'); } if (it) { it.actual = (it.actual || 0) + 1; it.scanBy = whoName(); it.scanAt = new Date().toISOString(); if (DB.saveInbound) DB.saveInbound(ib); toast(`${it.name} 실제 ${it.actual}개 · ${whoName()} ${clockSec()}`); render(); } return; }
+  if (S.view === 'entry') { noteHqScan(code, c[0], '입출고'); addLine(c[0].id, 1); render(); }
+  else if (S.view === 'count') {
+    scanFlash(code);
+    if ((S.ui.cntScanMode || 'plus') === 'qty') { const row = document.querySelector(`[data-cntedit="${c[0].id}"]`); if (row) row.focus(); }
+  }
+  else if (S.view === 'products') { noteHqScan(code, c[0], '상품'); S.ui.q = c[0].barcode || c[0].name; openProduct(c[0].id); }
+  else { noteHqScan(code, c[0], src || '스캔'); openProduct(c[0].id); }
 }
 function openProduct(pid) { S.ui.prevDrawer = (S.ui.drawer === homeDrawer || S.ui.drawer === cmpDrawer) ? S.ui.drawer : null; S.ui.drawer = () => productDrawer(pid); render(); resetZoom(); }
 
@@ -7406,7 +7546,13 @@ function bind() {
     if (t.id === 'ov' && ev.target === t) { S.ui.drawer = null; render(); return; }
     if (d.pf) { S.ui.f = d.pf; render(); return; }
     if (d.pfgo) { S.ui.f = d.pfgo; S.ui.q = ''; S.ui.ip = ''; S.view = 'products'; render(); goTop(); return; }
-    if (t.id === 'scanBtn' || t.id === 'scanBtn2') { scan(onScanned); return; }
+    if (t.id === 'scanBtn' || t.id === 'scanBtn2' || t.id === 'camScanBtn' || t.id === 'pqScan' || t.id === 'cntCam') { openHqScan({ continuous: t.id === 'cntCam' || S.view === 'count' || S.view === 'inbound' || S.view === 'entry' }); return; }
+    if (t.id === 'hqManGo') { handleHqScan((document.getElementById('hqManBc') || {}).value || '', 'manual'); return; }
+    if (t.dataset.cntmode) { S.ui.cntScanMode = t.dataset.cntmode; render(); return; }
+    if (t.dataset.bcok) { confirmBarcode(t.dataset.bcok); return; }
+    if (t.dataset.bcundo) { undoBarcode(t.dataset.bcundo); return; }
+    if (t.id === 'cntScanClear') { S.ui.scanLog = []; S.ui.cntPrev = null; render(); return; }
+    if (t.id === 'cntExcelRecv') { countTemplate(); return; }
     if (d.quick) {
       S.ui.drawer = null;
       if (d.quick === 'count') { S.view = 'count'; S.ui.countQ = (S.P[d.qp] || {}).barcode || (S.P[d.qp] || {}).name || ''; }
@@ -7634,6 +7780,7 @@ function bind() {
     const m = ((S.ui.cntPrev || {}).matched || []).find(x => x.pid === el.dataset.cntedit); if (!m) return;
     const n = countNum(el.value); m.qty = n == null ? 0 : Math.max(0, n); m.diff = m.qty - (m.book || 0);
   }));
+  window.SMGBarcodeOnGun = code => { if (S.view === 'count' || S.view === 'inbound' || S.view === 'pull' || S.view === 'shipout' || S.view === 'transfer') scanFlash(code); else handleHqScan(code, 'gun'); };
   const gun = document.getElementById('gunIn');
   if (gun && S.ui.gun) {
     const hit = document.querySelector('.scanflash'); if (hit) hit.scrollIntoView({ block: 'center' });
@@ -8079,7 +8226,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave };
+window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave, handleHqScan, openHqScan, pendingBarcodeList, confirmBarcode, undoBarcode };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
