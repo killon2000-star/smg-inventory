@@ -57,6 +57,14 @@
     const t = nowKstIso(iso || Date.now());
     return `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11, 16)}`;
   }
+  function clockWhen(iso) {
+    const t = nowKstIso(iso || Date.now());
+    return t.slice(11, 19);
+  }
+  function stampWhen(iso) {
+    const t = nowKstIso(iso || Date.now());
+    return `${t.slice(5, 7)}.${t.slice(8, 10)} ${t.slice(11, 19)}`;
+  }
   function guessIp(s) {
     s = String(s || '');
     if (/주술/.test(s)) return '주술회전';
@@ -82,7 +90,8 @@
 
   const state = {
     tab: 'stock', zoom: 1, live: false, me: null, dir: 'w2s', qty: '1', sel: null,
-    sIp: '', mIp: '', pick: null, cols: {}
+    sIp: '', mIp: '', pick: null, cols: {}, scanPid: null, scanQty: '1', scanBc: '',
+    manOpen: false, inScan: []
   };
   let base = [];
   let extra = [];
@@ -92,6 +101,7 @@
   let shelfMap = {};
   let uploads = [];
   let moveLog = [];
+  let scanLog = [];
   let liveProducts = [];
   let catById = {};
   let catByBc = {};
@@ -126,7 +136,8 @@
     if (!o) return p;
     const next = Object.assign({}, p);
     if (o.name) next.name = o.name;
-    if (o.barcode) next.barcode = o.barcode;
+    if (o.barcode != null) next.barcode = o.barcode;
+    if (o.barcodeMeta) next.barcodeMeta = o.barcodeMeta;
     if (o.options) next.options = o.options.map(x => ({ name: x.name || '' }));
     if (o.opt != null) next.opt = o.opt;
     return next;
@@ -157,9 +168,9 @@
 
   function persist() {
     try { localStorage.setItem(ZOOM_KEY, String(state.zoom)); } catch (e) {}
-    const blob = { v: 1, wh: whMap, shelf: shelfMap, extra, deleted, overrides, uploads, moveLog, zoom: state.zoom };
+    const blob = { v: 1, wh: whMap, shelf: shelfMap, extra, deleted, overrides, uploads, moveLog, scanLog, inScan: state.inScan, zoom: state.zoom };
     try {
-      if (state.live && state.me) localStorage.setItem('smg-staff-live-hist-' + state.me.uid, JSON.stringify({ uploads, moveLog, deleted, overrides }));
+      if (state.live && state.me) localStorage.setItem('smg-staff-live-hist-' + state.me.uid, JSON.stringify({ uploads, moveLog, scanLog, deleted, overrides }));
       else if (!state.live) localStorage.setItem(KEY, JSON.stringify(blob));
     } catch (e) {}
   }
@@ -174,6 +185,8 @@
     overrides = saved.overrides || {};
     uploads = saved.uploads || [];
     moveLog = saved.moveLog || [];
+    scanLog = saved.scanLog || [];
+    state.inScan = saved.inScan || [];
   }
   function seedBins() {
     whMap = {}; shelfMap = {};
@@ -196,7 +209,7 @@
       const ip = POP_IP[pop.id] || guessIp(pop.name) || '기타';
       for (const item of pop.items || []) {
         n++;
-        const bc = barcodeFromMemo(item.memo) || ean13(100000 + n);
+        const bc = barcodeFromMemo(item.memo) || '';
         list.push({
           id: item.id,
           name: item.name || '이름 없음',
@@ -557,7 +570,8 @@
     $('#sCount').textContent = (q || state.sIp) ? ('찾은 상품 ' + list.length + '개 (전체 ' + total + '개 중)') : ('상품 ' + total + '개');
     $('#rows').innerHTML = list.length ? list.map(p => {
       const b = bins(p.id);
-      return `<div class="row" data-open="${esc(p.id)}" role="button" tabindex="0">${ph(p)}<div class="nm"><b>${hl(p.name, q)}</b><div class="meta"><span class="badge b-gray">${esc(p.ip || '기타')}</span>${badges(p)}</div></div><div class="nums">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div><button type="button" class="btn editbtn" data-edit="${esc(p.id)}">고치기</button></div>`;
+      const pend = p.barcodeMeta && p.barcodeMeta.status === 'pending' ? '<span class="pend">관리자 확인 전</span>' : '';
+      return `<div class="row" data-open="${esc(p.id)}" role="button" tabindex="0">${ph(p)}<div class="nm"><b>${hl(p.name, q)}</b><div class="meta"><span class="badge b-gray">${esc(p.ip || '기타')}</span>${pend}${badges(p)}</div></div><div class="nums">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div><button type="button" class="btn editbtn" data-edit="${esc(p.id)}">고치기</button></div>`;
     }).join('') : '<div class="empty">찾는 상품이 없어요. 글자를 줄이거나 검색 지우기를 눌러 보세요.</div>';
     const latest = uploads.filter(u => u.mode === 'onhand')[0];
     $('#onResult').innerHTML = latest ? resultHtml(latest) : '';
@@ -627,7 +641,8 @@
       if (l.dir === 'w2s') how = '창고 → 매대';
       else if (l.dir === 's2w') how = '매대 → 창고';
       else if (l.dir === 'del') how = '상품을 지움';
-      return `<div class="logrow"><div class="t"><b>${esc(name)}</b><br><span class="num">${how}${l.q ? ' · ' + l.q + '개' : ''} · ${shortWhen(l.at)}</span></div><button type="button" class="btn sm warn" data-undo="${esc(l.id)}">되돌리기</button></div>`;
+      const chip = l.dir === 'w2s' ? '<span class="dirchip w2s">창고 → 매대</span>' : (l.dir === 's2w' ? '<span class="dirchip s2w">매대 → 창고</span>' : '');
+      return `<div class="logrow"><div class="t"><span class="when num">${clockWhen(l.at)}</span> <b>${esc(name)}</b> ${chip}<br><span class="num">${esc(l.by || who())} · ${how}${l.q ? ' · ' + l.q + '개' : ''} · ${stampWhen(l.at)}</span></div><button type="button" class="btn sm warn" data-undo="${esc(l.id)}">되돌리기</button></div>`;
     }).join('');
     $('#mLog').innerHTML = '<h3>방금 옮긴 기록</h3>' + (rows || '<p class="hint">아직 옮긴 기록이 없어요.</p>');
   }
@@ -639,6 +654,16 @@
     const latest = uploads.filter(u => u.mode === 'in')[0];
     $('#inResult').innerHTML = latest ? resultHtml(latest) : '';
     $('#inHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'in'));
+    renderInScan();
+  }
+  function renderInScan() {
+    const box = $('#inScanCard');
+    if (!box) return;
+    const rows = state.inScan || [];
+    box.innerHTML = `<h3>바코드로 입고 수량 세기</h3>
+      <p class="hint">같은 상품을 찍을 때마다 수량이 1개씩 늘어요. 목록을 확인한 뒤 한 번에 창고에 올려요. 작업자 ${esc(who())}</p>
+      <div class="inscan">${rows.length ? rows.map((r, i) => `<div class="ln"><div><b>${esc(r.name)}</b><div class="hint num">${esc(r.bc)} · ${esc(r.by)} · ${clockWhen(r.at)}</div></div><div class="num"><b>${r.qty}</b>개 <button type="button" class="btn sm" data-inminus="${i}">−1</button></div></div>`).join('') : '<p class="hint">아직 찍은 입고가 없어요. 위에서 바코드를 찍어 주세요.</p>'}</div>
+      ${rows.length ? `<div class="pair" style="margin-top:.7rem"><button type="button" class="btn pri" id="inScanGo">창고에 한꺼번에 올리기</button><button type="button" class="btn" id="inScanClear">목록 비우기</button></div>` : ''}`;
   }
   function resultHtml(u) {
     if (u.note && !u.rows.length) return `<div class="warnbox"><b>확인해 보세요</b><br>· ${esc(u.note)}</div>`;
@@ -686,12 +711,176 @@
     const group = (role, title) => `<div class="field"><span>${title}</span><div class="cols">${labels.map(c => `<button type="button" class="btn sm${cur[role] === c.i ? ' pri' : ''}" data-ccol="${esc(u.id)}|${role}|${c.i}">${esc(c.t)}</button>`).join('')}</div></div>`;
     return `<div class="pick">${group('bc', '바코드 칸')}${group('name', '상품 이름 칸')}${group('qty', '수량 칸')}<div class="pair"><button type="button" class="btn pri sm" data-reread="${esc(u.id)}">이 열로 다시 읽기</button></div></div>`;
   }
+  function findByBarcode(code) {
+    const c = String(code || '').trim();
+    if (!c) return null;
+    return byBc[c] || allProducts().find(p => String(p.barcode || '') === c || String(p.id) === c) || null;
+  }
+  function linkCandidates() {
+    return allProducts().map(p => {
+      const b = bins(p.id);
+      return { id: p.id, name: p.name, ip: p.ip, barcode: p.barcode || '', wh: b.wh, shelf: b.shelf };
+    });
+  }
+  async function saveLinkedProduct(p) {
+    reindex();
+    persist();
+    if (state.live) {
+      try { await pushLive([], [p], []); }
+      catch (e) { toast('바코드를 저장하지 못했어요. 다시 연결해 주세요.'); }
+    }
+    render();
+  }
+  function linkBarcode(pid, code) {
+    const p = byId[pid] || allProducts().find(x => x.id === pid);
+    if (!p) { toast('상품을 찾지 못했어요'); return; }
+    const prev = p.barcode || '';
+    if (prev && prev !== code) {
+      toast('이 상품에는 이미 다른 바코드가 있어요. 그래도 새 번호로 바꿨어요.');
+    }
+    const other = findByBarcode(code);
+    if (other && other.id !== pid) {
+      toast(other.name + '에 이미 연결된 번호예요. 경고만 남기고 이 상품으로 옮겼어요.');
+      overrides[other.id] = Object.assign({}, overrides[other.id] || {}, { barcode: '', barcodeMeta: { status: 'pending', linkedBy: who(), linkedAt: new Date().toISOString(), prevBarcode: other.barcode || '' } });
+    }
+    overrides[pid] = Object.assign({}, overrides[pid] || {}, {
+      barcode: code,
+      barcodeMeta: { status: 'pending', linkedBy: who(), linkedAt: new Date().toISOString(), prevBarcode: prev }
+    });
+    scanLog.unshift({ at: new Date().toISOString(), by: who(), code, name: p.name, kind: '연결' });
+    const saved = Object.assign({}, p, { barcode: code, barcodeMeta: overrides[pid].barcodeMeta });
+    saveLinkedProduct(saved).then(() => {
+      toast(p.name + '에 연결했어요. 관리자 확인 전이에요.');
+      handleScan(code, 'link');
+    });
+  }
+  function openUnmatched(code) {
+    if (!window.SMGBarcode) return;
+    SMGBarcode.openLink({
+      code,
+      products: linkCandidates(),
+      onLink: (pid, bc) => linkBarcode(pid, bc),
+      onLater: () => toast('나중에 연결해도 돼요. 이름 검색으로 옮기거나 셀 수 있어요.'),
+      onRescan: () => openStaffScan(),
+      onManual: c => handleScan(c, 'manual')
+    });
+  }
+  function noteScan(code, p, kind) {
+    scanLog.unshift({ at: new Date().toISOString(), by: who(), code, name: (p && p.name) || '', kind: kind || '스캔', pid: p && p.id });
+    scanLog = scanLog.slice(0, 80);
+  }
+  function handleScan(code, src) {
+    code = String(code || '').trim();
+    if (!code) return;
+    reindex();
+    const p = findByBarcode(code);
+    state.scanBc = code;
+    if (!p) {
+      noteScan(code, null, '미등록');
+      persist();
+      openUnmatched(code);
+      return;
+    }
+    noteScan(code, p, src || '스캔');
+    state.manOpen = false;
+    if (state.tab === 'in') {
+      const hit = (state.inScan || []).find(x => x.pid === p.id);
+      if (hit) { hit.qty += 1; hit.at = new Date().toISOString(); hit.by = who(); }
+      else state.inScan.unshift({ pid: p.id, name: p.name, bc: p.barcode || code, qty: 1, at: new Date().toISOString(), by: who() });
+      persist();
+      render();
+      toast(p.name + ' 입고 ' + ((state.inScan.find(x => x.pid === p.id) || {}).qty || 1) + '개');
+      return;
+    }
+    if (state.tab === 'stock') {
+      const q = $('#sQ');
+      if (q) q.value = p.barcode || p.name;
+      state.scanPid = p.id;
+      persist();
+      render();
+      const row = document.querySelector('[data-open="' + p.id + '"]');
+      if (row) row.scrollIntoView({ block: 'center' });
+      toast(p.name + '을 찾았어요');
+      return;
+    }
+    state.tab = 'move';
+    state.sel = p.id;
+    state.scanPid = p.id;
+    state.scanQty = state.scanQty || '1';
+    persist();
+    render();
+  }
+  function openStaffScan() {
+    if (!window.SMGBarcode) { toast('바코드 찍기를 불러오지 못했어요'); return; }
+    SMGBarcode.open({
+      continuous: state.tab === 'in',
+      onCode: code => handleScan(code, 'camera')
+    });
+  }
+  function renderScanHit() {
+    const wrap = $('#scanWrap');
+    if (!wrap) return;
+    const man = state.manOpen ? `<div class="card"><h3>숫자 직접 입력</h3><div class="manpop"><input id="staffManBc" inputmode="numeric" value="${esc(state.scanBc || '')}" placeholder="바코드 번호" aria-label="바코드 번호 직접 입력"><button type="button" class="btn pri" id="staffManGo">번호로 찾기</button></div></div>` : '';
+    const p = state.scanPid && byId[state.scanPid];
+    if (!p || state.tab !== 'move') {
+      wrap.hidden = !man;
+      wrap.innerHTML = man;
+      return;
+    }
+    wrap.hidden = false;
+    const b = bins(p.id);
+    const q = Math.max(0, parseInt(state.scanQty, 10) || 0);
+    const pend = p.barcodeMeta && p.barcodeMeta.status === 'pending' ? '<span class="pend">관리자 확인 전</span>' : '';
+    wrap.innerHTML = man + `<div class="scanhit" id="scanHit">
+      <div class="okln"><span class="badge b-ok">바코드를 찾았어요</span><span class="badge b-ok num">바코드 번호 ${esc(p.barcode || state.scanBc)}</span></div>
+      <h3>${esc(p.name)}</h3>
+      <div class="meta"><span class="badge b-gray">${esc(p.ip || '기타')}</span>${pend}<span class="hint">수원 매장 현재 수량 · ${esc(who())}</span></div>
+      <div class="nowrow">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div>
+      <div class="okln"><b>옮길 수량</b><span class="hint">버튼을 눌러 수량을 정해요</span></div>
+      <div class="qtyrow">
+        <button type="button" data-sq="-1" aria-label="하나 줄이기">− 1</button>
+        <input id="scanQty" class="num" inputmode="numeric" value="${esc(String(state.scanQty))}" aria-label="옮길 수량">
+        <button type="button" data-sq="1">+ 1</button>
+        <button type="button" data-sq="5">+ 5</button>
+        <button type="button" data-sq="10">+ 10</button>
+      </div>
+      <div class="movepair">
+        <button type="button" class="btn w2s" data-smove="w2s">창고 → 매대 옮기기</button>
+        <button type="button" class="btn s2w" data-smove="s2w">매대 → 창고 옮기기</button>
+      </div>
+      <div class="previewln"><span>창고 → 매대 ${q}개 옮기면</span><span class="num">창고 ${b.wh} → ${b.wh - q} · 매대 ${b.shelf} → ${b.shelf + q}</span></div>
+      ${(q > b.wh) ? `<div class="warnbox">창고에는 ${b.wh}개뿐이에요. 그래도 옮길 수 있어요.</div>` : ''}
+    </div>`;
+    const inp = $('#scanQty');
+    if (inp) inp.addEventListener('input', e => { state.scanQty = String(e.target.value || '').replace(/[^0-9]/g, ''); renderScanHit(); scheduleFit(); });
+  }
+  function staffMove(dir) {
+    const p = (state.scanPid && byId[state.scanPid]) || (state.sel && byId[state.sel]);
+    if (!p) { toast('상품을 먼저 찍어 주세요'); return; }
+    state.sel = p.id;
+    state.dir = dir;
+    state.qty = String(Math.max(0, parseInt(state.scanQty, 10) || 0));
+    doMove();
+  }
+  function applyInScan() {
+    const rows = state.inScan || [];
+    if (!rows.length) { toast('찍은 입고가 없어요'); return; }
+    const items = rows.map((r, i) => ({ line: i + 1, bc: r.bc, name: r.name, qty: r.qty, blank: false, bad: false }));
+    const up = { id: nid(), file: '바코드 입고', at: new Date().toISOString(), by: who(), mode: 'in', status: 'saved', rows: [], grid: null, labels: [], sheet: '', readWarns: [], note: '' };
+    const applied = applyItems(up, items);
+    uploads.unshift(up);
+    state.inScan = [];
+    finish(applied.moves, applied.saves, []);
+    toast('창고에 올렸어요. 작업자 ' + who());
+  }
+
   function render() {
     reindex();
     paintTabs();
     renderStock();
     renderMove();
     renderIn();
+    renderScanHit();
     const foot = $('#foot');
     if (foot) foot.textContent = state.live
       ? '수원 SMG STORE 직원용 재고 화면이에요. 지금 수원 매장 재고와 연결되어 있어요.'
@@ -790,7 +979,8 @@
         id: p.id, name: p.name || '', barcode: p.barcode || '', sku: p.sku || '',
         ip: p.ip || '', opt: p.opt || '', options: p.options || [], memo: p.memo || '',
         kind: p.kind || '판매', price: p.price == null ? null : p.price,
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
+        barcodeMeta: p.barcodeMeta || null
       };
       batch.set(db.collection('products').doc(encodeId(p.id)), row, { merge: true });
       n++;
@@ -871,7 +1061,7 @@
     const dCab = state.dir === 'w2s' ? q : -q;
     const from = state.dir === 'w2s' ? wh(p.id) : shelf(p.id);
     addBins(p.id, dWh, dCab);
-    moveLog.unshift({ id: nid(), pid: p.id, dir: state.dir, q, dWh, dCab, at: new Date().toISOString(), name: p.name });
+    moveLog.unshift({ id: nid(), pid: p.id, dir: state.dir, q, dWh, dCab, at: new Date().toISOString(), name: p.name, by: who() });
     const mv = moveFromDelta(p.id, dWh, dCab, '직접 옮기기', state.dir);
     const fromName = state.dir === 'w2s' ? '창고' : '매대';
     const toName = state.dir === 'w2s' ? '매대' : '창고';
@@ -1140,6 +1330,18 @@
     const samples = { inSample: 'in', pullSample: 'w2s', backSample: 's2w', onhandSample: 'onhand' };
     if (samples[t.id]) { downloadSample(samples[t.id]); return; }
     if (t.id === 'manGo') manualIn();
+    if (t.id === 'scanOpen') { openStaffScan(); return; }
+    if (t.id === 'scanManBtn') { state.manOpen = !state.manOpen; render(); const inp = $('#staffManBc'); if (inp) inp.focus(); return; }
+    if (t.id === 'staffManGo') { handleScan(($('#staffManBc') && $('#staffManBc').value) || '', 'manual'); return; }
+    if (t.dataset.sq) { state.scanQty = String(Math.max(0, (parseInt(state.scanQty, 10) || 0) + (+t.dataset.sq))); render(); return; }
+    if (t.dataset.smove) { staffMove(t.dataset.smove); return; }
+    if (t.id === 'inScanGo') { applyInScan(); return; }
+    if (t.id === 'inScanClear') { state.inScan = []; persist(); render(); return; }
+    if (t.dataset.inminus != null) {
+      const row = state.inScan[+t.dataset.inminus];
+      if (row) { row.qty = Math.max(0, row.qty - 1); if (!row.qty) state.inScan.splice(+t.dataset.inminus, 1); persist(); render(); }
+      return;
+    }
   }
 
   function showApp() {
@@ -1199,7 +1401,7 @@
       whMap = {}; shelfMap = {};
       try {
         const hist = JSON.parse(localStorage.getItem('smg-staff-live-hist-' + u.uid) || 'null');
-        if (hist) { uploads = hist.uploads || []; moveLog = hist.moveLog || []; deleted = hist.deleted || []; overrides = hist.overrides || {}; }
+        if (hist) { uploads = hist.uploads || []; moveLog = hist.moveLog || []; scanLog = hist.scanLog || []; deleted = hist.deleted || []; overrides = hist.overrides || {}; }
       } catch (e) {}
       showApp();
       db.collection('products').onSnapshot(snap => {
@@ -1210,7 +1412,8 @@
             id, name: x.name || id, barcode: x.barcode || '', ip: x.ip || guessIp(x.name),
             img: x.img || '', opt: x.opt || '',
             options: Array.isArray(x.options) ? x.options.map(o => ({ name: (o && o.name) || '' })) : (x.opt ? [{ name: x.opt }] : []),
-            memo: x.memo || '', price: x.price == null ? null : x.price, kind: x.kind || ''
+            memo: x.memo || '', price: x.price == null ? null : x.price, kind: x.kind || '',
+            barcodeMeta: x.barcodeMeta || null
           };
         });
         render();
@@ -1262,10 +1465,15 @@
         if (f) handleFile(f, z.dataset.kind || 'in');
       });
     });
+    window.SMGBarcodeOnGun = code => handleScan(code, 'gun');
     $('#loginBtn').addEventListener('click', startLive);
     $('#practiceBtn').addEventListener('click', () => { showApp(); render(); });
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') closeSheet();
+      if (e.key === 'Enter' && e.target && e.target.id === 'staffManBc') {
+        e.preventDefault();
+        handleScan(e.target.value, 'manual');
+      }
+      if (e.key === 'Escape') { closeSheet(); if (window.SMGBarcode) { SMGBarcode.close(); SMGBarcode.closeLink(); } }
       if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('row')) {
         e.preventDefault();
         state.sel = e.target.dataset.open;
@@ -1312,7 +1520,11 @@
     parseTable,
     render,
     xlsx: window.SMGXlsx,
-    practiceLocked
+    practiceLocked,
+    scanCode: handleScan,
+    who,
+    scanLog: () => scanLog.slice(),
+    moveLog: () => moveLog.slice()
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
