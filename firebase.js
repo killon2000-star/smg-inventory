@@ -104,9 +104,21 @@ window.SMG_FIREBASE = function (S, X) {
     const base = db.collection('stores').doc(st).collection('moves');
     const mk = 'smg-mv:' + st;
     const all = new Map();
+    const putMove = (id, data) => {
+      const m = Object.assign({}, data || {});
+      if (m.id == null) m.id = id;
+      all.set(id, m);
+    };
     const setMoves = () => {
-      const docs = [...all.values()].sort((a, b) => ((a.at || '') > (b.at || '') ? 1 : (a.at || '') < (b.at || '') ? -1 : 0));
-      S.moves = S.moves.filter(m => m.store !== st).concat(docs);
+      const seen = new Set();
+      const docs = [];
+      [...all.values()].sort((a, b) => ((a.at || '') > (b.at || '') ? 1 : (a.at || '') < (b.at || '') ? -1 : 0)).forEach(m => {
+        if (m && m.id) { if (seen.has(m.id)) return; seen.add(m.id); }
+        docs.push(m);
+      });
+      // 저장 직후 아직 목록에 안 들어온 기록은 남겨 두고, 같은 번호는 한 번만 둔다.
+      const pending = (S.moves || []).filter(m => m && m.store === st && m.id && !seen.has(m.id));
+      S.moves = S.moves.filter(m => m.store !== st).concat(docs, pending);
       R();
     };
     const maxAtOf = () => [...all.values()].reduce((a, m) => ((m.at || '') > a ? (m.at || '') : a), '');
@@ -134,7 +146,7 @@ window.SMG_FIREBASE = function (S, X) {
       const since = top ? new Date((Date.parse(top) || Date.now()) - MV_OVERLAP_MS).toISOString() : '1970-01-01T00:00:00.000Z';
       cur = ls('moves+:' + st, base.where('at', '>', since).orderBy('at')).onSnapshot(r => {
         let ch = 0;
-        r.docChanges().forEach(c => { ch++; if (c.type === 'removed') all.delete(c.doc.id); else all.set(c.doc.id, c.doc.data()); });
+        r.docChanges().forEach(c => { ch++; if (c.type === 'removed') all.delete(c.doc.id); else putMove(c.doc.id, c.doc.data()); });
         if (ch) setMoves();
         if (!r.metadata.hasPendingWrites) {
           const prev = readMark() || {};
@@ -159,7 +171,7 @@ window.SMG_FIREBASE = function (S, X) {
         try { snap = await pageGet('cache', cursor); }
         catch (e) { break; }
         if (!snap || snap.empty) break;
-        snap.docs.forEach(d => all.set(d.id, d.data()));
+        snap.docs.forEach(d => putMove(d.id, d.data()));
         last = snap.docs[snap.docs.length - 1];
         cursor = last;
         if (first) { setMoves(); first = false; }
@@ -173,7 +185,7 @@ window.SMG_FIREBASE = function (S, X) {
     async function firstServerPage() {
       const snap = await pageGet(null, null);
       if (!snap || snap.empty) return null;
-      snap.docs.forEach(d => all.set(d.id, d.data()));
+      snap.docs.forEach(d => putMove(d.id, d.data()));
       setMoves();
       return snap.docs[snap.docs.length - 1];
     }
@@ -183,7 +195,7 @@ window.SMG_FIREBASE = function (S, X) {
         if (dead) return;
         const snap = await pageGet(null, cursor);
         if (!snap || snap.empty) return;
-        snap.docs.forEach(d => all.set(d.id, d.data()));
+        snap.docs.forEach(d => putMove(d.id, d.data()));
         cursor = snap.docs[snap.docs.length - 1];
         setMoves();
         if (snap.size < MV_PAGE) return;
@@ -403,8 +415,20 @@ window.SMG_FIREBASE = function (S, X) {
   const backend = {
     async saveMoves(list) {
       for (let i = 0; i < list.length; i += 150) {
+        const chunk = list.slice(i, i + 150);
+        const fresh = [];
+        for (const m of chunk) {
+          // 같은 기록 번호가 이미 있으면 재고를 다시 빼지 않는다 (저장을 두 번 눌러도 한 번만).
+          let exists = false;
+          try {
+            const snap = await db.collection('stores').doc(m.store).collection('moves').doc(m.id).get();
+            exists = !!(snap && snap.exists);
+          } catch (e) { exists = false; }
+          if (!exists) fresh.push(m);
+        }
+        if (!fresh.length) continue;
         const b = db.batch();
-        for (const m of list.slice(i, i + 150)) {
+        for (const m of fresh) {
           b.set(db.collection('stores').doc(m.store).collection('moves').doc(m.id), { ...m, uid: S.user.uid });
           const patch = {};
           if (m.qty) patch.q = { [m.pid]: inc(m.qty) };
