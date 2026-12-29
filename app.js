@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-24 17:20';   // v163 휴대폰 바코드 찍기·작업자 기록·미등록 연결 (한국 시간)
+const APP_VERSION = '2026-12-30 00:10';   // v164 토스 저장 직후 판매 차감이 화면에 두 번 보이던 것을 고침 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -259,6 +259,28 @@ function stampList(list) {
 function applyStock(m) {
   (S.stock[m.store] ||= {})[m.pid] = stockOf(m.store, m.pid) + (m.qty || 0);
   if (m.store === SHELF_STORE && m.cab) { S.cab ||= {}; S.cab[m.pid] = shelfOf(m.store, m.pid) + m.cab; }
+}
+// 토스 저장 직후 화면용. 실제 앱에서는 저장하는 동안 서버 알림이 같은 기록을 먼저 넣을 수 있어,
+// 이미 있는 기록은 다시 넣지 않고, 재고 숫자도 서버 알림이 맞춘 값을 한 번 더 빼지 않는다.
+function rememberLocalMoves(list) {
+  if (!list || !list.length) return;
+  const have = new Set();
+  for (const x of S.moves || []) if (x && x.id) have.add(x.id);
+  const live = S.mode === 'live';
+  for (const m of list) {
+    if (!m) continue;
+    if (m.id && have.has(m.id)) continue;
+    S.moves.push(m);
+    if (m.id) have.add(m.id);
+    if (!live) applyStock(m);
+  }
+}
+function lastPosSaleDate(store) {
+  return (S.moves || []).filter(m => m.store === store && m.type === '판매' && m.by === '자동(POS)').reduce((a, m) => (m.date > a ? m.date : a), '');
+}
+function posMoveId(store, date, pid, file, i) {
+  const f = String(file || '').replace(/[^\w.\-가-힣]+/g, '_').slice(0, 48);
+  return 'pos_' + store + '_' + date + '_' + pid + '_' + f + '_' + i;
 }
 
 /* 권한 */
@@ -4887,7 +4909,12 @@ async function receive(id) {
 
 /* ───────── 기록 ───────── */
 function recordsView() {
-  const q = norm(S.ui.recQ); let L = S.moves.filter(m => S.stores.includes(m.store));
+  const seenMv = new Set();
+  const q = norm(S.ui.recQ); let L = S.moves.filter(m => {
+    if (!S.stores.includes(m.store)) return false;
+    if (m.id) { if (seenMv.has(m.id)) return false; seenMv.add(m.id); }
+    return true;
+  });
   const tot = {}; for (const m of L) tot[m.type] = (tot[m.type] || 0) + 1;
   if (S.ui.recType) L = L.filter(m => m.type === S.ui.recType);
   if (q) L = L.filter(m => norm((S.P[m.pid] || {}).name).includes(q) || norm(m.memo).includes(q) || (S.P[m.pid] || {}).barcode === S.ui.recQ.trim());
@@ -5799,7 +5826,7 @@ function posDrawer() {
     ${pv.deduct && pv.neg.length ? `<div class="note bad">🔺 <b>재고가 마이너스가 되는 상품 ${pv.neg.length}종</b> — 실제 재고보다 많이 팔린 것으로 나옵니다. 입고·이동 누락이 없는지 확인해 주세요.<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${pv.neg.slice(0, 10).map(x => `<li>${esc(S.P[x.pid].name)} · 지금 ${fmt(x.now)} → <b class="qty-neg">${fmt(x.after)}</b></li>`).join('')}${pv.neg.length > 10 ? `<li>외 ${pv.neg.length - 10}종</li>` : ''}</ul>
       <label class="ck" style="margin-top:8px"><input type="checkbox" id="posNegOk" ${pv.negOk ? 'checked' : ''}><span class="t">확인했습니다. 마이너스로 두고 저장합니다</span></label></div>` : ''}
     <label class="ck"><input type="checkbox" id="posDeduct" ${pv.deduct ? 'checked' : ''} ${pv.newDays && pv.newDays.length ? '' : 'disabled'}><span><span class="t">판매 수량을 재고에서 빼기${pv.newDays && pv.newDays.length ? ` — ${pv.newDays.length === 1 ? md(pv.newDays[0]) : md(pv.newDays[0]) + ' ~ ' + md(pv.newDays[pv.newDays.length - 1])} ${pv.newDays.length}일치만` : ''}</span><span class="s" style="display:block">${pv.lastPos ? `${md(pv.lastPos)}까지는 이미 재고에서 뺐습니다. ${pv.newDays.length ? '그 뒤 날짜만 빼서 두 번 빠지지 않습니다.' : '새로 뺄 날짜가 없습니다 (매출만 저장).'}` : "찾은 상품만 '판매'로 재고에서 뺍니다."}</span></span></label>
-    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="posSave">매출 저장</button></div></div>` : ''}`;
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="posSave" ${pv.saving ? 'disabled' : ''}>${pv.saving ? '저장 중…' : '매출 저장'}</button></div></div>` : ''}`;
 }
 // POS 상품명 → 재고 상품 찾기 (+ 화면에서 직접 이어 준 상품). 못 찾은 상품은 판매 수량·비슷한 상품 후보와 함께
 function posRecalc(pv) {
@@ -5921,7 +5948,7 @@ async function readPos(f, store) { await needX();
     }
     if (!days.length) throw new Error('결제 합계에 날짜 줄이 없습니다.');
     // 재고는 '마지막으로 POS 판매를 뺀 날짜' 다음 날부터만 뺌 (한 달치 파일을 다시 올려도 두 번 빠지지 않게)
-    const lastPos = S.moves.filter(m => m.store === store && m.type === '판매' && m.by === '자동(POS)').reduce((a, m) => (m.date > a ? m.date : a), '');
+    const lastPos = lastPosSaleDate(store);
     const newDays = days.map(d => d.date).filter(d => d > lastPos).sort();
     S.ui.posPreview = posRecalc({ store, days, file: f.name, lastPos, newDays, links: {}, deduct: newDays.length > 0, negOk: false });
   } catch (err) {
@@ -5930,24 +5957,37 @@ async function readPos(f, store) { await needX();
   render();
 }
 async function savePos() {
-  const pv = S.ui.posPreview; const st = pv.store;
+  const pv = S.ui.posPreview; if (!pv || pv.err) return;
+  const st = pv.store;
+  if (pv.saving) return;
   if (pv.deduct && pv.neg.length && !pv.negOk) { confirmDrawer('마이너스 재고 경고', `<p style="margin:0">재고가 마이너스가 되는 상품이 ${pv.neg.length}종 있습니다. 막아 두지 않습니다. 이대로 저장할까요?</p>`, '이대로 저장', () => { pv.negOk = true; savePos(); }); return; }
-  const effects = [];
-  const upAt = new Date().toISOString();
-  for (const d of pv.days) {
-    const before = dayRec(st, d.date) ? JSON.parse(JSON.stringify(dayRec(st, d.date))) : null;
-    const ip = {}, pr = {}; for (const x of d.L) { const a = ip[x.ip] ||= [0, 0]; a[0] += x.q; a[1] += x.s; const b = pr[x.name] ||= [0, 0, x.ip]; b[0] += x.q; b[1] += x.s; }
-    const rec = { s: d.s, p: d.p, q: d.q, ip, pr, up: { at: upAt, by: S.user.name, co: userCo(S.user), uid: S.user.uid, file: pv.file || '' } };
-    await DB.saveSalesDay(st, d.date, rec);
-    ((S.sales[st] ||= {})[d.date.slice(0, 7)] ||= { days: {} }).days[d.date.slice(8)] = rec;
-    effects.push({ type: 'salesDay', key: st + '|' + d.date, store: st, date: d.date, before, label: d.date, file: pv.file || '' });
+  pv.saving = true;
+  try {
+    const effects = [];
+    const upAt = new Date().toISOString();
+    for (const d of pv.days) {
+      const before = dayRec(st, d.date) ? JSON.parse(JSON.stringify(dayRec(st, d.date))) : null;
+      const ip = {}, pr = {}; for (const x of d.L) { const a = ip[x.ip] ||= [0, 0]; a[0] += x.q; a[1] += x.s; const b = pr[x.name] ||= [0, 0, x.ip]; b[0] += x.q; b[1] += x.s; }
+      const rec = { s: d.s, p: d.p, q: d.q, ip, pr, up: { at: upAt, by: S.user.name, co: userCo(S.user), uid: S.user.uid, file: pv.file || '' } };
+      await DB.saveSalesDay(st, d.date, rec);
+      ((S.sales[st] ||= {})[d.date.slice(0, 7)] ||= { days: {} }).days[d.date.slice(8)] = rec;
+      effects.push({ type: 'salesDay', key: st + '|' + d.date, store: st, date: d.date, before, label: d.date, file: pv.file || '' });
+    }
+    const lastPos = lastPosSaleDate(st) || pv.lastPos || '';
+    if (pv.deduct && pv.match.length) {
+      const have = new Set((S.moves || []).map(m => m && m.id).filter(Boolean));
+      const list = pv.match.filter(m => !lastPos || m.date > lastPos).map((m, i) => ({ id: posMoveId(st, m.date, m.pid, pv.file, i), date: m.date, store: st, type: '판매', pid: m.pid, qty: -m.q, memo: 'POS 판매', by: '자동(POS)', at: new Date().toISOString() })).filter(m => !have.has(m.id));
+      if (list.length) {
+        stampList(list); await DB.saveMoves(stampMoves(list, pv.file)); rememberLocalMoves(list);
+        for (const m of list) effects.push({ type: 'move', key: m.id, moveId: m.id, file: pv.file || '', label: m.date + ' POS 판매' });
+      }
+    }
+    recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.reduce((a, d) => a + ((d.L || []).length), 0), days: pv.days.length, qty: pv.days.reduce((a, d) => a + (d.q || 0), 0), effects });
+    S.ui.posPreview = null; S.ui.drawer = null; toast(`매출 ${pv.days.length}일치를 저장했습니다`);
+  } catch (err) {
+    pv.saving = false;
+    toast('매출을 저장하지 못했습니다. 다시 시도해 주세요.');
   }
-  if (pv.deduct && pv.newDays.length && pv.match.length) {
-    const list = pv.match.filter(m => !pv.lastPos || m.date > pv.lastPos).map((m, i) => ({ id: 'p' + Date.now().toString(36) + i, date: m.date, store: st, type: '판매', pid: m.pid, qty: -m.q, memo: 'POS 판매', by: '자동(POS)', at: new Date().toISOString() }));
-    stampList(list); await DB.saveMoves(stampMoves(list, pv.file)); for (const m of list) { S.moves.push(m); applyStock(m); effects.push({ type: 'move', key: m.id, moveId: m.id, file: pv.file || '', label: m.date + ' POS 판매' }); }
-  }
-  recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.reduce((a, d) => a + ((d.L || []).length), 0), days: pv.days.length, qty: pv.days.reduce((a, d) => a + (d.q || 0), 0), effects });
-  S.ui.posPreview = null; S.ui.drawer = null; toast(`매출 ${pv.days.length}일치를 저장했습니다`);
 }
 async function readBook(f) { await needX();
   // CSV는 글자(UTF-8)로 읽어야 한글이 깨지지 않음
@@ -8226,7 +8266,7 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave, handleHqScan, openHqScan, pendingBarcodeList, confirmBarcode, undoBarcode };
+window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, rememberLocalMoves, lastPosSaleDate, posMoveId, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave, handleHqScan, openHqScan, pendingBarcodeList, confirmBarcode, undoBarcode };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }
