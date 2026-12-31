@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-31 16:38';   // v165 2027 AK 팝업 일정 반영·신규 홍대 SMG STORE IP 현황 (한국 시간)
+const APP_VERSION = '2026-12-31 18:40';   // v166 금액 줄바꿈 수정·글자 크기 5단계 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -577,6 +577,145 @@ function goBack() {
   S.ui.drawer = null; S.ui.storeMenu = false; render(); goTop();
 }
 addEventListener('popstate', () => { if (navStack.length) goBack(); });
+
+// v166: 금액·수량·날짜 숫자가 줄 끝에서 중간 끊김 없이 보이게. 숫자 덩어리를 한 덩어리(nowrap)로 묶고, 칸보다 길면 글자를 줄인다.
+const NUM_RE = /\d[\d,]*(?:\.\d+)?(?:[:.\-\/]\d+)*/g;
+function keepNumbers() {
+  const root = document.getElementById('app'); if (!root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode(n) {
+    const p = n.parentElement; if (!p || !/\d/.test(n.nodeValue)) return NodeFilter.FILTER_REJECT;
+    if (p.closest('script,style,textarea,option,svg,.nwk,.kclock,.fsz')) return NodeFilter.FILTER_REJECT;
+    if (p.isContentEditable) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT; } });
+  const nodes = []; let n; while ((n = walker.nextNode())) nodes.push(n);
+  for (const node of nodes) {
+    const t = node.nodeValue; NUM_RE.lastIndex = 0; let m; const frag = document.createDocumentFragment(); let last = 0; let hit = false;
+    while ((m = NUM_RE.exec(t))) {
+      let a = m.index, b = m.index + m[0].length;
+      while (a > 0 && /[A-Za-z0-9_\-]/.test(t[a - 1])) a--;
+      while (b < t.length && /[A-Za-z0-9_]/.test(t[b])) b++;
+      if (b < t.length && /[%원개일]/.test(t[b])) b++;
+      if (a < last) continue;
+      if (/[A-Za-z_]/.test(t.slice(a, b)) && b - a > 28) continue;
+      frag.appendChild(document.createTextNode(t.slice(last, a)));
+      const sp = document.createElement('span'); sp.className = 'nwk'; sp.textContent = t.slice(a, b); frag.appendChild(sp);
+      last = b; hit = true;
+    }
+    if (!hit) continue;
+    frag.appendChild(document.createTextNode(t.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  }
+  // 긴 파일 이름은 구분자(_, -) 뒤에서만 줄을 바꾼다. 각각의 숫자 덩어리는 그대로 유지한다.
+  for (const num of root.querySelectorAll('.popgrid .src .nwk, .flist .fn .nwk')) {
+    const parts = num.textContent.split(/(?<=[_-])/);
+    if (parts.length < 2) continue;
+    const f = document.createDocumentFragment();
+    parts.forEach((pt, i) => {
+      if (!pt) return;
+      const sp = document.createElement('span'); sp.className = 'nwk'; sp.textContent = pt;
+      f.appendChild(sp);
+      if (i < parts.length - 1) f.appendChild(document.createElement('wbr'));
+    });
+    num.replaceWith(f);
+  }
+  for (const src of root.querySelectorAll('.popgrid .src, .flist .fn')) {
+    const w2 = document.createTreeWalker(src, NodeFilter.SHOW_TEXT); const tn = []; let x;
+    while ((x = w2.nextNode())) if (x.nodeValue.includes('_') && !x.parentElement.closest('.nwk')) tn.push(x);
+    for (const x of tn) {
+      const parts = x.nodeValue.split(/(?<=_)/); if (parts.length < 2) continue;
+      const f = document.createDocumentFragment();
+      parts.forEach((pt, i) => { f.appendChild(document.createTextNode(pt)); if (i < parts.length - 1) f.appendChild(document.createElement('wbr')); });
+      x.parentNode.replaceChild(f, x);
+    }
+  }
+}
+
+// v166: 일정 막대 이름이 막대보다 길면 그 줄 아래에 전체 이름을 보여 준다. 숫자(30주년 등)가 말줄임으로 잘리지 않게.
+function fitTimelineLabels() {
+  for (const old of document.querySelectorAll('.tlcaps')) old.remove();
+  for (const row of document.querySelectorAll('.tlrow')) {
+    const names = [];
+    for (const bar of row.querySelectorAll('.tlbar')) {
+      const sp = bar.querySelector(':scope > span');
+      if (!sp) continue;
+      sp.style.display = '';
+      if (sp.scrollWidth <= sp.clientWidth + 1 && sp.scrollWidth <= bar.clientWidth - 6) continue;
+      sp.style.display = 'none';
+      const name = sp.textContent.trim();
+      if (name && !names.includes(name)) names.push(name);
+    }
+    if (!names.length) continue;
+    const box = document.createElement('div');
+    box.className = 'tlcaps';
+    box.innerHTML = names.map(n => `<span>${n.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</span>`).join('<span class="tlsep" aria-hidden="true"> · </span>');
+    row.appendChild(box);
+    const wrap = row.closest('.tlwrap');
+    if (wrap) { const vw = Math.max(160, wrap.clientWidth - 8); box.style.width = vw + 'px'; box.style.flexBasis = vw + 'px'; box.style.maxWidth = vw + 'px'; }
+    const rr = row.getBoundingClientRect();
+    let low = 0;
+    for (const bar of row.querySelectorAll('.tlbar')) low = Math.max(low, bar.getBoundingClientRect().bottom - rr.top);
+    const gap = Math.max(0, low + 4 - (box.getBoundingClientRect().top - rr.top));
+    if (gap) box.style.marginTop = gap + 'px';
+    const h = parseFloat(row.style.height) || row.offsetHeight;
+    row.style.height = (h + box.offsetHeight + gap + 6) + 'px';
+  }
+}
+
+function popupTableCramped(table) {
+  let cellOverflow = false;
+      cellOverflow = [...table.querySelectorAll('td .nwk')].some(e => {
+        const a = e.getBoundingClientRect(), b = e.closest('td').getBoundingClientRect();
+        return a.width > 0 && b.width > 0 && (a.right > b.right + 1 || a.left < b.left - 1);
+      });
+      if (!cellOverflow) {
+        const cv = document.createElement('canvas').getContext('2d');
+        cellOverflow = [...table.querySelectorAll('input.inp, textarea.inp')].some(e => {
+          if (!e.value || !e.clientWidth) return false;
+          const cs = getComputedStyle(e);
+          const avail = e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          if (cv) cv.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+          if (e.tagName === 'INPUT') return e.scrollWidth > e.clientWidth + 1 || (cv && cv.measureText(e.value).width > avail + 1);
+          return cv && e.value.split(/\s+/).some(word => /\d/.test(word) && cv.measureText(word).width > avail + 1);
+        });
+      }
+  return cellOverflow;
+}
+function stackWideTables() {
+  for (const w of document.querySelectorAll('.tw')) {
+    w.classList.remove('stack');
+    const table = w.querySelector('table');
+    if (!table || !table.tHead || !table.tHead.rows.length) continue;
+    let cellOverflow = table.classList.contains('plines') && popupTableCramped(table);
+    if (cellOverflow) {
+      const grid = w.closest('.popgrid');
+      if (grid && !grid.classList.contains('pop-wide')) {
+        grid.classList.add('pop-wide');
+        cellOverflow = popupTableCramped(table);
+      }
+    }
+    if (w.scrollWidth <= w.clientWidth + 1 && !cellOverflow) continue;
+    const heads = [...table.tHead.rows[0].cells];
+    const bodies = [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])];
+    for (const body of bodies) {
+      for (const tr of body.rows) {
+        let col = 0;
+        for (const td of tr.cells) {
+          const span = td.colSpan || 1;
+          if (span > 1) td.setAttribute('data-lb', '');
+          else td.setAttribute('data-lb', heads[col] ? heads[col].textContent.trim() : '');
+          col += span;
+          if (!td.querySelector(':scope > .stackval')) {
+            const val = document.createElement('span');
+            val.className = 'stackval';
+            while (td.firstChild) val.appendChild(td.firstChild);
+            td.appendChild(val);
+          }
+        }
+      }
+    }
+    w.classList.add('stack');
+  }
+}
 function render() {
   if (inChange && ptrDown) { renderPending = true; return; }
   renderPending = false;
@@ -633,6 +772,10 @@ function render() {
   ${popZoomLayer()}
   ${S.ui.toast ? `<div class="toast" role="status">${esc(S.ui.toast)}</div>` : ''}`;
   { const tb = document.querySelector('.tabbar'), z = S.ui.textZoom || 1; if (tb) tb.style.zoom = z === 1 ? '' : String(1 / z); }   // 글자 크기를 바꿔도 아래 메뉴는 화면 폭에 딱 맞게
+  keepNumbers();
+  fitTimelineLabels();
+  stackWideTables();
+  keepNumbers();
   bind(); pinTabbar(); fitPopZoom(); fitTabLabels(); fitTabbarBox(); fitNotice(); markDropZones(); placeClock(); if (typeof ibsAfterRender === 'function') ibsAfterRender();
   document.querySelectorAll('[data-popin]').forEach(el => {
     el.focus();
@@ -8106,13 +8249,14 @@ document.addEventListener('drop', ev => {
   const im = fs.filter(isImg); if (im.length) ibImages(im); else fileRows(fs[0]).then(x => ibPlanLoaded(x)).catch(e => { S.ui.ibForm.err = e.message; render(); });
 });
 function goTop() { resetZoom(); window.scrollTo(0, 0); }
-const TEXT_SIZES = [['가-', 0.875, '작게'], ['가', 1, '보통'], ['가+', 1.125, '크게'], ['가++', 1.25, '아주 크게']];
+const TEXT_SIZES = [['가--', 0.92, '가장 작게'], ['가-', 1, '작게'], ['가', 1.1, '보통'], ['가+', 1.2, '크게'], ['가++', 1.3, '아주 크게']];   // v166: 5단계 (홀딩스앱과 같은 배율). 예전 저장값은 가장 가까운 단계로
 const nearZoom = z => TEXT_SIZES.reduce((a, b) => Math.abs(b[1] - z) < Math.abs(a[1] - z) ? b : a)[1];
 function applyTextSize(z) { S.ui.textZoom = z; document.documentElement.style.zoom = z === 1 ? '' : String(z); try { localStorage.setItem('smg-text-zoom', String(z)); } catch (e) { } if (window.__smgFitClock) window.__smgFitClock(); }
 try { const z = nearZoom(parseFloat(localStorage.getItem('smg-text-zoom') || '1') || 1); if (z !== 1) applyTextSize(z); } catch (e) { }
 function textSizeBox() {
   const z = S.ui.textZoom || 1;
-  return `<div class="fsz" role="group" aria-label="글자 크기">${TEXT_SIZES.map(([t, v, l]) => `<button type="button" class="${z === v ? 'on' : ''}" aria-pressed="${z === v}" data-tz="${v}" title="글자 ${l}" aria-label="글자 ${l}">${t}</button>`).join('')}</div>`;
+  const zi = Math.max(0, TEXT_SIZES.findIndex(x => x[1] === z));
+  return `<div class="fsz" role="group" aria-label="글자 크기 ${zi + 1}/5">${TEXT_SIZES.map(([t, v, l]) => `<button type="button" class="${z === v ? 'on' : ''}" aria-pressed="${z === v}" data-tz="${v}" title="글자 ${l}" aria-label="글자 ${l}">${t}</button>`).join('')}<span class="fsz-ind" aria-hidden="true">${zi + 1}/5</span></div>`;
 }
 // 화이트톤/블랙톤: 저장 → 다음에 열어도 유지. 상태 표시줄(맨 위) 색도 같이 (반투명 없음)
 function curTheme() { return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }

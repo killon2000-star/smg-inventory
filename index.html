@@ -262,6 +262,41 @@ h4.bizname{font-size:1.15em;display:flex;align-items:center;gap:7px}
   .ip-tw td.ip-nm{white-space:normal;word-break:keep-all;overflow-wrap:break-word;min-width:180px}
   .ip-tw .pill{white-space:nowrap;max-width:none;overflow:visible}
 }
+
+/* v166: 말줄임으로 숫자가 잘리던 홈·매출 이름은 줄을 바꿔 전부 보이게 */
+.todo .tl small{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;line-height:1.35}
+.rk .rt{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;line-height:1.35}
+.tlbar.lbl-out{overflow:visible}
+.tlbar.lbl-out>span{position:absolute;left:0;top:calc(100% + 2px);overflow:visible;text-overflow:clip;white-space:normal;word-break:keep-all;background:var(--surface);padding:0 3px;border-radius:4px;z-index:2;line-height:1.25}
+.flist .fn{word-break:keep-all;overflow-wrap:normal}
+.popgrid .popcol .src{word-break:keep-all}
+.tw.stack{overflow-x:visible}
+.tw.stack table,.tw.stack table.plines{display:block;width:100%!important;min-width:0!important}
+.tw.stack thead{display:none}
+.tw.stack tbody,.tw.stack tfoot{display:block}
+.tw.stack tr{display:block;border:1px solid var(--line);border-radius:10px;margin:0 0 8px;padding:4px 8px;background:var(--surface)}
+.tw.stack td,.tw.stack th{display:grid;grid-template-columns:minmax(4.8em,34%) minmax(0,1fr);gap:6px 10px;width:100%!important;min-width:0!important;text-align:right;overflow:visible;border-bottom:0;padding:5px 2px;align-items:center}
+.tw.stack td::before{content:attr(data-lb);text-align:left;color:var(--muted);font-weight:700;font-size:.92em}
+.tw.stack td.hide-s,.tw.stack th.hide-s{display:none!important}
+.tw.stack td[colspan]{display:block;text-align:left;font-weight:800}
+.tw.stack td[colspan]::before{content:none}
+.tw.stack td input.inp,.tw.stack td textarea.inp,.tw.stack td select.inp{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.tw.stack .fn,.tw.stack .fd{display:block;text-align:right}
+
+.tw.stack .pill{width:auto;max-width:100%;justify-self:end;white-space:nowrap}
+.tw.stack td.nowrap{white-space:nowrap!important}
+.tw.stack td.fnm{text-align:right}
+.tw.stack .fn,.tw.stack .fd{text-align:right;white-space:normal}
+.tlrow{flex-wrap:wrap}
+.tlcaps{position:sticky;left:0;flex:0 0 100%;display:flex;flex-wrap:wrap;gap:4px 8px;padding:4px 2px 6px;box-sizing:border-box}
+.tlcaps span{font-size:12px;font-weight:700;line-height:1.35;word-break:keep-all;white-space:normal;color:var(--ink)}
+.tw.stack .stackval{min-width:0;text-align:right;justify-self:end}
+.tw.stack td.fnm .stackval,.tw.stack .fn,.tw.stack .fd{text-align:right}
+.tlcaps .tlsep{color:var(--muted);font-weight:600}
+.flist .fn,.flist .fd,.tw.stack .fn,.tw.stack .fd{overflow-wrap:normal!important;word-break:keep-all!important}
+/* v166 timeline fit */
+@media (max-width:900px){.tl{min-width:0!important;width:100%!important}.tlwrap{overflow-x:auto}}
+.tlcaps{position:static;left:auto;width:100%;max-width:100%}
 </style>
 <title>온인터내셔널</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -435,7 +470,9 @@ body:not(.in-app) .kclock{display:none!important}
 .ipnote{font-size:12px;color:var(--ink-2)}
 .ipnext{display:flex;align-items:center;gap:8px;font-size:13px;border-top:1px solid var(--line-2);padding-top:8px;min-width:0}
 .ipnext + .ipnext{border-top:0;padding-top:0}
-.ipnext .t{font-weight:700;min-width:0;word-break:keep-all;line-height:1.3;overflow:hidden;text-overflow:ellipsis}
+.ipnext{flex-wrap:wrap}
+.ipnext .t{font-weight:700;flex:1 1 auto;min-width:max-content;word-break:keep-all;line-height:1.3;overflow:visible;text-overflow:clip;white-space:normal} /* v166: 다음 IP 이름이 말줄임·날짜 겹침 없이 보이게 */
+.tw.stack td,.tw.stack th,.tw.stack .stackval{word-break:keep-all;overflow-wrap:break-word}
 .ipnext .d{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
 .tlwrap{overflow-x:auto;margin:8px -4px 0;padding:0 4px}
 .tl{--tll:150px;position:relative;min-width:640px}
@@ -1578,16 +1615,54 @@ body.sched-on .pha > .chip{border-radius:8px;justify-content:center}
   body.sched-on .mcal-printlist h3{margin:0 0 8px;font-size:16px}
   body.sched-on .mcal-printlist p{margin:0 0 4px;font-size:12px;line-height:1.4}
 }
+
+/* v166: 금액·수량·날짜 숫자는 중간에서 끊기지 않게. 표는 표 안에서 가로로 이동 */
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tw table{table-layout:auto}
+.tw table:not(.plines){width:100%}
+.tw td:not(.n):not(.num):not(:has(input,select,textarea,button)),.tw th:not(.n):not(.num){min-width:5.5em}
+.popgrid table.plines{table-layout:fixed}
+.tw.stack td.fnm{grid-template-columns:minmax(0,1fr);gap:2px}
+.tw.stack td.fnm .stackval{width:100%;max-width:100%;justify-self:stretch}
+.flist .fn .nwk{max-width:100%}
+.popgrid.pop-wide{grid-template-columns:minmax(0,1fr)}
+.popgrid.pop-wide .plines th,.popgrid.pop-wide .plines td{padding-left:6px;padding-right:6px}
+@media (min-width:901px){
+  .popgrid .plines td.pl-qty input.inp{padding-left:3px;padding-right:3px;text-align:center}
+}
+.tw.stack .stackval:has(> input, > textarea, > select){width:100%}
+.popgrid .plines td,.popgrid .plines th{word-break:keep-all}
+.tw .pill{white-space:nowrap;overflow-wrap:normal}
+@media (max-width:900px){
+  .popgrid .tw table.plines{min-width:680px}
+  .popgrid table.plines col.c-name{width:24%}
+  .popgrid table.plines col.c-spec{width:17%}
+  .popgrid table.plines col.c-qty{width:9%}
+  .popgrid table.plines col.c-price{width:15%}
+  .popgrid table.plines col.c-amt{width:16%}
+  .popgrid table.plines col.c-note{width:19%}
+  .popgrid .plines textarea.inp{overflow-wrap:break-word;word-break:keep-all}
+  .popgrid{grid-template-columns:minmax(0,1fr)}
+  .popgrid .popcol input.inp,.popgrid .popcol select.inp,.popgrid .popcol textarea.inp{min-width:0;max-width:100%}
+  .popgrid .popcol .src{overflow-wrap:normal;word-break:normal}
+}
+td.n,th.n,.tw td.n,.tw th.n,.num,.cmp-num,.cmp-date,.nwk{white-space:nowrap!important;overflow-wrap:normal!important;word-break:keep-all!important;overflow:visible;text-overflow:clip;font-variant-numeric:tabular-nums}
+td.n,th.n,.tw td.n,.tw th.n{text-align:right}
+.tw td.nowrap,.tw th.nowrap{white-space:nowrap!important;overflow-wrap:normal!important}
+.nwk{display:inline;max-width:none}
+.fsz .fsz-ind{display:inline-flex;align-items:center;justify-content:center;min-width:2.6em;padding:0 8px;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;border-left:1px solid #3a3a40;color:#d8d8dc}
+:root[data-theme="light"] .fsz .fsz-ind{border-left-color:#d4d4da;color:var(--ink-2)}
+.setrow .fsz .fsz-ind{border-left-color:var(--line);color:var(--ink)}
 </style>
 </head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<link rel="stylesheet" href="barcode.css?v=165">
-<script defer src="barcode.js?v=165"></script>
-<script defer src="firebase.js?v=165"></script>
-<script defer src="app.js?v=165"></script>
+<link rel="stylesheet" href="barcode.css?v=166">
+<script defer src="barcode.js?v=166"></script>
+<script defer src="firebase.js?v=166"></script>
+<script defer src="app.js?v=166"></script>
 <script defer src="ibsched.js?v=151"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
