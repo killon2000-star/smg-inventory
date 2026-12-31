@@ -904,40 +904,24 @@ function makeThreeTabRows(grid) {
   const rows = [...grid.querySelectorAll(':scope > .trow')];
   const buttons = [...grid.querySelectorAll('button')];
   grid._originalTabs = { rows, children: rows.map(r => [...r.childNodes]), cols: grid.style.getPropertyValue('--tcols') };
-  const cols = Math.ceil(buttons.length / 3);
   const admin = buttons.find(b => b.dataset.nav === 'admin');
   const more = buttons.find(b => b.dataset.nav === 'more');
   const rest = buttons.filter(b => b !== admin && b !== more);
-  const slots = [0, 1, 2].map(() => Array(cols).fill(null));
-  if (admin) slots[0][cols - 1] = admin;
-  if (more) slots[2][cols - 1] = more;
-  // 빈칸이 생기면 마지막 줄의 설정 바로 앞에 두어 각 칸의 크기를 같게 유지
-  const capacity = [cols - (admin ? 1 : 0), cols, cols - (more ? 1 : 0)];
-  // 먼저 버튼을 가능한 한 고르게 나눔
-  const total = rest.length;
-  let sizes = [0, 0, 0];
-  for (let i = 0; i < total; i++) {
-    let k = 0;
-    for (let j = 1; j < 3; j++) {
-      const a = sizes[k] + ((k === 0 && admin) || (k === 2 && more) ? 1 : 0);
-      const b = sizes[j] + ((j === 0 && admin) || (j === 2 && more) ? 1 : 0);
-      if (sizes[k] >= capacity[k] || (sizes[j] < capacity[j] && b < a)) k = j;
-    }
-    sizes[k]++;
-  }
+  // 20개면 7/7/6. 빈칸 없이 각 줄의 버튼을 같은 너비로 화면 전체에 채움
+  const sizes = [0, 1, 2].map(r => Math.floor(buttons.length / 3) + (r < buttons.length % 3 ? 1 : 0));
   let at = 0;
-  for (let r = 0; r < 3; r++) for (let c = 0; c < sizes[r]; c++) slots[r][c] = rest[at++];
-  const next = slots.map(slot => {
+  const next = sizes.map((size, r) => {
+    const last = r === 0 && admin ? admin : r === 2 && more ? more : null;
+    const count = size - (last ? 1 : 0);
     const row = document.createElement('div'); row.className = 'trow';
-    for (const b of slot) {
-      if (b) row.appendChild(b);
-      else { const gap = document.createElement('span'); gap.className = 'tgap'; gap.setAttribute('aria-hidden', 'true'); row.appendChild(gap); }
-    }
+    row.append(...rest.slice(at, at + count)); at += count;
+    if (last) row.appendChild(last);
+    row.style.setProperty('--tcols', String(Math.max(1, size)));
     return row;
   });
   grid.replaceChildren(...next);
   grid.classList.add('three');
-  grid.style.setProperty('--tcols', String(cols));
+  grid.style.setProperty('--tcols', String(Math.ceil(buttons.length / 3)));
   grid.style.maxWidth = '';
 }
 function fitTabLabels() {
@@ -1021,11 +1005,10 @@ function tabbar(nav) {
   const pullInNav = nav.some(n => n.id === 'pull');
   const btn = (x, i, row) => { const tab = x.id === 'more' ? ['설정', 'more'] : (TAB[x.id] || [x.t || x.id, 'box']); const t = stockFloor() && x.t ? x.t : tab[0]; const ic2 = tab[1];
     return `<button data-nav="${x.id}" aria-label="${esc(t)}" class="${S.view === x.id || (!pullInNav && x.id === 'products' && S.view === 'pull') ? 'on' : ''}${i && (!row[i - 1] || row[i - 1].g !== x.g) ? ' gs' : ''}">${ic(ic2, 18)}<span data-label="${esc(t)}">${tabLabelHTML(t)}</span>${x.id === 'admin' && pendingN ? `<b class="tcnt">${pendingN}</b>` : ''}</button>`; };
-  // 11/4 대표: 간격 맞추기 → 두 줄 모두 같은 칸 너비. 짧은 줄은 관리 앞에 빈칸을 둬서 관리가 설정 바로 위에 오게
+  // 각 줄을 빈칸 없이 같은 너비의 버튼으로 채움. 관리와 설정은 각 줄의 오른쪽 끝
   const cols = Math.max(...rows.map(r => r.length));
-  rows.forEach(r => { while (r.length < cols) { const k = r.findIndex(x => x && x.id === 'admin'); r.splice(k >= 0 ? k : r.length, 0, null); } });
-  const cell = (x, i, row) => x ? btn(x, i, row) : '<span class="tgap" aria-hidden="true"></span>';
-  return `<div class="tabgrid ${rows.length > 1 ? 'two' : ''}" style="--tcols:${cols}">` + rows.map(r => `<div class="trow">${r.map(cell).join('')}</div>`).join('') + '</div>';
+  const cell = (x, i, row) => btn(x, i, row);
+  return `<div class="tabgrid ${rows.length > 1 ? 'two' : ''}" style="--tcols:${cols}">` + rows.map(r => `<div class="trow" style="--tcols:${Math.max(1,r.length)}">${r.map(cell).join('')}</div>`).join('') + '</div>';
 }
 function applyStoreOrder(order) {
   if (!Array.isArray(order) || !order.length) return;
