@@ -8470,3 +8470,82 @@ addEventListener('storage', e => {
 start();
 })();
 
+
+/* v167: 상단 바 배율 상한 (휴대폰 폭에서만) + 누르는 높이 44px 유지 */
+(function(){
+  function fitTop(){
+    const root=document.documentElement;
+    const z=parseFloat(getComputedStyle(root).zoom)||1;
+    const top=document.querySelector('.top');
+    if(!top){ root.style.removeProperty('--hz'); root.style.removeProperty('--tap'); return; }
+    if(innerWidth>900){ root.style.removeProperty('--hz'); if(z<1) root.style.setProperty('--tap', (44/z).toFixed(2)+'px'); else root.style.removeProperty('--tap'); return; }
+    const hz = z>1 ? 1/z : 1;
+    root.style.setProperty('--hz', hz.toFixed(4));
+    const eff=z*hz;
+    root.style.setProperty('--tap', (44/eff).toFixed(2)+'px');
+  }
+  window.__fitTop=fitTop;
+  addEventListener('resize', fitTop);
+  document.addEventListener('click', ()=>setTimeout(fitTop,0), true);
+  const start=()=>{ const app=document.getElementById('app'); if(app) new MutationObserver(()=>fitTop()).observe(app,{childList:true}); fitTop(); };
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
+  setTimeout(fitTop, 500);
+})();
+
+/* v167: 매출 TOP 15 IP 이름이 두 줄이면 글자를 조금씩 줄여 한 줄로 */
+(function(){
+  function fitIp(){
+    for(const td of document.querySelectorAll('.top15-table td.ipcol')){
+      td.style.fontSize='';
+      if(!td.offsetParent && getComputedStyle(td).display==='none') continue;
+      let fs=parseFloat(getComputedStyle(td).fontSize)||13;
+      let guard=0;
+      while(td.scrollWidth>td.clientWidth+1 && fs>10 && guard<12){ fs-=0.5; td.style.fontSize=fs+'px'; guard++; }
+    }
+  }
+  window.__fitIp=fitIp;
+  addEventListener('resize', ()=>setTimeout(fitIp,0));
+  const start=()=>{ const app=document.getElementById('app'); if(app) new MutationObserver(()=>fitIp()).observe(app,{childList:true,subtree:true}); fitIp(); };
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+
+/* v167: 상단 매장 이름이 칸보다 길면 글자를 조금씩 줄여 잘리지 않게 (최소 11px) */
+(function(){
+  function fitStore(){
+    const nm=document.querySelector('.top .store-btn .nm'); if(!nm) return;
+    nm.style.fontSize='';
+    let fs=parseFloat(getComputedStyle(nm).fontSize)||16, guard=0;
+    while(nm.scrollWidth>nm.clientWidth+1 && fs>11 && guard<12){ fs-=0.5; nm.style.fontSize=fs+'px'; guard++; }
+  }
+  window.__fitStore=fitStore;
+  addEventListener('resize', ()=>setTimeout(fitStore,0));
+  document.addEventListener('click', ()=>setTimeout(fitStore,50), true);
+  const start=()=>{ const app=document.getElementById('app'); if(app) new MutationObserver(()=>fitStore()).observe(app,{childList:true}); fitStore(); };
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
+  setTimeout(fitStore, 600);
+})();
+
+/* v167: 넓은 화면 제목 줄 — 제목·버튼들·'이전'이 한 줄에 다 안 들어가면 '이전'은 제목 오른쪽, 버튼들은 아래 줄 오른쪽으로 */
+(function(){
+  let busy=false;
+  function fitPh(){
+    if(busy) return; busy=true;
+    try{
+      for(const ph of document.querySelectorAll('#page .ph')){
+        ph.classList.remove('ph-tight');
+        if(innerWidth<=900) continue;
+        const pht=ph.querySelector(':scope > .pht'), pha=ph.querySelector(':scope > .pha'), bk=ph.querySelector(':scope > .back-btn');
+        if(!pht||!pha||!bk) continue;
+        const h1=pht.querySelector('h1');
+        const need=Math.max(260, h1?Math.min(h1.scrollWidth, 420):0);
+        const gap=12;
+        if(need + pha.getBoundingClientRect().width + bk.getBoundingClientRect().width + gap*2 > ph.clientWidth+1) ph.classList.add('ph-tight');
+      }
+    } finally { busy=false; }
+  }
+  window.__fitPh=fitPh;
+  addEventListener('resize', ()=>setTimeout(fitPh,0));
+  const start=()=>{ const app=document.getElementById('app'); if(app) new MutationObserver(()=>fitPh()).observe(app,{childList:true,subtree:true}); fitPh(); };
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
+  setTimeout(fitPh, 700);
+})();

@@ -1653,6 +1653,122 @@ td.n,th.n,.tw td.n,.tw th.n{text-align:right}
 .fsz .fsz-ind{display:inline-flex;align-items:center;justify-content:center;min-width:2.6em;padding:0 8px;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;border-left:1px solid #3a3a40;color:#d8d8dc}
 :root[data-theme="light"] .fsz .fsz-ind{border-left-color:#d4d4da;color:var(--ink-2)}
 .setrow .fsz .fsz-ind{border-left-color:var(--line);color:var(--ink)}
+
+/* v167 local: 브라우저 확대 때 매출 TOP 15 금액 잘림, 월간 일정 제목 세로쓰기·공지 겹침 */
+@media (min-width:700px) and (max-width:1199px){
+  .top15-wrap{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-height:720px) and (min-width:700px){
+  body.sched-on .top{height:auto;min-height:0;padding-bottom:18px}
+  body.sched-on .notice{height:auto;min-height:34px;padding-block:6px}
+  body.sched-on .ph{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:8px;row-gap:8px}
+  body.sched-on .ph .sp{display:none}
+  body.sched-on .ph h1{white-space:nowrap}
+  body.sched-on .ph .pht{grid-column:1;grid-row:1;min-width:0}
+  body.sched-on .ph .pha{grid-column:2;grid-row:1}
+  body.sched-on .ph .back-btn{grid-column:3;grid-row:1;margin-left:0}
+}
+@media (max-height:720px) and (min-width:700px) and (max-width:900px){
+  body.sched-on .ph{grid-template-columns:minmax(0,1fr) auto}
+  body.sched-on .ph .back-btn{grid-column:2;grid-row:1}
+  body.sched-on .ph .pha{grid-column:1 / -1;grid-row:2;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:8px}
+  body.sched-on .ph .pha > *{width:100%;justify-content:center}
+}
+
+/* v167: 아이폰 상단 바 축소 (방안 A) — 3줄 압축, 상단 바 배율 상한, 휴대폰은 공지 배지만 */
+@media (max-width:900px){
+  .top{zoom:var(--hz,1);display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"logo logo who" "store store notice" "tools tools tools";align-items:center;gap:6px 8px;padding-block:6px}
+  #app .top .logo-btn{grid-area:logo;justify-self:start;min-height:var(--tap,44px)}
+  #app .top .store-btn{grid-area:store;min-height:var(--tap,44px);padding:4px 6px;justify-self:start;max-width:100%;min-width:0;border:1px solid transparent}
+  .top .store-btn .nm{white-space:nowrap}
+  .top .who{grid-area:who;justify-self:end}
+  #app .top .me-btn{min-height:var(--tap,44px)}
+  .top .notice,.top .sp{grid-area:notice;height:var(--tap,44px);margin:0;width:auto;justify-self:end;flex:none;padding:0 6px;min-width:calc(var(--tap,44px) + 22px);justify-content:center;border-radius:10px}
+  .top .notice{border:1.5px solid #6b6b75;background:#1b1b1f}
+  .top .notice.empty{border-style:solid;border-color:#6b6b75}
+  .top .notice .nt-tx,.top .notice .nt-more{display:none}
+  .top .notice .nt-ic{font-size:13px;padding:4px 10px;border-radius:8px}
+  .top .htools{grid-area:tools;display:flex;flex-wrap:nowrap;justify-content:space-between;align-items:center;gap:6px;width:100%}
+  .top .fsz-ind{display:none}
+  #app .top .fsz button,#app .top .tone button{min-height:var(--tap,44px);padding:0 8px;min-width:var(--tap,44px)}
+}
+@media (max-width:900px){:root[data-theme="light"] .top .notice{border-color:#8a8a94;background:#f4f4f6}}
+
+/* v167: 큰 화면에서 본문 최대 폭 가운데 정렬, 늘어진 등록·이동·업로드 버튼은 글자 길이 폭 */
+@media (min-width:1600px){
+  .page{max-width:1440px;margin-inline:auto}
+}
+@media (min-width:1600px){
+  .actpair,.dirpair{display:flex;justify-content:flex-start;width:auto}
+  .actpair>.btn,.dirpair>.dirbtn{width:auto;min-width:240px;padding-inline:28px;flex:none}
+  .toss-cta .btn{width:auto;min-width:240px;padding-inline:28px}
+  .scanpair .btn{flex:0 0 auto;min-width:200px;padding-inline:24px}
+  .ibs-go{width:auto;min-width:240px;padding-inline:28px}
+}
+.top15-table .ipcol{white-space:nowrap}
+
+/* v167: 제목 줄 — 부제가 길어도 '이전' 버튼이 오른쪽 같은 줄에 있게 (넓은 화면) */
+@media (min-width:901px){
+  .ph{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px}
+  .ph .sp{display:none}
+  .ph .pht{flex:1 1 260px;min-width:min(100%,260px);order:1}
+  .ph .pha{flex:0 1 auto;order:2;margin-left:auto}
+  .ph .back-btn{flex:none;order:3;margin-left:0}
+  .ph:not(:has(.pha)) .back-btn{margin-left:auto}
+  /* 제목 옆에 버튼들이 다 못 들어가면: '이전'은 제목 오른쪽 같은 줄, 나머지 버튼은 그 아래 오른쪽 줄 */
+  .ph:has(> .back-btn):has(.pha){display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end}
+  .ph:has(> .back-btn):has(.pha) .pht{grid-column:1;grid-row:1}
+  .ph:has(> .back-btn):has(.pha) .pha{grid-column:2;grid-row:1}
+  .ph:has(> .back-btn):has(.pha) .back-btn{grid-column:3;grid-row:1}
+  .ph:has(> .back-btn):has(.pha).ph-tight .back-btn{grid-column:2 / 4;grid-row:1;justify-self:end}
+  .ph:has(> .back-btn):has(.pha).ph-tight .pha{grid-column:1 / 4;grid-row:2;justify-self:end;margin-left:0}
+}
+
+/* v167: 글자 1단계에서 상단 버튼이 40.5px로 줄던 것 — 태블릿 가로·PC 폭에서도 누르는 높이 44px 유지 (터치 기기) */
+@media (pointer:coarse) and (min-width:901px){
+  #app .top button:not(.x){min-height:var(--tap,44px)}
+  #app .top .fsz button,#app .top .tone button{min-width:var(--tap,44px)}
+}
+
+/* v167: 태블릿 가로 큰 글자에서 상단 매장 이름이 잘리던 것 — 한 줄에 안 들어가면 두 줄로 (글자 크기 유지) */
+@media (min-width:901px){
+  .top .store-btn .nm{white-space:normal;word-break:keep-all;line-height:1.15}
+}
+
+/* v167: 글자 1단계(0.92배)에서 누르는 버튼이 40.5px로 줄던 것 — 터치 기기에서 보이는 높이 44px 유지 */
+@media (pointer:coarse){
+  #app button:not(.x),#app select,#app input:not([type=checkbox]):not([type=radio]):not([type=file]),#app a[href]{min-height:var(--tap,44px)}
+  #app .seg button,#app .fseg button,#app .tabs button{min-height:var(--tap,44px)}
+  #app .rolebtn,#app .chip,#app .sbtn,#app .back-btn,#app .schip{min-height:var(--tap,44px)}
+}
+
+/* v167: 휴대폰 제목 아래 설명 글이 낱말 중간에서 끊기던 것 — 낱말 단위로 줄바꿈 */
+.ph .sub,.ph h1{word-break:keep-all;overflow-wrap:break-word}
+
+/* v167: 휴대폰 제목 줄 — '이전'은 제목 오른쪽에, 설명 글은 그 아래 전체 폭으로 (좁은 칸에서 여러 줄로 끊기던 것) */
+@media (max-width:900px){
+  .ph:has(> .back-btn){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;row-gap:6px}
+  .ph:has(> .back-btn) .pht{display:contents}
+  .ph:has(> .back-btn) .pht h1{grid-column:1;grid-row:1;min-width:0;padding-right:0}
+  .ph:has(> .back-btn) > .back-btn{position:static;grid-column:2;grid-row:1;justify-self:end}
+  .ph:has(> .back-btn) .pht .sub{grid-column:1 / -1;grid-row:2}
+  .ph:has(> .back-btn) .sp{display:none}
+  .ph:has(> .back-btn) .pha{grid-column:1 / -1;grid-row:3}
+  .ph:has(> .back-btn) .pht{padding-right:0}
+}
+
+/* v167: 휴대폰 월간 일정 — 기존 규칙이 '이전'을 제목 위에 띄워 두어 아래 월 버튼(다음 달·인쇄)과 겹치던 것. 제목 오른쪽 같은 줄로 */
+@media (max-width:900px){
+  body.sched-on .ph:has(> .back-btn) > .back-btn{position:static;grid-column:2;grid-row:1;justify-self:end;margin-left:0}
+  body.sched-on .ph:has(> .back-btn) .pht{padding-right:0;min-height:0}
+}
+/* v167: 월간 일정 안내 글이 낱말 중간에서 끊기던 것(올리세/요) */
+.mcal-top .src,.mcal .src{word-break:keep-all;overflow-wrap:break-word}
+
+/* v167: 낮은 화면(브라우저 확대 등) 휴대폰 배치에서 월간 일정 맨 아래 '일정 파일 올리기'가 하단 메뉴에 가려 끝까지 스크롤해도 안 보이던 것 */
+@media (max-width:900px) and (max-height:720px){
+  body.sched-on main{padding-bottom:calc(var(--dockh, 140px) + 16px)}
+}
 </style>
 </head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
