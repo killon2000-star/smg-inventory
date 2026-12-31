@@ -812,13 +812,13 @@ function fitNotice() {
   let f = parseFloat(getComputedStyle(tx).fontSize) || 14, n = 0;
   while (tx.clientWidth > 0 && tx.scrollWidth > tx.clientWidth && f > 10 && n < 12) { f -= 0.5; tx.style.fontSize = f + 'px'; n++; }
 }
-const TAB_SPLIT = { 'IP현황': ['IP', '현황'], '팝업상품': ['팝업', '상품'], '팝업비용': ['팝업', '비용'], '월간일정': ['월간', '일정'], '입고확인': ['입고', '확인'], '상품이동': ['상품', '이동'], '직원 등록': ['직원', '등록'], '올린 기록': ['올린', '기록'], '입출고': ['입출', '고'], '사업부': ['사업', '부'], '콜라보': ['콜라', '보'], '현재 수량': ['현재', '수량'] };
+const TAB_SPLIT = { '팝업상품': ['팝업', '상품'], '팝업비용': ['팝업', '비용'], '월간일정': ['월간', '일정'], '입고확인': ['입고', '확인'], '상품이동': ['상품', '이동'], '직원 등록': ['직원', '등록'], '올린 기록': ['올린', '기록'], '현재 수량': ['현재', '수량'] };
 function tabLabelHTML(t) {
   const parts = TAB_SPLIT[t];
-  if (!parts) return esc(t);
+  if (!parts) return '<i class="tabln">' + esc(t) + '</i>';
   return parts.map(x => '<i class="tabln">' + esc(x) + '</i>').join('<i class="tabln-space">' + (t.includes(' ') ? ' ' : '') + '</i>');
 }
-// 아래 메뉴 글씨: 긴 이름은 두 줄로 나누고, 모든 칸을 같은 글자 크기로 맞춤
+// 아래 메뉴: 자연스러운 경계에서만 두 줄로 나눔. 한 줄의 모든 메뉴는 같은 글자 크기
 function fitTabLabels() {
   const bar = document.querySelector('.tabbar'); if (!bar) return;
   const spans = [...bar.querySelectorAll('button > span')];
@@ -827,14 +827,14 @@ function fitTabLabels() {
   bar.style.setProperty('--tz', String(z));
   for (const sp of spans) {
     sp.style.fontSize = '';
-    const key = sp.dataset.label || '';
-    sp.classList.toggle('split', !!sp.querySelector('.tabln') && (key.replace(/ /g, '').length >= 4 || key === '현재 수량'));
+    sp.style.letterSpacing = '';
+    sp.classList.toggle('split', !!TAB_SPLIT[sp.dataset.label || '']);
   }
   if (!matchMedia('(max-width: 900px)').matches || !bar.getClientRects().length) return;
   const tooWide = sp => {
     const br = sp.closest('button').getBoundingClientRect();
     if (!br.width) return false;
-    const pad = br.width >= 46 ? 5 : 1.5;
+    const pad = br.width >= 46 ? 5 : 2;
     const walker = document.createTreeWalker(sp, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode())) {
@@ -844,16 +844,17 @@ function fitTabLabels() {
     }
     return false;
   };
-  // 긴 이름은 두 줄로 유지. 세 글자 메뉴도 칸보다 넓으면 모든 단계에서 일관되게 두 줄로 나눔
-  for (const sp of spans) {
-    if (!sp.querySelector('.tabln') || sp.classList.contains('split')) continue;
-    if (sp.closest('button').getBoundingClientRect().width < 46 || tooWide(sp)) sp.classList.add('split');
-  }
-  let f = parseFloat(getComputedStyle(spans[0]).fontSize) || 14;
-  let n = 0;
-  while (n < 30 && spans.some(tooWide) && f > 9) {
-    f -= 0.5; n++;
-    for (const sp of spans) sp.style.fontSize = f + 'px';
+  for (const row of bar.querySelectorAll('.trow')) {
+    const items = [...row.querySelectorAll('button > span')];
+    if (!items.length) continue;
+    // 자간을 먼저 줄이고, 그래도 넘치면 그 줄 전체의 글씨를 같은 크기로 줄임
+    if (items.some(tooWide)) for (const sp of items) sp.style.letterSpacing = '-.08em';
+    let f = parseFloat(getComputedStyle(items[0]).fontSize) || 12;
+    let n = 0;
+    while (n < 60 && items.some(tooWide) && f > 8) {
+      f -= 0.25; n++;
+      for (const sp of items) sp.style.fontSize = f + 'px';
+    }
   }
 }
 function fitTabbarBox() {
@@ -8201,6 +8202,12 @@ const KR_HOLIDAYS = {
   const fit = () => {   // 칸의 실제 안쪽 폭에 '00:00:00'이 96%를 넘지 않게. 폰에서는 한 줄로만 두고 메뉴를 가리지 않게 키우지 않는다
     const sp = q('.kt span'), box = q('.kt');
     if (!sp || !box) return;
+    {
+      const compact = matchMedia('(max-width: 900px)').matches;
+      const z = parseFloat(document.documentElement.style.zoom) || 1;
+      const want = compact && z !== 1 ? String(1 / z) : '';
+      if (el.style.zoom !== want) el.style.zoom = want;
+    }
     if (!probe.parentNode) (document.body || el).appendChild(probe);
     const phone = matchMedia('(max-width: 900px)').matches;
     const limit = box.clientWidth * (phone ? 0.98 : 0.96);
@@ -8218,7 +8225,7 @@ const KR_HOLIDAYS = {
       probe.style.fontSize = size.toFixed(2) + 'px';
       guard++;
     }
-    if (phone) size = Math.min(size, 22);
+    if (phone) size = Math.min(size, 14);
     sp.style.fontSize = size.toFixed(2) + 'px';
     if (phone) {
       let n = 0;

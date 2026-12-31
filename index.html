@@ -1854,6 +1854,40 @@ body.sched-on #app #page .ph .pha > .btn,body.sched-on #app #page .ph .pha > .ch
   #app .tabbar .trow button svg{display:none}
 }
 #app .mcal-phday.is-today .mcal-phtop > b{box-sizing:border-box;flex:none;width:auto;min-width:1.8em;max-width:100%;height:1.6em;padding:0 .35em;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;line-height:1}
+
+/* v167 A3: 휴대폰 날짜·시계 줄을 30px 한 줄로 줄임 */
+@media (max-width:900px){
+  #app .phonedock .kclock{box-sizing:border-box;width:100%;min-height:0;height:30px;max-height:30px;padding:0 max(10px,env(safe-area-inset-right,0px)) 0 max(10px,env(safe-area-inset-left,0px));
+    flex-direction:row;flex-wrap:nowrap;align-items:center;gap:6px;line-height:1}
+  #app .phonedock .kclock .kr1{gap:5px;align-items:center;flex:0 0 auto}
+  #app .phonedock .kclock .kd,#app .phonedock .kclock .kw{font-size:12px;line-height:1}
+  #app .phonedock .kclock .kt{margin:0;flex:1 1 auto;text-align:right;line-height:1}
+  #app .phonedock .kclock .kt span{font-size:14px!important;line-height:1;font-weight:700}
+  #app .phonedock .kclock .kh{font-size:11px;line-height:1;max-width:25%;overflow:hidden;text-overflow:ellipsis}
+  #app .phonedock .kclock .kr2{width:auto;flex:0 0 auto;font-size:11px;line-height:1}
+  #app .phonedock .kclock .kk{font-size:11px;line-height:1}
+}
+
+/* v167 A3: 월간 일정의 이전 버튼과 월 이동 버튼을 같은 모양·같은 글자로 */
+body.sched-on #app #page .ph .pha > .btn,
+body.sched-on #app #page .ph .pha > .chip,
+body.sched-on #app #page .ph > .back-btn{
+  font-family:inherit;font-size:14px;font-weight:600;letter-spacing:normal;line-height:1.2;
+  box-sizing:border-box;border-width:1px;border-style:solid;border-radius:8px;box-shadow:none;
+  align-items:center;justify-content:center;padding:0 2px}
+body.sched-on #app #page .ph > .back-btn{background:var(--surface);border-color:var(--red);color:var(--red-ink);gap:4px}
+body.sched-on #app #page .ph > .back-btn:hover{background:var(--green-tint);border-color:var(--red);color:var(--red-ink)}
+body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2px}
+@media (min-width:901px){
+  body.sched-on #app #page .ph .pha > .btn,
+  body.sched-on #app #page .ph .pha > .chip,
+  body.sched-on #app #page .ph > .back-btn{padding:0 12px}
+}
+@media (max-width:699px){
+  #app .phonedock .tabbar{padding-left:max(2px,env(safe-area-inset-left,0px));padding-right:max(2px,env(safe-area-inset-right,0px))}
+  #app .tabbar .trow{column-gap:2px}
+  #app .tabbar .trow button svg{width:calc(11px * var(--tz,1));height:calc(11px * var(--tz,1))}
+}
 </style>
 </head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
