@@ -1888,8 +1888,202 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
   #app .tabbar .trow{column-gap:2px}
   #app .tabbar .trow button svg{width:calc(11px * var(--tz,1));height:calc(11px * var(--tz,1))}
 }
+
+/* 제작자 표시: 휴대폰·태블릿은 기존 시계 줄 오른쪽, 큰 화면은 본문 아래 전용 줄 */
+#creator-credit{display:none!important}
+@media screen{
+  html body #creator-credit{
+    display:flex!important;align-items:center;justify-content:flex-end;box-sizing:border-box;
+    position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:calc(18px + env(safe-area-inset-bottom,0px));
+    min-width:0;min-height:0;margin:0;padding:0 max(12px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) 12px;
+    background:var(--bg,#F2F2F3);color:#696972;-webkit-text-fill-color:currentColor;
+    font-family:inherit;font-size:10px;font-weight:400;line-height:1;letter-spacing:0;
+    text-align:right;white-space:nowrap;border:0;border-radius:0;box-shadow:none;outline:none;
+    z-index:100;pointer-events:none!important;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:default;
+  }
+  html[data-theme="dark"] body #creator-credit{color:#9b9ba5}
+  html body #app .phonedock .kclock > #creator-credit{
+    position:static;flex:0 0 auto;width:auto;height:auto;zoom:1!important;padding:0;margin:0 0 0 6px;
+    background:transparent;color:#a0a0aa;
+  }
+  body.creator-footer:not(.creator-mobile-modal){padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))!important}
+  body.creator-footer .ov,
+  body.creator-footer .popzoom,
+  body.creator-footer .bc-ov{bottom:calc(18px / var(--creator-scale,1) + env(safe-area-inset-bottom,0px))}
+  body.creator-footer .ibs-sheet,
+  body.creator-footer .ibs-conf{
+    bottom:calc(18px / var(--creator-scale,1) + env(safe-area-inset-bottom,0px));
+    max-height:calc(86% - 18px / var(--creator-scale,1));
+  }
+  body.creator-footer .toast{bottom:calc(var(--dockh,var(--tabh,0px)) + 16px + 18px / var(--creator-scale,1))}
+  @media (min-width:901px){
+    body.creator-footer:has(.popzoom) > .kclock{visibility:hidden}
+  }
+  html body.creator-footer #creator-credit.popzoom-credit{background:#000;color:#9b9ba5}
+  @media (min-width:960px){
+    body.creator-footer.sched-on #app main{padding-bottom:calc(12px + 18px / var(--creator-scale,1))}
+    body.creator-footer.sched-on #app main{box-sizing:border-box}
+  }
+  @media (max-width:900px){
+    body.creator-footer:not(.creator-mobile-modal) .phonedock{bottom:calc(18px / var(--creator-scale,1) + env(safe-area-inset-bottom,0px))}
+    body.creator-footer:not(.creator-mobile-modal) .cntregbar{bottom:calc(var(--dockh,140px) + 18px / var(--creator-scale,1) + env(safe-area-inset-bottom,0px))}
+    body.creator-footer:not(.creator-mobile-modal) #app main{padding-bottom:calc(var(--dockh,140px) + 16px + 18px / var(--creator-scale,1))}
+  }
+}
+@media screen and (max-width:900px) and (min-height:521px){
+  #app .phonedock .kclock .kh{flex:0 1 auto;min-width:0}
+  #app .phonedock .kclock .kt{flex:1 1 0;min-width:0}
+  #app .phonedock .kclock.credit-tight{gap:3px}
+  #app .phonedock .kclock.credit-tight .kr1{gap:3px}
+  #app .phonedock .kclock.credit-tight > #creator-credit{margin-left:2px}
+  #app .phonedock .kclock.abroad .kr2{padding-left:3px;box-sizing:content-box}
+}
+@media print{
+  html body #creator-credit{display:none!important}
+  body.creator-footer{padding-bottom:0!important}
+  html body #app{clip-path:none!important}
+}
 </style>
 </head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
+<div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
+<script>
+(function(){
+  const credit=document.getElementById('creator-credit'),root=document.documentElement;
+  let queued=false,printing=false;
+  function setStyle(el,k,v){if(el && el.style.getPropertyValue(k)!==v){if(v)el.style.setProperty(k,v);else el.style.removeProperty(k);}}
+  function toggle(el,k,v){if(el.classList.contains(k)!==v)el.classList.toggle(k,v);}
+  function visible(e){return !!e && e.getClientRects().length>0 && getComputedStyle(e).display!=='none' && getComputedStyle(e).visibility!=='hidden';}
+
+  function fitClockCredit(clock){
+    const kw=clock.querySelector('.kw'),kt=clock.querySelector('.kt'),time=clock.querySelector('.kt span'),kh=clock.querySelector('.kh');
+    if(!kw||!kt||!time)return;
+    const current=kw.textContent;
+    const full=current.length===1 && kw.dataset.full && kw.dataset.full.slice(0,1)===current ? kw.dataset.full : current;
+    if(current!==full)kw.textContent=full;
+    toggle(clock,'credit-tight',false);
+    setStyle(kh,'max-width','');
+    const timeWidth=()=>Math.max(time.getBoundingClientRect().width,minimumTimeWidth(time));
+    const overflow=()=>kt.getBoundingClientRect().width+0.5<timeWidth()+2 || clock.scrollWidth>clock.clientWidth+1;
+    if(!overflow())return;
+    toggle(clock,'credit-tight',true);
+    if(!overflow())return;
+    if(full.endsWith('요일')){
+      kw.dataset.full=full;
+      kw.textContent=full.slice(0,1);
+    }
+    if(!overflow())return;
+    if(visible(kh)){
+      const missing=timeWidth()-kt.getBoundingClientRect().width;
+      setStyle(kh,'max-width',Math.max(20,Math.floor(kh.getBoundingClientRect().width-missing-1))+'px');
+    }
+  }
+  let measure;
+  function minimumTimeWidth(time){
+    const c=getComputedStyle(time);
+    if(!measure)measure=document.createElement('canvas').getContext('2d');
+    measure.font=c.fontWeight+' '+c.fontSize+' '+c.fontFamily;
+    const scale=(parseFloat(root.style.zoom)||1)*(parseFloat(getComputedStyle(document.body).zoom)||1)*
+      (parseFloat(time.closest('.kclock').style.zoom)||1);
+    return measure.measureText('00:00:00').width*scale;
+  }
+
+  function clip(){
+    const app=document.getElementById('app');
+    if(!app)return;
+    let value='';
+    if(document.body.classList.contains('creator-footer') && !printing){
+      const desktop=innerWidth>900 && document.body.classList.contains('in-app');
+      const side=app.querySelector('.side');
+      let left=desktop && visible(side)?side.getBoundingClientRect().right:0;
+      if(left){
+        // Preserve the left clock unless an open full-screen layer covers that area.
+        if(visible(app.querySelector('.popzoom')) || visible(document.querySelector('.popzoom')))left=0;
+        for(const drawer of document.querySelectorAll('.ov .dr')){
+          if(visible(drawer) && drawer.getBoundingClientRect().left<left-1)left=0;
+        }
+      }
+      // The credit's own zoom cancels the page zoom, so its offsets are screen pixels.
+      setStyle(credit,'left',left?left.toFixed(2)+'px':'');
+      const r=app.getBoundingClientRect();
+      const footer=credit.getBoundingClientRect();
+      if(r.height>0 && footer.height>0 && r.bottom>footer.top+0.5){
+        const scale=app.offsetHeight?r.height/app.offsetHeight:1;
+        const y=((footer.top-r.top)/scale).toFixed(2)+'px';
+        if(left){
+          const x=((left-r.left)/scale).toFixed(2)+'px';
+          value='polygon(-10000px -10000px,calc(100% + 10000px) -10000px,calc(100% + 10000px) '+y+','+x+' '+y+','+x+' calc(100% + 10000px),-10000px calc(100% + 10000px))';
+        }else{
+          value='inset(-10000px -10000px '+Math.max(0,(r.bottom-footer.top)/scale).toFixed(2)+'px -10000px)';
+        }
+      }
+    }
+    setStyle(app,'clip-path',value);
+  }
+
+  function sync(){
+    const clock=window.__smgClock || document.querySelector('.kclock');
+    const dock=document.querySelector('#app .phonedock');
+    const mobile=matchMedia('(max-width:900px)').matches;
+    const clockAvailable=mobile && document.body.classList.contains('in-app') && !!dock && !!clock && clock.parentElement===dock && visible(clock);
+    const modal=mobile && clockAvailable && [...document.querySelectorAll('.ov,.popzoom,.bc-ov,.ibs-sheet,.ibs-conf')].some(visible);
+    const inClock=clockAvailable && !modal;
+    const parent=inClock?clock:document.body;
+    toggle(document.body,'creator-mobile-modal',!!modal);
+    if(inClock)setStyle(credit,'left','');
+    if(credit.parentElement!==parent)parent.appendChild(credit);
+    const tz=parseFloat(root.style.zoom)||1;
+    const z=tz*(parseFloat(getComputedStyle(document.body).zoom)||1);
+    const steps=[0.92,1,1.1,1.2,1.3];
+    let idx=0;
+    steps.forEach((v,i)=>{if(Math.abs(v-tz)<Math.abs(steps[idx]-tz))idx=i;});
+    setStyle(credit,'font-size',(10+idx*0.25)+'px');
+    setStyle(credit,'zoom',inClock?'':String(1/z));
+    setStyle(document.body,'--creator-scale',String(z));
+    toggle(document.body,'creator-footer',!inClock);
+    toggle(credit,'popzoom-credit',visible(document.querySelector('.popzoom')));
+    if(inClock)fitClockCredit(clock);
+    else if(clock){
+      const kw=clock.querySelector('.kw');
+      if(kw.textContent.length===1 && kw.dataset.full)kw.textContent=kw.dataset.full;
+      toggle(clock,'credit-tight',false);
+      setStyle(clock.querySelector('.kh'),'max-width','');
+    }
+    clip();
+  }
+  function schedule(){
+    if(queued)return;
+    queued=true;
+    requestAnimationFrame(()=>{queued=false;sync();});
+  }
+  window.__syncCreatorCredit=sync;
+  function start(){
+    sync();
+    new MutationObserver(records=>{
+      // Ignore decorative fitting changes made by this script itself.
+      if(records.some(r=>{
+        const clock=window.__smgClock;
+        if(clock && (r.target===clock || clock.contains(r.target)))return false;
+        if(r.target===credit)return false;
+        if(r.target===document.body){
+          if(r.type==='attributes')return r.oldValue!==document.body.getAttribute(r.attributeName);
+          return [...r.addedNodes,...r.removedNodes].some(n=>n!==credit);
+        }
+        if(r.target.id==='app')return true;
+        if(r.type==='attributes' && r.target.matches('.ov,.popzoom,.bc-ov,.ibs-sheet,.ibs-conf'))return true;
+        if(r.type==='childList')return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1 && (n.matches('.ov,.popzoom,.bc-ov,.ibs-sheet,.ibs-conf') || n.querySelector('.ov,.popzoom,.bc-ov,.ibs-sheet,.ibs-conf')));
+        return false;
+      }))schedule();
+    }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['hidden','class']});
+    new MutationObserver(schedule).observe(root,{attributes:true,attributeFilter:['style','data-theme']});
+    addEventListener('resize',schedule);
+    addEventListener('scroll',clip,{passive:true});
+    addEventListener('beforeprint',()=>{printing=true;clip();});
+    addEventListener('afterprint',()=>{printing=false;sync();});
+    if(document.fonts)document.fonts.ready.then(schedule);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -1897,7 +2091,7 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
 <link rel="stylesheet" href="barcode.css?v=166">
 <script defer src="barcode.js?v=166"></script>
 <script defer src="firebase.js?v=166"></script>
-<script defer src="app.js?v=166"></script>
+<script defer src="app.js?v=167-credit"></script>
 <script defer src="ibsched.js?v=151"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 

@@ -8162,6 +8162,7 @@ function placeClock() {
     document.documentElement.style.setProperty('--kch', clock.offsetHeight + 'px');
     document.documentElement.style.setProperty('--dockh', dock.offsetHeight + 'px');
   } else if (clock.parentElement !== document.body) document.body.appendChild(clock);
+  if (typeof window.__syncCreatorCredit === 'function') window.__syncCreatorCredit();
 }
 function pinTabbar() {
   const vv = window.visualViewport, bar = document.querySelector('.tabbar');
@@ -8265,7 +8266,7 @@ function fitSide() {
   const side = document.querySelector('.side'); if (!side || !side.offsetParent) return;
   const zw = (parseFloat(document.documentElement.style.zoom) || 1) * (parseFloat(getComputedStyle(document.body).zoom) || 1);
   const top = document.querySelector('.top'); const th = top ? top.getBoundingClientRect().height / zw : 56;
-  const kc = document.querySelector('.kclock'); const kh = kc && getComputedStyle(kc).display !== 'none' ? (kc.getBoundingClientRect().height + 20) / zw : 0;
+  const kc = document.querySelector('.kclock'); const kh = (kc && getComputedStyle(kc).display !== 'none' ? (kc.getBoundingClientRect().height + 20) / zw : 0) + (document.body.classList.contains('creator-footer') && !(kc && getComputedStyle(kc).display !== 'none') ? 18 / zw : 0);
   const st = Math.max(side.getBoundingClientRect().top / zw, th);   // 맨 위에선 미리보기·매장 줄 아래부터, 스크롤하면 머리글 바로 아래
   side.style.top = th + 'px'; side.style.height = Math.max(160, innerHeight / zw - st - kh) + 'px'; side.style.paddingBottom = '16px';
 }
