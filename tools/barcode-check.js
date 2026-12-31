@@ -88,9 +88,9 @@ async function contrastIssues(page) {
   const appJs = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  ok(appJs.includes("v164"), '온인터앱 v164 버전');
-  ok(sw.includes("const SW_VERSION = 'v164'"), 'sw.js v164');
-  ok(html.includes('app.js?v=164') && html.includes('barcode.js?v=164'), 'index 캐시 v164');
+  ok(appJs.includes("v165"), '온인터앱 v165 버전');
+  ok(sw.includes("const SW_VERSION = 'v165'"), 'sw.js v165');
+  ok(html.includes('app.js?v=165') && html.includes('barcode.js?v=165'), 'index 캐시 v165');
   ok(!appJs.includes("없던 상품이라 새로 등록했습니다"), '이름 없음 자동 생성 제거');
 
   const server = await serve();
