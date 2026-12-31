@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-31 16:30';   // v165 2027 AK 팝업 일정 반영 (한국 시간)
+const APP_VERSION = '2026-12-31 16:38';   // v165 2027 AK 팝업 일정 반영·신규 홍대 SMG STORE IP 현황 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,9 +76,9 @@ const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toI
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const foldText = s => String(s ?? '').normalize('NFKC').replace(/\u3000/g, ' ');
 const norm = s => foldText(s).toLowerCase().replace(/^에바30주년팝업_/, '').replace(/aot[\s_\-]*26[\s_\-]*/g, '').replace(/[\s\[\]()（）!_\-.,~·&]/g, '');
-const storeName = id => (STORES.find(s => s.id === id) || {}).name || id;
+const storeName = id => (STORES.find(s => s.id === id) || IP_ONLY_STORES.find(s => s.id === id) || {}).name || id;
 const storeColor = id => `var(--s-${id})`;
-const SHORT = { suwon: '수원', boxcafe: 'BOX CAFE', museum: 'MUSEUM 홍대', omake: 'CAFE 오마케', limission: '리밋션 홍대', gukdae: '국대출판물류' };   // 오마케는 온라인쇼핑몰과 헷갈리지 않게 항상 'CAFE 오마케' (대표 지시 11/2)
+const SHORT = { suwon: '수원', boxcafe: 'BOX CAFE', museum: 'MUSEUM 홍대', omake: 'CAFE 오마케', limission: '리밋션 홍대', gukdae: '국대출판물류', hongdae2: '신규 홍대 SMG STORE' };   // 오마케는 온라인쇼핑몰과 헷갈리지 않게 항상 'CAFE 오마케' (대표 지시 11/2)
 const shortName = id => SHORT[id] || storeName(id);
 const sdot = id => `<span class="dot" style="background:${storeColor(id)};display:inline-block;margin-right:4px;vertical-align:1px"></span>`;
 const ICON = {
@@ -1852,8 +1852,11 @@ function storeStats(st) {
 }
 /* ───────── IP 현황 (전 매장 팝업·전시·카페 운영 일정) ───────── */
 const IP_KINDS = ['팝업', '전시', '카페'];
-const STORE_KIND = { suwon: '팝업', limission: '팝업', museum: '전시', boxcafe: '카페', omake: '카페', gukdae: '물류창고' };
-const STORE_PLACE = { suwon: 'AK PLAZA 수원 5F', limission: 'AK PLAZA 홍대 4F', museum: 'AK PLAZA 홍대 4F', boxcafe: 'AK PLAZA 홍대 3F', omake: '현대백화점 신촌 B2', gukdae: 'SMG 홀딩스 물류창고' };
+// IP 현황에서만 쓰는 매장 구분. 재고·매출·권한 매장 목록(STORES)에는 넣지 않습니다.
+const IP_ONLY_STORES = [{ id: 'hongdae2', name: '신규 홍대 SMG STORE' }];
+const IP_STORES = () => STORES.concat(IP_ONLY_STORES.filter(x => !STORES.some(s => s.id === x.id)));
+const STORE_KIND = { suwon: '팝업', limission: '팝업', hongdae2: '팝업', museum: '전시', boxcafe: '카페', omake: '카페', gukdae: '물류창고' };
+const STORE_PLACE = { suwon: 'AK PLAZA 수원 5F', limission: 'AK PLAZA 홍대 4F', hongdae2: 'AK PLAZA 홍대', museum: 'AK PLAZA 홍대 4F', boxcafe: 'AK PLAZA 홍대 3F', omake: '현대백화점 신촌 B2', gukdae: 'SMG 홀딩스 물류창고' };
 // 처음 값: SMG NOW 26년 11월 소식(11/1)으로 진행 중 일정 확정, 그 밖은 SMG 홀딩스 전체 개최 일정(10/20 받은 표) 기준. 관리자가 앱에서 고치면 그 값이 우선합니다.
 // 수원·홍대 리밋션의 2026-12-29 이후 일정은 2026-12-31 AK 일정표 기준. 기존 일정 번호는 바꾸지 않도록 새 일정은 맨 뒤에 붙입니다.
 const IP_PLAN_DEFAULT = [
@@ -1861,16 +1864,16 @@ const IP_PLAN_DEFAULT = [
   ['suwon', '에반게리온', '2026-10-15', '2026-11-24', '홀딩스', ''],
   ['suwon', '진격의 거인', '2026-11-12', '2026-12-03', '홀딩스', '5F 팝토피아 · 에반게리온과 함께 진행'],
   ['suwon', '주술회전_사멸회유', '2026-12-05', '2026-12-27', '홀딩스', ''],
-  ['suwon', 'SMG-C 슈가슈가룬', '2026-12-29', '2027-01-26', 'SMG-C', ''],
-  ['suwon', '은혼 구작 2', '2027-01-27', '2027-02-23', 'SMG-C', ''],
-  ['suwon', '약혼', '2027-02-25', '2027-03-23', '홀딩스', ''],
+  ['suwon', '슈가슈가룬', '2026-12-29', '2027-01-26', 'SMG-C', '', ['SMG-C 슈가슈가룬']],
+  ['suwon', '은혼', '2027-01-27', '2027-02-23', 'SMG-C', ''],
+  ['suwon', '극장판 약사의 혼잣말', '2027-02-25', '2027-03-23', '홀딩스', ''],
   ['limission', '다모여', '2026-09-24', '2026-10-14', '홀딩스', ''],
   ['limission', '쿠로코의 농구', '2026-10-15', '2026-11-10', 'SMG-C', ''],
   ['limission', '진격의 거인 The Final Season', '2026-11-12', '2026-12-03', '홀딩스', ''],
-  ['limission', '주술회전_사멸회유', '2026-12-03', '2026-12-30', '홀딩스', '슈가슈가룬 2와 기간 겹침'],
-  ['limission', '슈가슈가룬 2', '2026-12-29', '2027-01-26', 'SMG-C', ''],
-  ['limission', '은혼 구작 2', '2027-01-27', '2027-02-23', 'SMG-C', ''],
-  ['limission', '약혼', '2027-02-25', '2027-03-23', '홀딩스', ''],
+  ['limission', '주술회전_사멸회유', '2026-12-03', '2026-12-30', '홀딩스', '슈가슈가룬과 기간 겹침'],
+  ['limission', '슈가슈가룬', '2026-12-29', '2027-01-26', 'SMG-C', ''],
+  ['limission', '은혼', '2027-01-27', '2027-02-23', 'SMG-C', ''],
+  ['limission', '극장판 약사의 혼잣말', '2027-02-25', '2027-03-23', '홀딩스', ''],
   ['museum', '명탐정 코난 TV 애니메이션 방송 30주년 기념전', '2026-08-12', '2026-11-29', '', ''],
   ['museum', '전지적 독자 시점', '2026-12-17', '2027-02-07', '', ''],
   ['museum', '이누야샤', '2027-02-18', '2027-02-24', '', '날짜 미정'],
@@ -1903,7 +1906,15 @@ const IP_PLAN_DEFAULT = [
   ['limission', '팰월드', '2027-10-07', '2027-11-02', '', ''],
   ['limission', '프리 2', '2027-11-04', '2027-11-30', '', ''],
   ['limission', '고깔모자의 아틀리에', '2027-12-02', '2027-12-28', '', ''],
-].map(([store, ip, start, end, host, note], i) => ({ id: 'd' + i, store, kind: STORE_KIND[store], ip, start, end, host, note }));
+  ['hongdae2', '파워디지몬', '2027-03-25', '2027-04-27', '', ''],
+  ['hongdae2', '카쿠라바치', '2027-04-29', '2027-06-08', '', ''],
+  ['hongdae2', '극장판~하이큐!!괴물들이가는곳', '2027-06-10', '2027-07-06', '', ''],
+  ['hongdae2', '극장판~하이큐!!vs작은거인', '2027-07-08', '2027-08-03', '', ''],
+  ['hongdae2', '디지몬 30주년 기념', '2027-08-05', '2027-09-07', '', ''],
+  ['hongdae2', '체인소맨~자객편 (2기)', '2027-09-09', '2027-10-12', '', ''],
+  ['hongdae2', '극장판 원피스', '2027-10-14', '2027-11-16', '', ''],
+  ['hongdae2', '스텔라이브', '2027-11-18', '2027-12-14', '', ''],
+].map(([store, ip, start, end, host, note, cats], i) => ({ id: 'd' + i, store, kind: STORE_KIND[store], ip, start, end, host, note, ...(cats ? { cats } : {}) }));
 // 서버에 옛 이름이 남아 있어도 화면에서만 새 이름으로 읽습니다. Firestore에는 쓰지 않습니다.
 function canonPlanRow(r) {
   if (!r || !r.ip) return r;
@@ -1959,11 +1970,11 @@ function ipTimeline() {
   const e0 = new Date(s0); e0.setUTCMonth(e0.getUTCMonth() + 5);
   const A = s0.getTime(), B = e0.getTime(), W = B - A, pct = d => ((Date.parse(d) - A) / W * 100);
   const months = []; for (let m = new Date(s0); m < e0; m.setUTCMonth(m.getUTCMonth() + 1)) months.push(new Date(m));
-  const rows = STORES.map(s => {
+  const rows = IP_STORES().map(s => {
     const L = ipPlan().filter(r => r.store === s.id && Date.parse(r.end) >= A && Date.parse(r.start) < B);
     const lanes = []; L.forEach(r => { let k = lanes.findIndex(e => e < r.start); if (k < 0) { k = lanes.length; lanes.push(''); } lanes[k] = r.end; r._lane = k; });
     const n = Math.max(1, lanes.length);
-    return `<div class="tlrow" style="height:${n * 30 + 8}px"><div class="tllb"><span class="dot" style="background:${storeColor(s.id)}"></span>${esc(shortName(s.id))}</div><div class="tltrack">
+    return `<div class="tlrow" style="height:${n * 30 + 8}px"><div class="tllb"><span class="dot" style="background:${storeColor(s.id)}"></span><span>${esc(shortName(s.id))}</span></div><div class="tltrack">
       ${L.map(r => { const l = Math.max(0, pct(r.start)), w = Math.min(100, pct(r.end) + 100 / (W / 864e5)) - l; const on = r.start <= t && t <= r.end;
         return `<div class="tlbar${on ? ' on' : ''}${r.end < t ? ' past' : ''}" style="left:${l}%;width:${w}%;top:${r._lane * 30 + 4}px;--c:${storeColor(s.id)}" title="${esc(r.ip)} ${fr(r.start, r.end)}"><span>${esc(r.ip)}</span></div>`; }).join('')}
     </div></div>`;
@@ -1993,24 +2004,24 @@ function ipListTable() {
     </article>`).join('') || '<p class="muted">일정이 없습니다</p>';
   const rows = L.map(r => `<tr><td class="nowrap"><span class="dot" style="background:${storeColor(r.store)};display:inline-block;margin-right:6px"></span>${esc(shortName(r.store))}</td><td class="nowrap">${esc(r.kind)}</td><td class="ip-nm"><b>${esc(r.ip)}</b>${r.host ? ` <span class="muted">· ${esc(r.host)}</span>` : ''}${r.note ? `<div class="muted" style="font-size:12px">🔸 ${esc(r.note)}</div>` : ''}</td><td class="nowrap">${mdw(r.start)} ~ ${mdw(r.end)}</td><td class="n">${daysN(r)}</td><td>${stHtml(r)}</td>${edit ? `<td><button type="button" class="btn sm" data-ipe="${r.id}">고치기</button></td>` : ''}</tr>`).join('') || `<tr><td colspan="${edit ? 7 : 6}" class="muted">일정이 없습니다</td></tr>`;
   return `<div class="card ip-list"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">전체 일정표</h2>${edit ? '<button type="button" class="btn sm pri" id="ipAdd">+ 일정 추가</button>' : ''}</div>
-    <div class="ip-filters"><button type="button" class="chip ${f === 'all' ? 'on' : ''}" data-ipf="all">전체</button>${STORES.map(s => `<button type="button" class="chip ${f === s.id ? 'on' : ''}" data-ipf="${s.id}">${esc(shortName(s.id))}</button>`).join('')}<label class="ck"><input type="checkbox" id="ipPast" ${S.ui.ipPast ? 'checked' : ''}><span class="t">지난 일정도</span></label></div>
+    <div class="ip-filters"><button type="button" class="chip ${f === 'all' ? 'on' : ''}" data-ipf="all">전체</button>${IP_STORES().map(s => `<button type="button" class="chip ${f === s.id ? 'on' : ''}" data-ipf="${s.id}">${esc(shortName(s.id))}</button>`).join('')}<label class="ck"><input type="checkbox" id="ipPast" ${S.ui.ipPast ? 'checked' : ''}><span class="t">지난 일정도</span></label></div>
     <div class="ip-cards">${cards}</div>
     <div class="tw ip-tw"><table class="tb"><thead><tr><th>매장</th><th>구분</th><th>IP</th><th>기간</th><th class="n">일수</th><th>상태</th>${edit ? '<th></th>' : ''}</tr></thead><tbody>
     ${rows}
     </tbody></table></div></div>`;
 }
 function ipView() {
-  const t = today(), live = STORES.map(s => ipStatus(s.id).now.length).reduce((a, b) => a + b, 0);
+  const t = today(), live = IP_STORES().map(s => ipStatus(s.id).now.length).reduce((a, b) => a + b, 0);
   const soon = ipPlan().filter(r => r.start > t && dDiff(t, r.start) <= 14);
   return `${head('IP 현황', `전 매장 팝업 · 전시 · 카페 운영 IP · 오늘 ${mdw(t)} 기준${S.ipPlanAt ? ' · 일정 수정 ' + esc(S.ipPlanAt) : ' · SMG NOW 11월 소식·홀딩스 일정표 기준'}`)}
   <div class="tiles"><div class="tile"><div class="k">지금 운영 중</div><div class="v num">${live}<small>개 IP</small></div></div>
     <div class="tile"><div class="k">2주 안에 시작</div><div class="v num">${soon.length}<small>개</small></div><div class="d">${soon.slice(0, 2).map(r => esc(shortName(r.store) + ' ' + r.ip)).join(' · ') || '없음'}</div></div></div>
-  <div class="ipgrid">${STORES.map(s => ipCard(s.id)).join('')}</div>
+  <div class="ipgrid">${IP_STORES().map(s => ipCard(s.id)).join('')}</div>
   ${ipTimeline()}
   ${ipListTable()}`;
 }
 function ipStrip() {
-  const items = STORES.map(s => ({ s, x: ipStatus(s.id) })).filter(o => o.x.now.length);
+  const items = IP_STORES().map(s => ({ s, x: ipStatus(s.id) })).filter(o => o.x.now.length);
   if (!items.length) return '';
   return `<button class="ipstrip" data-nav="ipnow" aria-label="IP 현황 보기"><span class="lb">지금 운영 중</span>${items.map(o => o.x.now.map(r => `<span class="it"><span class="dot" style="background:${storeColor(o.s.id)}"></span>${esc(shortName(o.s.id))} <b>${esc(r.ip)}</b> <span class="muted">종료 D-${dDiff(today(), r.end)}</span></span>`).join('')).join('')}<span class="go">전체 보기 ›</span></button>`;
 }
@@ -2018,7 +2029,7 @@ function ipDrawer() {
   const f = S.ui.ipForm;
   return `<div class="hd"><h3>${f.id ? 'IP 일정 고치기' : 'IP 일정 추가'}</h3><button class="x" data-close aria-label="닫기">×</button></div>
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
-    <div class="field"><label for="ipStore">매장</label><select class="inp" id="ipStore">${STORES.map(s => `<option value="${s.id}" ${f.store === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="ipStore">매장</label><select class="inp" id="ipStore">${IP_STORES().map(s => `<option value="${s.id}" ${f.store === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
     <div class="field"><label>구분</label><div class="chips">${IP_KINDS.map(k => `<button class="chip ${f.kind === k ? 'on' : ''}" data-ipk="${k}">${k}</button>`).join('')}</div></div>
     <div class="field"><label for="ipName">IP 이름</label><input class="inp" id="ipName" value="${esc(f.ip)}" placeholder="예: 진격의 거인 (MAPPA)"></div>
     <div class="field"><label for="ipCats">토스포스 카테고리 <span class="muted">(콜라보 분석용 · 쉼표로 여러 개)</span></label><input class="inp" id="ipCats" value="${esc((f.cats && f.cats.length ? f.cats : PLAN_CATS[f.ip] || []).join(', '))}" placeholder="예: 하이큐 쉬는시간 — 하이큐 10주년(상설)과 구분"></div>
@@ -7300,7 +7311,8 @@ const PLAN_CATS = {
   '주술회전_사멸회유': ['주술회전_사멸회유'],
   '슈가슈가룬 2': ['슈가슈가룬 2', '슈슈룬2'],
   '은혼 구작 2': ['은혼 구작', '은혼 구작2'],
-  'SMG-C 슈가슈가룬': ['SMG-C 슈가슈가룬'],
+  '은혼': ['은혼 구작', '은혼 구작2'],
+  '슈가슈가룬': ['슈가슈가룬'],
   '파워디지몬': ['파워디지몬'],
   '카쿠라바치': ['카쿠라바치'],
   '극장판~하이큐!!괴물들이가는곳': ['극장판~하이큐!!괴물들이가는곳'],
