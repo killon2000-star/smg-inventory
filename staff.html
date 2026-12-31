@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest-staff.json">
 <script>(function(){var m=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');function apply(){var v;try{v=localStorage.getItem('smg-theme')}catch(e){}if(v!=='light'&&v!=='dark')v=m&&m.matches?'dark':'light';document.documentElement.dataset.theme=v;var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=v==='dark'?'#111113':'#FFFFFF';}apply();if(m&&m.addEventListener)m.addEventListener('change',apply);addEventListener('storage',function(e){if(e.key==='smg-theme'||e.key===null)apply()});})();</script>
-<link rel="stylesheet" href="staff.css?v=167-credit">
+<link rel="stylesheet" href="staff.css?v=167-uniform">
 <link rel="stylesheet" href="barcode.css">
 </head>
 <body>
@@ -178,7 +178,7 @@
 <div id="toast" class="toast" hidden role="status"></div>
 <script src="staff-xlsx.js"></script>
 <script src="barcode.js"></script>
-<script src="staff.js"></script>
+<script src="staff.js?v=167-uniform"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
 <script>

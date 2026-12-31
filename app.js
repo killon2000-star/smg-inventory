@@ -716,6 +716,36 @@ function stackWideTables() {
     w.classList.add('stack');
   }
 }
+function fitCollabSelect() {
+  const wrap=document.querySelector('#page .cb-select');
+  if(!wrap||!wrap.getClientRects().length)return;
+  const display=wrap.querySelector('.cb-display'),select=wrap.querySelector('select');
+  if(!display||!select)return;
+  const cs=getComputedStyle(display);
+  const avail=display.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+  if(avail<=0)return;
+  const c=document.createElement('canvas').getContext('2d');
+  const name=display.querySelector('.cb-name'),dates=display.querySelector('.cb-dates');
+  dates.style.fontSize='';
+  const measure=(text,el)=>{const s=getComputedStyle(el);c.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;return c.measureText(text).width;};
+  const full=select.selectedOptions[0]?select.selectedOptions[0].textContent.trim():'';
+  const single=measure(full,name)+16<=avail;
+  wrap.classList.toggle('cb-single',single);
+  if(!single){
+    const base=14;
+    const c2=getComputedStyle(dates);
+    c.font=c2.fontWeight+' '+base+'px '+c2.fontFamily;
+    const text=[...dates.children].map(e=>e.textContent).filter(Boolean).join(' ');
+    const width=c.measureText(text).width;
+    if(width>avail-2){
+      const fitted=base*(avail-2)/width;
+      if(fitted>=12.5)dates.style.fontSize=Math.floor(fitted*2)/2+'px';
+    }
+  }
+}
+addEventListener('resize',()=>requestAnimationFrame(fitCollabSelect));
+if(document.fonts)document.fonts.ready.then(()=>fitCollabSelect());
+
 function render() {
   if (inChange && ptrDown) { renderPending = true; return; }
   renderPending = false;
@@ -788,6 +818,12 @@ function render() {
   const kc = document.querySelector('.kclock'); if (kc && kc.offsetHeight) document.documentElement.style.setProperty('--kch', kc.offsetHeight + 'px');
   fitSide();
   if (S.ui.tzOpen) { const bx = document.querySelector('.side .tzbox'); if (bx && bx.offsetParent) bx.scrollIntoView({ block: 'nearest' }); }
+  fitCollabSelect();
+  // 입고 확인도 다른 화면처럼 제목과 '이전' 버튼을 본문 맨 위에 배치
+  if(S.view==='inbound'){
+    const page=document.querySelector('#page'),ph=page&&page.querySelector(':scope > .ph');
+    if(ph&&page.firstElementChild!==ph)page.prepend(ph);
+  }
   // [이전] 버튼: 화면 제목 줄 오른쪽 끝
   if (navStack.length) { const ph = document.querySelector('#page .ph'); if (ph) ph.insertAdjacentHTML('beforeend', '<button class="back-btn" id="navBack" aria-label="이전 화면으로"><span class="ar"></span>이전</button>'); }
   const tw = document.querySelector('.tlwrap'), tt = tw && tw.querySelector('.tltoday');
@@ -1912,7 +1948,7 @@ function stockInTop() {
   const mode = S.ui.stockMode || 'collab';
   const card = (id, title, sub, on) => `<section class="modecard${on ? ' on' : ''}"><button type="button" class="dirbtn ${id === 'collab' ? 'dir-out' : 'dir-back'}${on ? ' on' : ''}" data-stockmode="${id}"><b>${title}</b><small>${sub}</small></button><div class="actpair xlpair"><button type="button" class="btn pri xlbig" data-stockup="${id}">엑셀 올리기</button><button type="button" class="btn xlbig" data-sample="${id === 'collab' ? 'collab' : 'regular'}">샘플 양식 받기</button></div><button type="button" class="btn" data-stockdl="${id}">${id === 'collab' ? '현재 입고 목록으로 받기' : '현재 재고 내려받기'}</button></section>`;
   const detail = S.ui.ib && S.ui.ib !== 'new';
-  const pair = detail ? '' : `<div class="card"><p class="src">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo')}</div>${upBatchCard(['입고 확인', '입고예정 등록', '실재고 입력'])}`;
+  const pair = detail ? '' : `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo')}</div>${upBatchCard(['입고 확인', '입고예정 등록', '실재고 입력'])}`;
   return pair + `<div class="modepair">${card('collab', '콜라보 상품', '입고예정 · 실입고', mode === 'collab')}${card('regular', '상설 상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
 }
 function regularPanel() {
@@ -5762,7 +5798,7 @@ function popupDetail() {
   };
   return `${head(p.name, `${esc(p.start || '')} ~ ${esc(p.end || '')} · ${esc(p.stores || '')} · 입고 예정과 실재고를 따로 등록합니다`, '<button type="button" class="btn" id="popBack">목록으로</button>')}
   <div class="note-strip"><b>${popDday(p.start)}</b> · ${esc(today())} 기준${p.note ? ' · ' + esc(p.note) : ''}</div>
-  ${canRegQty() ? `<div class="card"><p class="src">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('popPlanBtn','popStockBtn')}</div>` : ''}
+  ${canRegQty() ? `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('popPlanBtn','popStockBtn')}</div>` : ''}
   ${upBatchCard(['팝업 상품리스트', '입고예정 등록', '실재고 입력'])}
   <div class="sumgrid"><div class="card sumc"><div class="lb">판매 상품 ${s.saleN}종</div><div class="big">${popSumText(s.saleQ, s.sale, 'qty')}</div><div class="muted">DP ${popSumText(s.saleD, s.sale, 'dp')}</div></div><div class="card sumc"><div class="lb">특전 ${s.tokN}종</div><div class="big">${popSumText(s.tokQ, s.tok, 'qty')}</div><div class="muted">DP ${popSumText(s.tokD, s.tok, 'dp')}</div></div><div class="card sumc"><div class="lb">합계</div><div class="big">${popSumText(s.allQ, s.items, 'qty')}</div><div class="muted">DP ${popSumText(s.allD, s.items, 'dp')} · 실입고 전</div></div></div>
   <div class="card"><div class="fl">상품 구분</div><div class="fchips">${chips.map(([id, t]) => `<button type="button" class="fchip ${f === id ? 'on' : ''}" data-popf="${id}">${t}</button>`).join('')}</div><p class="src">보이는 상품 ${items.length}종</p></div>
@@ -7652,7 +7688,7 @@ function collabView() {
   const top = `${head('콜라보 분석', `IP 콜라보 기간의 입고 · 판매 · 재고 · 매출 · ${esc(shortName(st0))} ${last ? (last >= today() ? `매출 ${fd(last)} 오늘 (집계 중)` : `매출 ${fd(last)} 마감`) : ''}`)}
   <div class="card"><div class="flt">
     ${mine.length > 1 ? `<div class="fg"><div class="fl">매장</div><div class="fseg">${mine.map(s => `<button class="${s === st0 ? 'on' : ''}" data-cbst="${s}">${esc(shortName(s))}</button>`).join('')}</div></div>` : ''}
-    <div class="fg"><div class="fl"><label for="cbPlan">콜라보</label></div><select class="inp" id="cbPlan">${plans.map(x => `<option value="${x.id}" ${x.id === cb.id ? 'selected' : ''}>${esc(x.ip)} · ${fr(x.start, x.end)}</option>`).join('')}</select></div>
+    <div class="fg"><div class="fl"><label for="cbPlan">콜라보</label></div><div class="cb-select"><div class="cb-display" aria-hidden="true"><b class="cb-name">${esc(r ? r.ip : '')}</b><span class="cb-sep">·</span><span class="cb-dates"><span class="cb-date">${esc(r ? fd(r.start) : '')}</span><span class="cb-date">${esc(r && r.end ? '~ ' + fd(r.end) : '')}</span></span></div><select class="inp" id="cbPlan">${plans.map(x => `<option value="${x.id}" ${x.id === cb.id ? 'selected' : ''}>${esc(x.ip)} · ${fr(x.start, x.end)}</option>`).join('')}</select></div></div>
     <div class="fg"><div class="fl">기간</div><div class="frange"><div class="fd"><span>시작</span>${dateSel('cba', cb.a)}</div><span class="fsep">~</span><div class="fd"><span>종료</span>${dateSel('cbb', cb.b)}</div></div></div>
   </div></div>`;
   if (!r) return top + '<div class="empty">이 매장에 등록된 IP 일정이 없습니다. IP 현황에서 일정을 추가해 주세요.</div>';

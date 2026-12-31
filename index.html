@@ -1825,14 +1825,11 @@ td.n,th.n,.tw td.n,.tw th.n{text-align:right}
 
 /* 제목 줄의 '이전' 버튼: 조작 버튼과 높이·글자·모서리 통일 */
 #app #page .ph > .back-btn{box-sizing:border-box;height:44px;min-height:44px;padding:0 12px 0 8px;font-size:14px;font-weight:700;line-height:1.2;border-radius:8px;gap:4px;box-shadow:none}
-body.sched-on #app #page .ph .pha > .btn,body.sched-on #app #page .ph .pha > .chip,body.sched-on #app #page .ph > .back-btn{
+body.sched-on #app #page .ph .pha > .btn,body.sched-on #app #page .ph .pha > .chip{
   box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:44px;min-height:44px;padding:0 12px;
   font-size:14px;line-height:1.2;border-radius:8px;white-space:nowrap;text-align:center;margin-top:0;margin-bottom:0}
 @media (max-width:900px){
   #app #page .ph > .back-btn{width:84px}
-  body.sched-on #app #page .ph:has(> .back-btn){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:8px}
-  body.sched-on #app #page .ph:has(> .back-btn) h1{grid-column:1 / 4;grid-row:1;align-self:center}
-  body.sched-on #app #page .ph:has(> .back-btn) > .back-btn{grid-column:4 / 5;grid-row:1;justify-self:stretch;width:100%;min-width:0;max-width:100%;padding:0 2px}
   body.sched-on #app #page .ph:has(> .back-btn) .sub{grid-column:1 / -1}
   body.sched-on #app #page .ph:has(> .back-btn) > .pha{grid-column:1 / -1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
   body.sched-on #app #page .ph .pha > .btn,body.sched-on #app #page .ph .pha > .chip{padding:0 2px;width:100%;min-width:0}
@@ -1870,18 +1867,13 @@ body.sched-on #app #page .ph .pha > .btn,body.sched-on #app #page .ph .pha > .ch
 
 /* v167 A3: 월간 일정의 이전 버튼과 월 이동 버튼을 같은 모양·같은 글자로 */
 body.sched-on #app #page .ph .pha > .btn,
-body.sched-on #app #page .ph .pha > .chip,
-body.sched-on #app #page .ph > .back-btn{
+body.sched-on #app #page .ph .pha > .chip{
   font-family:inherit;font-size:14px;font-weight:600;letter-spacing:normal;line-height:1.2;
   box-sizing:border-box;border-width:1px;border-style:solid;border-radius:8px;box-shadow:none;
   align-items:center;justify-content:center;padding:0 2px}
-body.sched-on #app #page .ph > .back-btn{background:var(--surface);border-color:var(--red);color:var(--red-ink);gap:4px}
-body.sched-on #app #page .ph > .back-btn:hover{background:var(--green-tint);border-color:var(--red);color:var(--red-ink)}
-body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2px}
 @media (min-width:901px){
   body.sched-on #app #page .ph .pha > .btn,
-  body.sched-on #app #page .ph .pha > .chip,
-  body.sched-on #app #page .ph > .back-btn{padding:0 12px}
+  body.sched-on #app #page .ph .pha > .chip{padding:0 12px}
 }
 @media (max-width:699px){
   #app .phonedock .tabbar{padding-left:max(2px,env(safe-area-inset-left,0px));padding-right:max(2px,env(safe-area-inset-right,0px))}
@@ -1892,7 +1884,7 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
 /* 작은 휴대폰: 글자 크기·화면 색 버튼을 한 줄 안에 맞추고 가로 넘침 방지 */
 @media (max-width:900px){
   #app .top .me-btn{justify-content:center}
-  body:not(.sched-on) #app #page .ph > .back-btn{
+  #app #page .ph > .back-btn{
     zoom:var(--hz,1);
     width:84px;height:var(--back-height,44px);min-height:var(--back-height,44px);
   }
@@ -1918,6 +1910,86 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
   html body #app .phonedock .kclock.credit-tight > #creator-credit{margin-left:2px}
 }
 
+
+
+/* 모든 화면의 제목 줄 '이전' 버튼을 같은 모양·크기·위치에 배치 */
+@media screen{
+  body #app #page .ph > .back-btn{
+    box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
+    background:var(--red);border:1px solid var(--red);color:#fff;opacity:1;
+    font-family:inherit;font-size:14px;font-weight:700;letter-spacing:normal;line-height:1.2;
+    padding:0 12px 0 8px;border-radius:8px;gap:4px;box-shadow:none;text-align:center;white-space:nowrap;
+    margin-top:0;margin-right:0;margin-bottom:0;
+  }
+  body #app #page .ph > .back-btn:hover{background:var(--red-hover);border-color:var(--red-hover);color:#fff}
+  body #app #page .ph > .back-btn .ar{box-sizing:content-box;flex:none;width:8px;height:8px;margin:0 0 0 4px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+  @media (max-width:900px){
+    body.sched-on #app main{
+      padding-top:18px;
+      padding-left:max(16px,env(safe-area-inset-left,0px));
+      padding-right:max(16px,env(safe-area-inset-right,0px));
+    }
+    body.sched-on #app #page .ph:has(> .back-btn){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;row-gap:6px}
+    body.sched-on #app #page .ph:has(> .back-btn) h1{grid-column:1;grid-row:1;align-self:center;min-width:0}
+    body.sched-on #app #page .ph:has(> .back-btn) > .back-btn{
+      position:static;grid-column:2;grid-row:1;justify-self:end;align-self:center;
+      width:84px;min-width:0;max-width:100%;margin:0;
+    }
+    body.sched-on #app #page .ph:has(> .back-btn) > .pha{grid-column:1 / -1;grid-row:3}
+  }
+}
+
+@media screen and (min-width:901px){
+  body #app #page .ph > .back-btn{align-self:start;margin-left:auto}
+  body #app #page .ph:has(> .back-btn) > .pha{align-self:start}
+  body.sched-on #app > .top,body.sched-on #app > .demobar{flex-shrink:0}
+  body.sched-on #app #page .ph.ph-tight:has(> .back-btn){grid-template-columns:minmax(0,1fr) auto auto}
+  body.sched-on #app main{padding-top:18px}
+  body.sched-on #app #page > .ph{flex-shrink:0;margin:0}
+}
+#app .stock-guide{word-break:keep-all;overflow-wrap:break-word}
+
+/* 콜라보 선택: 이름과 전체 기간을 잘리지 않게 표시 */
+#app .cb-select{position:relative;display:block;flex:1 1 auto;width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+#app .cb-select .cb-display{
+  box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;
+  width:100%;min-height:44px;padding:7px 36px 7px 12px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);color:var(--ink);font-size:16px;line-height:1.3;text-align:left;overflow-wrap:anywhere;
+}
+#app .cb-select .cb-display::after{
+  content:"";position:absolute;right:15px;top:50%;width:7px;height:7px;
+  border-right:1.8px solid var(--ink-2);border-bottom:1.8px solid var(--ink-2);
+  transform:translateY(-75%) rotate(45deg);pointer-events:none;
+}
+#app .cb-select:focus-within .cb-display{border-color:var(--ink-2);outline:2px solid var(--red);outline-offset:1px}
+#app .cb-select .cb-name{font-weight:700;max-width:100%}
+#app .cb-select .cb-sep{display:none}
+#app .cb-select .cb-dates{display:flex;flex-wrap:wrap;gap:2px 5px;max-width:100%;font-size:14px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+#app .cb-select .cb-date{white-space:nowrap;max-width:100%}
+#app .cb-select.cb-single .cb-display{flex-direction:row;align-items:center;gap:6px;padding-top:0;padding-bottom:0}
+#app .cb-select.cb-single .cb-sep{display:inline;color:var(--ink-2)}
+#app .cb-select.cb-single .cb-dates{font-size:16px;flex-wrap:nowrap}
+#app .cb-select > select#cbPlan{
+  position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;padding:0;
+  opacity:0;cursor:pointer;z-index:1;appearance:none;-webkit-appearance:none;
+}
+
+@media (max-width:900px){
+  #app .cb-select .cb-display{min-height:var(--tap,44px)}
+  #app .flt .fg:has(> .cb-select){gap:6px}
+  #app .flt .fg:has(> .cb-select) > .fl{width:100%}
+  #app .flt .fg:has(> .cb-select) > .cb-select{flex:1 1 100%}
+}
+@media (min-width:901px){
+  #app .flt .fg > .cb-select{max-width:560px}
+}
+@media screen and (max-width:900px){
+  html body.sched-on #app #page .ph:has(> .back-btn) .pha > .btn,
+  html body.sched-on #app #page .ph:has(> .back-btn) .pha > .chip{
+    zoom:var(--hz,1);height:var(--back-height,44px);min-height:var(--back-height,44px);
+    font-weight:700;
+  }
+}
 
 /* 제작자 표시: 휴대폰·태블릿은 기존 시계 줄 오른쪽, 큰 화면은 본문 아래 전용 줄 */
 #creator-credit{display:none!important}
@@ -2122,7 +2194,7 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
 <link rel="stylesheet" href="barcode.css?v=166">
 <script defer src="barcode.js?v=166"></script>
 <script defer src="firebase.js?v=166"></script>
-<script defer src="app.js?v=167-small"></script>
+<script defer src="app.js?v=167-uniform"></script>
 <script defer src="ibsched.js?v=151"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 

@@ -387,3 +387,25 @@ html[data-theme="dark"] .toast{background:#303036;color:#fff;border:1px solid #5
  .top-row .fsz{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;gap:4px}
  .top-row .fsz button{width:100%;min-width:0}
 }
+
+/* 직원용 바코드 버튼 두 개: 같은 너비·높이, 글자는 한 줄 가운데 */
+#scanBar .btn{
+  flex:1 1 0;width:0;min-width:0;height:auto;min-height:52px;align-self:stretch;
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;
+  padding-inline:6px;white-space:nowrap;line-height:1.2;
+}
+
+/* 좁은 화면의 직원 메뉴: 세 메뉴를 같은 크기의 두 줄 글자로 표시 */
+#tabs .tab > span .tab-part{display:inline;white-space:pre}
+#tabs.tabs-split .tab > span .tab-part{display:block;white-space:nowrap;line-height:1.2}
+@media(max-width:699px){
+ #tabs{gap:6px;padding-bottom:6px}
+ #tabs .tab{box-sizing:border-box;margin-bottom:0;border:1px solid var(--line,#8d8d98);border-radius:10px;padding:6px 3px}
+ #tabs .tab.on{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+}
+@media(max-width:699px){
+ #tabs.tabs-split{padding-bottom:4px}
+ #tabs.tabs-split .tab{min-height:48px;padding:3px;gap:0}
+ #tabs.tabs-split .tab svg{width:20px;height:20px;margin-bottom:2px}
+ #tabs.tabs-split .tab > span .tab-part{line-height:1.15}
+}

@@ -1250,6 +1250,53 @@
         if (el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('num') && !el.closest('.n, .stat, .tab, .ipchip, .dirbtn')) el.style.whiteSpace = 'normal';
       });
     });
+    const tabs=[...document.querySelectorAll('#tabs .tab')];
+    if(tabs.length&&tabs.every(b=>b.getClientRects().length)){
+      const parts={in:['입고 ','올리기'],move:['창고↔매대 ','옮기기'],stock:['재고 ','보기']};
+      const labels=tabs.map(b=>b.querySelector('span'));
+      labels.forEach(l=>{
+        const b=l.closest('.tab'),p=parts[b.dataset.tab];
+        if(p&&!l.querySelector('.tab-part')){
+          l.textContent='';
+          const one=document.createElement('span'),two=document.createElement('span');
+          one.className=two.className='tab-part';
+          one.textContent=p[0];two.textContent=p[1];
+          l.append(one,two);
+          l.style.width='100%';
+        }
+        l.style.fontSize='';
+      });
+      const ctx=fit.ctx||(fit.ctx=document.createElement('canvas').getContext('2d'));
+      const cs=getComputedStyle(labels[0]);
+      const base=parseFloat(cs.fontSize);
+      const measure=(text,size,l)=>{const s=getComputedStyle(l);ctx.font=s.fontWeight+' '+size+'px '+s.fontFamily;return ctx.measureText(text.trim()).width;};
+      const narrow=matchMedia('(max-width:699px)').matches;
+      const split=narrow&&tabs.some((b,i)=>measure(labels[i].textContent,base,labels[i])*((Math.max(12,base*.82))/base)>labels[i].clientWidth-2);
+      document.getElementById('tabs').classList.toggle('tabs-split',split);
+      let size=base;
+      const fits=()=>tabs.every((b,i)=>{
+        const l=labels[i],p=parts[b.dataset.tab];
+        const texts=split&&p?p:[l.textContent];
+        return texts.every(t=>measure(t,size,l)<=l.clientWidth-2);
+      });
+      while(!fits()&&size>12)size-=.5;
+      labels.forEach(l=>{if(size<base)l.style.fontSize=size+'px';});
+    }
+    const scanButtons = [...document.querySelectorAll('#scanBar .btn')];
+    if (scanButtons.length && scanButtons.every(b => b.getClientRects().length)) {
+      scanButtons.forEach(b => { b.style.fontSize = ''; });
+      const ctx = fit.ctx || (fit.ctx = document.createElement('canvas').getContext('2d'));
+      const base = parseFloat(getComputedStyle(scanButtons[0]).fontSize);
+      let size = base;
+      const fits = () => scanButtons.every(b => {
+        const cs = getComputedStyle(b);
+        ctx.font = cs.fontWeight + ' ' + size + 'px ' + cs.fontFamily;
+        const avail = b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        return ctx.measureText(b.textContent.trim()).width <= avail - 2;
+      });
+      while (!fits() && size > 11) size -= 0.5;
+      if (size < base) scanButtons.forEach(b => { b.style.fontSize = size + 'px'; });
+    }
     const view = document.querySelector('.view.on');
     if (!view) return;
     view.querySelectorAll('table.tp').forEach(tbl => {
