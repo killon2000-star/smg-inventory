@@ -25,7 +25,7 @@
 .rk .rv{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
 .deadbar{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--line);border-left:4px solid #E0A43C;border-radius:9px;background:var(--surface);text-align:left;color:var(--ink);font-weight:700;flex-wrap:wrap}
 .deadbar span:first-child{flex:1;min-width:160px}.deadbar small{display:block;font-weight:500;color:var(--muted);font-size:12px}
-.deadbar b{font-size:20px;font-variant-numeric:tabular-nums}.deadbar b small{display:inline;font-size:13px;margin-left:2px}
+.deadbar b{font-size:20px;font-variant-numeric:tabular-nums}.deadbar b small{display:inline;font-size:13px;margin-left:0}
 .fc .tiles{margin-top:6px}
 .fc table.cmp{table-layout:fixed;width:100%}
 .fc .tw td,.fc .tw th,.fc .cmp-note{word-break:keep-all;overflow-wrap:break-word;line-break:strict}
@@ -525,7 +525,7 @@ body:not(.in-app) .kclock{display:none!important}
 .hk>div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .hk span{font-size:12px;color:var(--muted)}
 .hk b{font-size:clamp(17px,4.6vw,22px);font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap}
-.hk b small{font-size:12px;font-weight:500;margin-left:2px;color:var(--muted)}
+.hk b small{font-size:12px;font-weight:500;margin-left:0;color:var(--muted)}
 .hbar{display:block;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .hbar i{display:block;height:100%;background:var(--red);border-radius:4px}
 table.tb tr.click.sel td{background:color-mix(in srgb,var(--red) 12%,transparent)}
@@ -552,7 +552,7 @@ table.tb tr.click.sel td:first-child{box-shadow:inset 3px 0 0 var(--red)}
 .grand .g-lb{font-weight:800;font-size:15px;overflow-wrap:anywhere;word-break:keep-all}
 .grand .g-lb span{font-weight:500;font-size:12.5px;color:var(--muted);margin-left:6px}
 .grand .g-v{font-size:36px;font-weight:800;letter-spacing:-.01em;line-height:1.15;font-variant-numeric:tabular-nums}
-.grand .g-v small{font-size:16px;font-weight:600;color:var(--muted);margin-left:3px}
+.grand .g-v small{font-size:16px;font-weight:600;color:var(--muted);margin-left:0}
 .grand .g-cmp{text-align:right;font-size:14px}
 .grand .g-cmp .muted{font-size:12px}
 .grand .g-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line-2)}
@@ -732,7 +732,7 @@ main{min-width:0;padding-block:18px 96px;padding-left:max(16px,env(safe-area-ins
 .tc2{display:flex;align-items:baseline;gap:10px}
 .tc2 .tcn{flex:1;min-width:0;font-weight:600;word-break:keep-all}
 .tc2 .tcq{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
-.tc2 .tcq small{font-size:12px;font-weight:600;color:var(--muted);margin-left:2px}
+.tc2 .tcq small{font-size:12px;font-weight:600;color:var(--muted);margin-left:0}
 .tc3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tc3 label{font-size:12px;color:var(--muted);font-weight:600;margin-right:auto}
 .tc3 .inp.qty{width:84px;height:40px}
@@ -749,7 +749,7 @@ main{min-width:0;padding-block:18px 96px;padding-left:max(16px,env(safe-area-ins
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .tile .lb{font-size:12px;color:var(--muted);white-space:nowrap}
 .tile .v{font-size:26px;line-height:1.15;white-space:nowrap}
-.tile .v small{font-size:13px;font-family:var(--f-body);color:var(--muted);font-weight:500;margin-left:2px}
+.tile .v small{font-size:13px;font-family:var(--f-body);color:var(--muted);font-weight:500;margin-left:0}
 .tile .d{font-size:12px}
 .tile.alert{border-color:var(--warn)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
@@ -2050,6 +2050,33 @@ body.sched-on #app #page .ph .pha > .chip{
   body.creator-footer{padding-bottom:0!important}
   html body #app{clip-path:none!important}
 }
+/* v168: 숫자와 단위를 한 문구로 유지 */
+.nwgroup{display:inline;min-width:0;max-width:100%}
+
+/* v168: 휴대폰 상단 공지는 다른 상단 버튼과 같은 한 겹 버튼 */
+@media (max-width:900px){
+  #app .top .notice,#app .top .notice.empty{
+    box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:0;
+    border:1px solid #3a3a40;border-radius:8px;background:transparent;color:#d8d8dc;
+    min-width:64px;padding:0 12px;font-size:13px;font-weight:700;line-height:1;text-align:center;box-shadow:none}
+  :root[data-theme="light"] #app .top .notice,:root[data-theme="light"] #app .top .notice.empty{
+    border-color:#d4d4da;background:transparent;color:var(--ink-2)}
+  #app .top .notice .nt-ic,#app .top .notice.empty .nt-ic{
+    display:inline;background:none;color:inherit;border:0;border-radius:0;padding:0;margin:0;
+    font:inherit;line-height:1;box-shadow:none}
+  #app .top .notice:hover{background:var(--green-tint)}
+}
+
+/* v168: 큰 글자에서는 아래 메뉴를 세 줄로. 아이콘 자리를 줄여 본문 영역을 확보 */
+@media (max-width:699px){
+  #app .tabbar:has(.tabgrid.three){padding-top:2px;padding-bottom:calc(2px + env(safe-area-inset-bottom,0px))}
+  #app .tabbar .tabgrid.three{gap:2px}
+  #app .tabbar .tabgrid.three .trow{display:grid;grid-template-columns:repeat(var(--tcols,7),minmax(0,1fr));grid-auto-rows:1fr;gap:2px;border:0}
+  #app .tabbar .tabgrid.three .trow button{--tabhgt:max(44px,calc(36px * var(--tz,1)));height:var(--tabhgt);min-height:var(--tabhgt);padding:0;gap:0}
+  #app .tabbar .tabgrid.three .trow button svg{display:none}
+  #app .tabbar .tabgrid.three .trow button > span{
+    font-size:calc(12px * var(--tz,1));line-height:1.05;height:calc(29px * var(--tz,1));padding-inline:0}
+}
 </style>
 </head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
@@ -2196,11 +2223,11 @@ body.sched-on #app #page .ph .pha > .chip{
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<link rel="stylesheet" href="barcode.css?v=167">
-<script defer src="barcode.js?v=167"></script>
-<script defer src="firebase.js?v=167"></script>
-<script defer src="app.js?v=167"></script>
-<script defer src="ibsched.js?v=167"></script>
+<link rel="stylesheet" href="barcode.css?v=168">
+<script defer src="barcode.js?v=168"></script>
+<script defer src="firebase.js?v=168"></script>
+<script defer src="app.js?v=168"></script>
+<script defer src="ibsched.js?v=168"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
 </body></html>

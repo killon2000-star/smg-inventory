@@ -47,7 +47,10 @@ SETUP = """async (buf) => {
   S.moves = (S.moves || []).filter(m => !(m.store === 'suwon' && m.type === '판매' && m.by === '자동(POS)' && m.date === '2026-12-01'));
   ['뱃지 플래그', '랜덤 캔뱃지', '진격의 거인 망토담요'].forEach((name, i) => {
     const id = 'T164-' + i;
-    if (!S.products.some(p => p.name === name || p.id === id)) S.products.push({ id, name, ip: '진격의 거인', sku: id });
+    S.products = S.products.filter(p => p.id !== id);
+    S.products.push({ id, name, ip: '진격의 거인', sku: id });
+    S.saleAlias = S.saleAlias || {};
+    S.saleAlias[name] = id;
   });
   A.indexProducts();
   S.stock = S.stock || {}; S.stock.suwon = S.stock.suwon || {};
@@ -56,7 +59,7 @@ SETUP = """async (buf) => {
   const pv = S.ui.posPreview || {};
   if (S.ui.posPreview) { S.ui.posPreview.negOk = true; S.ui.posPreview.deduct = true; }
   const use = {};
-  for (const m of (pv.match || []).filter(x => !pv.lastPos || x.date > pv.lastPos)) use[m.pid] = (use[m.pid] || 0) + m.q;
+  for (const m of (pv.match || []).filter(x => (pv.newDays || []).includes(x.date))) use[m.pid] = (use[m.pid] || 0) + m.q;
   const pids = Object.keys(use);
   pids.forEach(id => { S.stock.suwon[id] = 20; });
   return {
@@ -91,7 +94,7 @@ def main():
             page.goto(f'http://127.0.0.1:{PORT}/index.html?demo=1', wait_until='domcontentloaded', timeout=60000)
             page.wait_for_function("() => window.SMGApp && window.SMGApp.S && window.SMGApp.S.ready && window.SMGApp.S.user", timeout=90000)
             rec('부팅', '미리보기 로그인됨', True)
-            rec('버전', '앱이 v164', page.evaluate("() => (document.querySelector('script[src*=\"app.js\"]') || {}).src || ''").find('v=164') >= 0)
+            rec('버전', '앱이 v168', page.evaluate("() => (document.querySelector('script[src*=\"app.js\"]') || {}).src || ''").find('v=168') >= 0)
 
             setup = page.evaluate(SETUP, list(FIX.read_bytes()))
             rec('미리보기', '하루 파일 3종을 읽고 차감 대상이 됨',
@@ -120,9 +123,12 @@ def main():
             recs = page.evaluate("""() => {
               const rows = [...document.querySelectorAll('#page table tbody tr')];
               const text = document.getElementById('page') ? document.getElementById('page').innerText : '';
-              return { n: rows.length, text: text.slice(0, 500) };
+              return { n: rows.length, text: text.slice(0, 500), rows: rows.map(r => r.innerText) };
             }""")
-            rec('화면', '저장 직후 기록 화면에 판매 3건만 보임', recs.get('n') == 3, str(recs))
+            saved_rows = [t for t in recs.get('rows', []) if '2026.12.01' in t]
+            rec('화면', '저장 직후 기록 화면에 새 판매 3건이 보임',
+                len(saved_rows) == 3 and all(sum(name in t for t in saved_rows) == 1 for name in ['뱃지 플래그', '랜덤 캔뱃지', '진격의 거인 망토담요']),
+                str({k: v for k, v in recs.items() if k != 'rows'}))
 
             # 저장 버튼을 거의 동시에 두 번 눌러도 기록이 늘지 않아야 함
             setup2 = page.evaluate(SETUP, list(FIX.read_bytes()))
@@ -165,6 +171,34 @@ def main():
             rec('저장 직후 화면', '서버 알림이 먼저 와도 기록은 3건', live.get('n') == 3 and live.get('uniq') == 3 and live.get('q') == 6, str(live))
             rec('저장 직후 화면', '서버 알림이 먼저 와도 재고가 두 번 빠지지 않음', live.get('stock') == expect3,
                 str({'before': setup3.get('stock0'), 'after': live.get('stock'), 'expect': expect3}))
+
+            # v168: 이후 날짜가 먼저 차감되어 있어도 아직 차감하지 않은 이전 날짜는 한 번만 차감
+            page.evaluate("""() => {
+              const S = SMGApp.S;
+              S.moves = S.moves.filter(m => m.id !== 'T168-later');
+              S.moves.push({id:'T168-later', date:'2026-12-31', store:'suwon', type:'판매',
+                pid:'T164-0', qty:-1, memo:'POS 판매', by:'자동(POS)', at:'2026-12-31T10:00:00Z'});
+            }""")
+            earlier = page.evaluate(SETUP, list(FIX.read_bytes()))
+            backfill = page.evaluate("""async (buf) => {
+              const A = SMGApp, S = A.S;
+              await A.savePos();
+              const first = S.products.filter(p => /^T164-/.test(p.id)).map(p => S.stock.suwon[p.id]);
+              await A.readPos(new File([new Uint8Array(buf)], '다시-올린-매출리포트.xlsx'), 'suwon');
+              const pv = S.ui.posPreview;
+              const disabledNew = pv.newDays.length === 0 && !pv.deduct;
+              // 중복 차감 요청을 강제로 하더라도 다시 빠지지 않아야 함
+              pv.deduct = true; pv.newDays = ['2026-12-01']; pv.negOk = true;
+              await A.savePos();
+              const second = S.products.filter(p => /^T164-/.test(p.id)).map(p => S.stock.suwon[p.id]);
+              S.moves = S.moves.filter(m => m.id !== 'T168-later');
+              return {first, second, disabledNew};
+            }""", list(FIX.read_bytes()))
+            earlier_snap = page.evaluate(SNAP, earlier.get('pids'))
+            rec('날짜별 차감', '이후 날짜가 차감되어 있어도 이전 날짜는 한 번만 차감',
+                earlier.get('newDays') == ['2026-12-01'] and earlier_snap['n'] == 3 and earlier_snap['q'] == 6
+                and backfill['first'] == backfill['second'] and backfill['disabledNew'],
+                str({'snapshot': earlier_snap, 'backfill': backfill}))
 
             browser.close()
     finally:

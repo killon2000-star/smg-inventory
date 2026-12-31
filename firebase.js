@@ -446,6 +446,53 @@ window.SMG_FIREBASE = function (S, X) {
       }
       return true;
     },
+    async getPosMoves(st, dates) {
+      const unique = [...new Set(dates || [])];
+      const base = db.collection('stores').doc(st).collection('moves');
+      const out = [];
+      for (let i = 0; i < unique.length; i += 10) {
+        const chunk = unique.slice(i, i + 10);
+        const req = chunk.length === 1 ? base.where('date', '==', chunk[0]) : base.where('date', 'in', chunk);
+        const snap = await req.get({ source: 'server' });
+        RC.total += snap.size;
+        for (const d of snap.docs) {
+          const m = { ...d.data(), id: d.id, store: st };
+          if ((m.type === '판매' && m.by === '자동(POS)') || m.memo === 'POS 판매') out.push(m);
+        }
+      }
+      return out;
+    },
+    async savePosDay(st, date, list) {
+      if (!list.length) return [];
+      const storeRef = db.collection('stores').doc(st);
+      const base = storeRef.collection('moves');
+      const anchor = base.doc('posday_' + encodeURIComponent(st) + '_' + date);
+      if (list[0].id !== anchor.id) throw new Error('재고 차감 기록 번호가 맞지 않습니다.');
+      // 이전 버전 및 다른 기기에서 저장한 차감 기록을 서버에서 확인
+      const previous = await backend.getPosMoves(st, [date]);
+      if (previous.length) {
+        const have = new Set((S.moves || []).map(m => m && m.id));
+        S.moves.push(...previous.filter(m => !have.has(m.id)));
+        return [];
+      }
+      if (list.length > 499) throw new Error('하루 차감 상품이 너무 많습니다.');
+      return db.runTransaction(async tx => {
+        const existing = await tx.get(anchor);
+        if (existing.exists) return [];
+        const q = {}, cab = {};
+        let hasCab = false;
+        for (const m of list) {
+          tx.set(base.doc(m.id), { ...m, uid: S.user.uid });
+          if (m.qty) q[m.pid] = (q[m.pid] || 0) + m.qty;
+          if (m.cab) { cab[m.pid] = (cab[m.pid] || 0) + m.cab; hasCab = true; }
+        }
+        const patch = {};
+        if (Object.keys(q).length) patch.q = Object.fromEntries(Object.entries(q).map(([pid, n]) => [pid, inc(n)]));
+        if (hasCab) patch.cab = Object.fromEntries(Object.entries(cab).map(([pid, n]) => [pid, inc(n)]));
+        if (Object.keys(patch).length) tx.set(storeRef, patch, { merge: true });
+        return list;
+      });
+    },
     async saveSalesDay(st, date, rec) {
       await db.collection('stores').doc(st).collection('sales').doc(date.slice(0, 7)).set({ days: { [date.slice(8)]: rec } }, { merge: true });
       return true;

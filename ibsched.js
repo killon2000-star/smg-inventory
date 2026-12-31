@@ -72,11 +72,11 @@
   }
   function ibsMd(ymd) {
     const p = ymd.split('-');
-    return Number(p[1]) + '/' + Number(p[2]);
+    return String(Number(p[1])).padStart(2, '0') + '/' + String(Number(p[2])).padStart(2, '0');
   }
   function ibsTitle(ymd) {
     const p = ymd.split('-');
-    return Number(p[1]) + '월 ' + Number(p[2]) + '일';
+    return String(Number(p[1])).padStart(2, '0') + '월 ' + String(Number(p[2])).padStart(2, '0') + '일';
   }
   function ibsEmpty(store) {
     return { store: store || ibsStore(), title: '', dock: '', notice: '일정 변동 가능', rows: [], batches: [], updatedAt: '', updatedBy: '', file: '' };
@@ -899,7 +899,7 @@
 
     const monthLabel = (() => {
       const ms = [...new Set(days.map(d => Number(d.slice(5, 7))))];
-      return ms.map(m => m + '월').join(' ~ ');
+      return ms.map(m => String(m).padStart(2, '0') + '월').join(' ~ ');
     })();
 
     const gs = ibsGoodsSet(rows);

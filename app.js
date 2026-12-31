@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2027-01-01 00:56';   // v167 글자 크기·띄어쓰기 수정 및 제작자 표시 (한국 시간)
+const APP_VERSION = '2027-01-01 01:09';   // v168 숫자 표기·날짜·상단 공지·아래 메뉴·날짜별 재고 차감 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,8 +68,9 @@ const fr = (a, b) => `${fd(a)} ~ ${fd(b)}`;
 const fm = ym => `${ym.slice(0, 4)}.${ym.slice(5, 7)}`;   // 2026.01
 const mdc = d => `${d.slice(5, 7)}.${d.slice(8, 10)}`;     // 그래프 축 전용 (제목에 연도 표시)
 const md = fd;
+const date2 = v => String(v).padStart(2, '0');
 // '2026-10-30 09:12' 같은 글자 → '2026.10.30(금) 09:12'
-const fdt = s => /^\d{4}-\d{2}-\d{2}/.test(s || '') ? (/T/.test(s) ? kst(s) : fd(s.slice(0, 10)) + s.slice(10)) : (s || '');
+const fdt = s => /^\d{4}-\d{2}-\d{2}/.test(s || '') ? (/T/.test(s) ? kst(s) : fd(s.slice(0, 10)) + s.slice(10)) : String(s || '').replace(/^(\d{1,2})\/(\d{1,2})(?=\s+\d{2}:\d{2})/, (_, m, d) => date2(m) + '/' + date2(d));
 // 'YYYY-MM-DDTHH:mm…' (UTC ISO 또는 날짜만) → '10/30 02:25' 한국 시간
 const kst = iso => { if (!iso) return ''; if (/^\d{4}-\d{2}-\d{2}(T00:00)?$/.test(iso)) return md(iso.slice(0, 10)); const t = new Date(Date.parse(iso) + 9 * 3600e3).toISOString(); return `${md(t.slice(0, 10))} ${t.slice(11, 16)}`; };
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -278,6 +279,22 @@ function rememberLocalMoves(list) {
 function lastPosSaleDate(store) {
   return (S.moves || []).filter(m => m.store === store && m.type === '판매' && m.by === '자동(POS)').reduce((a, m) => (m.date > a ? m.date : a), '');
 }
+// v168: 예전 기록도 입출고 기록을 기준으로 매장·날짜별 차감 여부를 확인
+function isPosDeduction(m, store) {
+  return !!m && m.store === store && (
+    (m.type === '판매' && m.by === '자동(POS)') || m.memo === 'POS 판매'
+  );
+}
+function posDeductedDays(store, extra = []) {
+  const days = new Set();
+  for (const m of [...(S.moves || []), ...extra]) if (isPosDeduction(m, store) && m.date) days.add(m.date);
+  return days;
+}
+async function readPosDeductedDays(store, dates) {
+  const remote = DB.getPosMoves ? await DB.getPosMoves(store, dates) : [];
+  return posDeductedDays(store, remote);
+}
+const posSavingStores = new Set();
 function posMoveId(store, date, pid, file, i) {
   const f = String(file || '').replace(/[^\w.\-가-힣]+/g, '_').slice(0, 48);
   return 'pos_' + store + '_' + date + '_' + pid + '_' + f + '_' + i;
@@ -588,13 +605,14 @@ function keepNumbers() {
     if (p.isContentEditable) return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_ACCEPT; } });
   const nodes = []; let n; while ((n = walker.nextNode())) nodes.push(n);
+  const layoutCache = new Map();
   for (const node of nodes) {
     const t = node.nodeValue; NUM_RE.lastIndex = 0; let m; const frag = document.createDocumentFragment(); let last = 0; let hit = false;
     while ((m = NUM_RE.exec(t))) {
       let a = m.index, b = m.index + m[0].length;
       while (a > 0 && /[A-Za-z0-9_\-]/.test(t[a - 1])) a--;
       while (b < t.length && /[A-Za-z0-9_]/.test(t[b])) b++;
-      if (b < t.length && /[%원개일]/.test(t[b])) b++;
+      if (b < t.length && /[%원개일월년건명주회매종]/.test(t[b])) b++;
       if (a < last) continue;
       if (/[A-Za-z_]/.test(t.slice(a, b)) && b - a > 28) continue;
       frag.appendChild(document.createTextNode(t.slice(last, a)));
@@ -603,6 +621,19 @@ function keepNumbers() {
     }
     if (!hit) continue;
     frag.appendChild(document.createTextNode(t.slice(last)));
+    // 하나의 문구는 가로 배치 칸에서도 하나의 요소로 유지해 숫자와 단위 사이에 간격이 생기지 않게 함
+    const meaningful = [...frag.childNodes].some(x => x.nodeType === Node.TEXT_NODE && x.nodeValue.trim());
+    if (meaningful) {
+      const parent = node.parentElement;
+      if (!layoutCache.has(parent)) layoutCache.set(parent, getComputedStyle(parent).display);
+      if (/(^|-)(flex|grid)$/.test(layoutCache.get(parent))) {
+        const group = document.createElement('span');
+        group.className = 'nwgroup';
+        group.appendChild(frag);
+        node.parentNode.replaceChild(group, node);
+        continue;
+      }
+    }
     node.parentNode.replaceChild(frag, node);
   }
   // 긴 파일 이름은 구분자(_, -) 뒤에서만 줄을 바꾼다. 각각의 숫자 덩어리는 그대로 유지한다.
@@ -860,13 +891,65 @@ function tabLabelHTML(t) {
   return parts.map(x => '<i class="tabln">' + esc(x) + '</i>').join('<i class="tabln-space">' + (t.includes(' ') ? ' ' : '') + '</i>');
 }
 // 아래 메뉴: 자연스러운 경계에서만 두 줄로 나눔. 한 줄의 모든 메뉴는 같은 글자 크기
+function restoreTabRows(grid) {
+  const o = grid && grid._originalTabs; if (!o) return;
+  o.rows.forEach((r, i) => { r.replaceChildren(...o.children[i]); r.style.maxWidth = ''; });
+  grid.replaceChildren(...o.rows);
+  grid.classList.remove('three');
+  grid.style.setProperty('--tcols', o.cols);
+  grid.style.maxWidth = '';
+  delete grid._originalTabs;
+}
+function makeThreeTabRows(grid) {
+  const rows = [...grid.querySelectorAll(':scope > .trow')];
+  const buttons = [...grid.querySelectorAll('button')];
+  grid._originalTabs = { rows, children: rows.map(r => [...r.childNodes]), cols: grid.style.getPropertyValue('--tcols') };
+  const cols = Math.ceil(buttons.length / 3);
+  const admin = buttons.find(b => b.dataset.nav === 'admin');
+  const more = buttons.find(b => b.dataset.nav === 'more');
+  const rest = buttons.filter(b => b !== admin && b !== more);
+  const slots = [0, 1, 2].map(() => Array(cols).fill(null));
+  if (admin) slots[0][cols - 1] = admin;
+  if (more) slots[2][cols - 1] = more;
+  // 빈칸이 생기면 마지막 줄의 설정 바로 앞에 두어 각 칸의 크기를 같게 유지
+  const capacity = [cols - (admin ? 1 : 0), cols, cols - (more ? 1 : 0)];
+  // 먼저 버튼을 가능한 한 고르게 나눔
+  const total = rest.length;
+  let sizes = [0, 0, 0];
+  for (let i = 0; i < total; i++) {
+    let k = 0;
+    for (let j = 1; j < 3; j++) {
+      const a = sizes[k] + ((k === 0 && admin) || (k === 2 && more) ? 1 : 0);
+      const b = sizes[j] + ((j === 0 && admin) || (j === 2 && more) ? 1 : 0);
+      if (sizes[k] >= capacity[k] || (sizes[j] < capacity[j] && b < a)) k = j;
+    }
+    sizes[k]++;
+  }
+  let at = 0;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < sizes[r]; c++) slots[r][c] = rest[at++];
+  const next = slots.map(slot => {
+    const row = document.createElement('div'); row.className = 'trow';
+    for (const b of slot) {
+      if (b) row.appendChild(b);
+      else { const gap = document.createElement('span'); gap.className = 'tgap'; gap.setAttribute('aria-hidden', 'true'); row.appendChild(gap); }
+    }
+    return row;
+  });
+  grid.replaceChildren(...next);
+  grid.classList.add('three');
+  grid.style.setProperty('--tcols', String(cols));
+  grid.style.maxWidth = '';
+}
 function fitTabLabels() {
   const bar = document.querySelector('.tabbar'); if (!bar) return;
+  const grid = bar.querySelector('.tabgrid');
+  restoreTabRows(grid);
   const spans = [...bar.querySelectorAll('button > span')];
   if (!spans.length) return;
   const z = S.ui.textZoom || 1;
   bar.style.setProperty('--tz', String(z));
-  for (const sp of spans) {
+  const labels = [...bar.querySelectorAll('button > span[data-label]')];
+  for (const sp of labels) {
     sp.style.fontSize = '';
     sp.style.letterSpacing = '';
     sp.classList.toggle('split', !!TAB_SPLIT[sp.dataset.label || '']);
@@ -885,8 +968,13 @@ function fitTabLabels() {
     }
     return false;
   };
+  // 큰 글자에서 두 줄이면 글씨를 줄여야 하는 좁은 화면은 세 줄로 펼침
+  if (z > 1 && grid && grid.children.length === 2 && labels.length > 12 &&
+      matchMedia('(max-width: 699px)').matches && labels.some(tooWide)) {
+    makeThreeTabRows(grid);
+  }
   for (const row of bar.querySelectorAll('.trow')) {
-    const items = [...row.querySelectorAll('button > span')];
+    const items = [...row.querySelectorAll('button > span[data-label]')];
     if (!items.length) continue;
     // 자간을 먼저 줄이고, 그래도 넘치면 그 줄 전체의 글씨를 같은 크기로 줄임
     if (items.some(tooWide)) for (const sp of items) sp.style.letterSpacing = '-.08em';
@@ -1292,8 +1380,8 @@ function schedView() {
       const n = d ? +d.slice(8) : '';
       const wk = d ? new Date(d + 'T00:00:00Z').getUTCDay() : 0;
       const more = d ? `<span class="mcal-more">${extra[i] ? '+' + extra[i] : ''}</span>` : '';
-      const al = d ? ` aria-label="${n}일${extra[i] ? ', 막대 밖 ' + extra[i] + '건' : ''}"` : '';
-      return `<button type="button" class="mcal-day${on}${d ? '' : ' empty'}${wk === 0 ? ' sun' : ''}${wk === 6 ? ' sat' : ''}" ${d ? `data-sday="${d}"` : 'disabled'}${al}><b>${n}</b>${more}</button>`;
+      const al = d ? ` aria-label="${date2(n)}일${extra[i] ? ', 막대 밖 ' + extra[i] + '건' : ''}"` : '';
+      return `<button type="button" class="mcal-day${on}${d ? '' : ' empty'}${wk === 0 ? ' sun' : ''}${wk === 6 ? ' sat' : ''}" ${d ? `data-sday="${d}"` : 'disabled'}${al}><b>${date2(n)}</b>${more}</button>`;
     }).join('');
     return `<div class="mcal-week"><div class="mcal-lanes" style="grid-template-rows:repeat(${laneH},44px)">${barHtml || '<span class="mcal-none"></span>'}</div><div class="mcal-days">${days}</div></div>`;
   }).join('');
@@ -1304,7 +1392,7 @@ function schedView() {
     const items = schedOnDay(groups, iso).map(g => g.main);
     if (!items.length) { quiet.push(d); continue; }
     const wkI = new Date(iso + 'T00:00:00Z').getUTCDay();
-    agenda.push(`<section class="mcal-agday${iso === day ? ' on' : ''}"><button type="button" class="mcal-agdate${wkI === 0 ? ' sun' : ''}${wkI === 6 ? ' sat' : ''}" data-sday="${iso}" aria-label="${d}일 ${dow[wkI]}"><b>${d}</b><span>${dow[wkI]}</span></button><div class="mcal-agitems">${items.map(e => `<button type="button" class="mcal-agitem ${e.source === 'plan' ? 'plan' : 'official'}" data-sday="${iso}"><i style="background:${schedColor(e.venueKey)}"></i><span class="mcal-agbody"><b>${esc(e.title)}</b><small>${esc(e.venueKey)} · ${esc(SCHED_TYPES[e.type] || '')} · ${e.source === 'plan' ? '내부 예정' : '공식 발표'}${e.end !== e.start ? ' · ' + esc(e.start.slice(5)) + '~' + esc(e.end.slice(5)) : ''}</small></span></button>`).join('')}</div></section>`);
+    agenda.push(`<section class="mcal-agday${iso === day ? ' on' : ''}"><button type="button" class="mcal-agdate${wkI === 0 ? ' sun' : ''}${wkI === 6 ? ' sat' : ''}" data-sday="${iso}" aria-label="${date2(d)}일 ${dow[wkI]}"><b>${date2(d)}</b><span>${dow[wkI]}</span></button><div class="mcal-agitems">${items.map(e => `<button type="button" class="mcal-agitem ${e.source === 'plan' ? 'plan' : 'official'}" data-sday="${iso}"><i style="background:${schedColor(e.venueKey)}"></i><span class="mcal-agbody"><b>${esc(e.title)}</b><small>${esc(e.venueKey)} · ${esc(SCHED_TYPES[e.type] || '')} · ${e.source === 'plan' ? '내부 예정' : '공식 발표'}${e.end !== e.start ? ' · ' + esc(e.start.slice(5)) + '~' + esc(e.end.slice(5)) : ''}</small></span></button>`).join('')}</div></section>`);
   }
   const srcLabel = e => e.source === 'plan' ? '내부 예정' : '공식 발표';
   const evBlock = e => `<div class="mcal-ev"><div class="mcal-evmeta"><b style="color:${schedInk(e.venueKey)}">${esc(e.venueKey)}</b><span class="ty">${esc(SCHED_TYPES[e.type] || '')}</span><span>${srcLabel(e)}</span></div><div class="mcal-evtitle">${esc(e.title)}</div><div class="muted">${e.undated ? '날짜 미정' : esc(e.start) + (e.end && e.end !== e.start ? ' ~ ' + esc(e.end) : '')}${e.time ? ' · ' + esc(e.time) : ''}${e.open ? ' · 종료 미정' : ''}</div>${e.note ? `<div class="muted">${esc(e.note)}</div>` : ''}${e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">공식 발표 원문</a>` : ''}</div>`;
@@ -1320,7 +1408,7 @@ function schedView() {
     const nameShown = items.slice(0, items.length > 2 ? 1 : items.length).map(g => g.main);
     const marks = dotShown.map(e => `<i class="${e.source === 'plan' ? 'plan' : 'official'}" style="--c:${schedColor(e.venueKey)};background:${schedColor(e.venueKey)}"></i>`).join('') + (items.length > 3 ? `<em>${items.length}</em>` : '');
     const names = nameShown.map(e => `<i class="${e.source === 'plan' ? 'plan' : ''}"><b style="--c:${schedColor(e.venueKey)};background:${schedColor(e.venueKey)}"></b><span>${esc(e.title)}</span></i>`).join('') + (items.length > nameShown.length ? `<em>+${items.length - nameShown.length}</em>` : '');
-    return `<button type="button" class="mcal-phday${d === day ? ' on' : ''}${d === today() ? ' is-today' : ''}${wk === 0 ? ' sun' : ''}${wk === 6 ? ' sat' : ''}" data-sday="${d}" aria-pressed="${d === day}" aria-label="${n}일${items.length ? ', 일정 ' + items.length + '건' : ''}"><span class="mcal-phtop"><b>${n}</b><span class="mcal-marks">${marks}</span></span><span class="mcal-names">${names}</span></button>`;
+    return `<button type="button" class="mcal-phday${d === day ? ' on' : ''}${d === today() ? ' is-today' : ''}${wk === 0 ? ' sun' : ''}${wk === 6 ? ' sat' : ''}" data-sday="${d}" aria-pressed="${d === day}" aria-label="${date2(n)}일${items.length ? ', 일정 ' + items.length + '건' : ''}"><span class="mcal-phtop"><b>${date2(n)}</b><span class="mcal-marks">${marks}</span></span><span class="mcal-names">${names}</span></button>`;
   }).join('')).join('');
   const prev = S.ui.schedPrev;
   const preview = prev ? `<div class="card sched-prev">
@@ -1340,7 +1428,7 @@ function schedView() {
   return `${head('월간 일정', '공식 팝업·카페·전시 · 대표만 · 실선은 공식 발표, 점선은 내부 예정', '<button class="btn" id="schedPrevM">이전 달</button><button class="chip' + thisOn + '" id="schedThis">이번 달</button><button class="btn" id="schedNextM">다음 달</button><button class="btn" id="schedPrint">인쇄</button>')}
   ${preview}
   <article class="mcal">
-    <header class="mcal-top"><h2>${y}년 ${m}월</h2><p class="src">${month.length ? `이 달 ${month.length}건 · 장소 ${venues.length}곳` : '이 달에 겹치는 일정이 없습니다. 위에서 파일을 올리세요.'}</p></header>
+    <header class="mcal-top"><h2>${y}년 ${date2(m)}월</h2><p class="src">${month.length ? `이 달 ${month.length}건 · 장소 ${venues.length}곳` : '이 달에 겹치는 일정이 없습니다. 위에서 파일을 올리세요.'}</p></header>
     <ul class="mcal-leg">${venues.map(e => `<li><i style="background:${schedColor(e.venueKey)}"></i><span>${esc(e.venueKey)}</span></li>`).join('')}<li><i class="official"></i><span>공식 발표</span></li><li><i class="plan"></i><span>내부 예정</span></li><li><span class="ty">팝업</span><span class="ty">카페</span><span class="ty">전시</span></li></ul>
     ${undated.length ? `<aside class="mcal-undated"><h3>날짜 미정</h3>${undated.map(e => `<p><b style="color:${schedInk(e.venueKey)}">${esc(e.venueKey)}</b> ${srcLabel(e)} · ${esc(e.title)}</p>`).join('')}</aside>` : ''}
     <div class="mcal-split">
@@ -1355,7 +1443,7 @@ function schedView() {
       <div class="mcal-dow">${dow.map((d, i) => `<span class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</span>`).join('')}</div>
       ${bars}
     </div>
-    <div class="mcal-agenda">${agenda.join('')}${quiet.length ? `<p class="src">일정 없는 날: ${quiet.join(', ')}</p>` : ''}</div>
+    <div class="mcal-agenda">${agenda.join('')}${quiet.length ? `<p class="src">일정 없는 날: ${quiet.map(date2).join(', ')}</p>` : ''}</div>
     <section class="mcal-printlist"><h3>이 달 전체</h3>${printList || '<p>이 달에 겹치는 일정이 없습니다.</p>'}</section>
   </article>`;
 }
@@ -2227,7 +2315,7 @@ function ipTimeline() {
   }).join('');
   return `<div class="card"><h2>앞으로 일정 <span class="muted" style="font-weight:500;font-size:12px">지난 달 ~ 4달 뒤 · 빨간 선 = 오늘</span></h2>
     <div class="tlwrap"><div class="tl">
-      <div class="tlrow tlhead"><div class="tllb"></div><div class="tltrack">${months.map(m => `<span class="tlm" style="left:${pct(m.toISOString().slice(0, 10))}%">${m.getUTCFullYear() !== new Date(T).getUTCFullYear() ? String(m.getUTCFullYear()).slice(2) + '년 ' : ''}${m.getUTCMonth() + 1}월</span>`).join('')}</div></div>
+      <div class="tlrow tlhead"><div class="tllb"></div><div class="tltrack">${months.map(m => `<span class="tlm" style="left:${pct(m.toISOString().slice(0, 10))}%">${m.getUTCFullYear() !== new Date(T).getUTCFullYear() ? String(m.getUTCFullYear()).slice(2) + '년 ' : ''}${date2(m.getUTCMonth() + 1)}월</span>`).join('')}</div></div>
       ${rows}
       <div class="tltoday" style="left:calc(var(--tll) + (100% - var(--tll)) * ${(pct(t) / 100).toFixed(4)})"></div>
     </div></div></div>`;
@@ -2259,7 +2347,7 @@ function ipListTable() {
 function ipView() {
   const t = today(), live = IP_STORES().map(s => ipStatus(s.id).now.length).reduce((a, b) => a + b, 0);
   const soon = ipPlan().filter(r => r.start > t && dDiff(t, r.start) <= 14);
-  return `${head('IP 현황', `전 매장 팝업 · 전시 · 카페 운영 IP · 오늘 ${mdw(t)} 기준${S.ipPlanAt ? ' · 일정 수정 ' + esc(S.ipPlanAt) : ' · SMG NOW 11월 소식·홀딩스 일정표 기준'}`)}
+  return `${head('IP 현황', `전 매장 팝업 · 전시 · 카페 운영 IP · 오늘 ${mdw(t)} 기준${S.ipPlanAt ? ' · 일정 수정 ' + esc(fdt(S.ipPlanAt)) : ' · SMG NOW 11월 소식·홀딩스 일정표 기준'}`)}
   <div class="tiles"><div class="tile"><div class="k">지금 운영 중</div><div class="v num">${live}<small>개 IP</small></div></div>
     <div class="tile"><div class="k">2주 안에 시작</div><div class="v num">${soon.length}<small>개</small></div><div class="d">${soon.slice(0, 2).map(r => esc(shortName(r.store) + ' ' + r.ip)).join(' · ') || '없음'}</div></div></div>
   <div class="ipgrid">${IP_STORES().map(s => ipCard(s.id)).join('')}</div>
@@ -2288,7 +2376,7 @@ async function saveIpPlan(list) {
   S.ipPlan = list; S.ipPlanAt = kstStamp();
   if (DB.saveIpPlan) await DB.saveIpPlan(list.map(({ _lane, ...r }) => r), S.ipPlanAt).catch(e => toast('저장하지 못했습니다: ' + e.message));
 }
-function kstStamp() { const d = new Date(Date.now() + 9 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} ${S.user ? S.user.name : ''}`.trim(); }
+function kstStamp() { const d = new Date(Date.now() + 9 * 3600e3); return `${date2(d.getUTCMonth() + 1)}/${date2(d.getUTCDate())} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} ${S.user ? S.user.name : ''}`.trim(); }
 
 /* ───────── 공지사항 (대표만 입력, 모든 직원에게 맨 위 가운데 표시) ───────── */
 function noticeBar() {
@@ -2445,7 +2533,7 @@ function tossStatusHtml(stores, opt) {
     else if (date === t0) { cls += ' open'; tag = '집계 중'; }   // 오늘은 아직 마감 전 (v158)
     else { cls += ' miss'; tag = '없음'; }
     if (date === t0) cls += ' today';
-    cells.push(`<div class="${cls}"><span class="d">${d}</span><span class="t">${tag}</span></div>`);
+    cells.push(`<div class="${cls}"><span class="d">${date2(d)}</span><span class="t">${tag}</span></div>`);
   }
   const trail = (7 - (cells.length % 7)) % 7;
   for (let i = 0; i < trail; i++) cells.push(padCell);
@@ -2471,7 +2559,7 @@ function tossStatusHtml(stores, opt) {
       <dl class="toss-kv"><dt>매장</dt><dd><span class="dot" style="background:${storeColor(st)}"></span>${esc(storeName(st))}</dd></dl>`;
   const warn = `<div class="toss-warn">${cov.miss.length ? `데이터 없는 날짜 ${fmt(cov.miss.length)}일 · 휴무인지는 구분하지 않습니다` : '✔ 어제까지 비어 있는 날짜가 없습니다'}</div>`;
   const todayLine = `<div class="toss-today">오늘 (${md2(t0)} ${wd(t0)}) · ${cov.todayHas ? '자료 있음 · ' : ''}집계 중 · 아직 마감 전이라 빠진 날로 세지 않습니다</div>`;
-  const cal = `<div class="toss-cal-top"><h3>${y}년 ${m}월</h3><div class="toss-cal-nav"><button type="button" data-tossnav="-1" ${canPrev ? '' : 'disabled'} aria-label="이전 달">‹</button><button type="button" data-tossnav="1" ${canNext ? '' : 'disabled'} aria-label="다음 달">›</button></div></div>
+  const cal = `<div class="toss-cal-top"><h3>${y}년 ${date2(m)}월</h3><div class="toss-cal-nav"><button type="button" data-tossnav="-1" ${canPrev ? '' : 'disabled'} aria-label="이전 달">‹</button><button type="button" data-tossnav="1" ${canNext ? '' : 'disabled'} aria-label="다음 달">›</button></div></div>
     <div class="toss-week"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
     <div class="toss-grid">${cells.join('')}</div>
     <div class="toss-legend">
@@ -2573,8 +2661,8 @@ function ceoKpi(st) {
   if (!K && !can('sales')) return '';
   const tile = (lb, v, unit, d, go = '') => `<button class="tile tbtn kpi" ${go}><span class="lb">${lb}</span><span class="v big${String(v).length > 9 ? ' long' : ''}">${v}<small>${unit}</small></span><span class="d">${d}</span></button>`;
   return `<div class="tiles kpis">
-    ${K ? tile(`${+K.last.slice(5, 7)}월 누적 매출 <span class="go">매출 ›</span>`, fmt(K.cur.s), '원', `${chg(K.ch)} <span class="muted">지난 달 같은 기간(${md(K.pm1)} ~ ${md(K.pEnd)}) ${man(K.prev.s)}원</span>`, 'data-nav="sales"') : ''}
-    ${K ? tile(`${+K.last.slice(5, 7)}월말 예상`, fmt(Math.round(K.fc / 1000) * 1000), '원', `<span class="muted">${K.n}일간 하루 평균 ${man(K.cur.s / K.n)}원 × ${K.dim}일${K.prevFull.s ? ` · 지난 달 ${man(K.prevFull.s)}원` : ''}</span>`, 'data-nav="sales"') : ''}
+    ${K ? tile(`${date2(+K.last.slice(5, 7))}월 누적 매출 <span class="go">매출 ›</span>`, fmt(K.cur.s), '원', `${chg(K.ch)} <span class="muted">지난 달 같은 기간(${md(K.pm1)} ~ ${md(K.pEnd)}) ${man(K.prev.s)}원</span>`, 'data-nav="sales"') : ''}
+    ${K ? tile(`${date2(+K.last.slice(5, 7))}월말 예상`, fmt(Math.round(K.fc / 1000) * 1000), '원', `<span class="muted">${K.n}일간 하루 평균 ${man(K.cur.s / K.n)}원 × ${K.dim}일${K.prevFull.s ? ` · 지난 달 ${man(K.prevFull.s)}원` : ''}</span>`, 'data-nav="sales"') : ''}
     ${tile('재고 금액 <span class="go">상품 ›</span>', fmt(SV.t), '원', `<span class="muted">판매가 × 재고 (마이너스 제외)${SV.noPrice ? ` · 가격 없는 ${SV.noPrice}종 빠짐` : ''}</span>`, 'data-nav="products"')}
   </div>${K ? `<div class="muted" style="font-size:12px;margin-top:-8px">토스포스 매출 ${md(K.last)}까지 · ${ss.map(shortName).join(', ')}${st.some(isWh) ? ' · 국대출판물류(물류창고)는 매출 합계에서 뺌' : ''} · 목표 설정이 없어 지난 달과 비교합니다</div>` : ''}`;
 }
@@ -2637,7 +2725,7 @@ function bizCards() {
   const ym = bizMonth(); const R = BIZ.map(b => ({ b, ...bizSum(b, ym) })); const tot = R.reduce((a, r) => a + r.s, 0);
   const card = r => r.last ? `<button class="tile tbtn biz" data-nav="biz"><span class="lb bizname">${esc(r.b.name)} <span class="go">›</span></span><span class="v">${fmt(r.s)}<small>원</small></span><span class="d muted">${esc(r.b.sub)} · ${md(r.last)}까지 · ${fmt(r.p)}건</span></button>`
     : `<button class="tile tbtn biz empty" data-nav="biz"><span class="lb bizname">${esc(r.b.name)} <span class="go">›</span></span><span class="v muted" style="font-size:18px">자료 업로드 전</span><span class="d muted">${esc(r.b.sub)}</span></button>`;
-  return `${head('온인터내셔널 사업부 매출', `${+ym.slice(5)}월 · ${ym.slice(0, 4)}년 · 자료가 올라온 사업부만 더합니다`)}<div class="bizgrid"><button class="tile tbtn biz tot" data-nav="biz"><span class="lb">${+ym.slice(5)}월 전체 합계 <span class="go">›</span></span><span class="v big">${fmt(tot)}<small>원</small></span><span class="d muted">${BIZ.length}개 사업부 중 ${R.filter(r => r.last).length}개 자료</span></button>${R.map(card).join('')}</div>${soonLine()}`;
+  return `${head('온인터내셔널 사업부 매출', `${date2(+ym.slice(5))}월 · ${ym.slice(0, 4)}년 · 자료가 올라온 사업부만 더합니다`)}<div class="bizgrid"><button class="tile tbtn biz tot" data-nav="biz"><span class="lb">${date2(+ym.slice(5))}월 전체 합계 <span class="go">›</span></span><span class="v big">${fmt(tot)}<small>원</small></span><span class="d muted">${BIZ.length}개 사업부 중 ${R.filter(r => r.last).length}개 자료</span></button>${R.map(card).join('')}</div>${soonLine()}`;
 }
 function soonLine() { return `<div class="bizsoon"><span class="pill p-mute">오픈 예정</span> <b>${esc(BIZ_SOON.name)}</b> <span class="muted">${esc(BIZ_SOON.sub.replace(/^오픈 예정 /, ''))} · 사업부 합계에 넣지 않음</span></div>`;
 }
@@ -2739,8 +2827,8 @@ function unitDecision(b, compact) {
   const mo = +u.ym.slice(5);
   // 요약 타일
   const tiles = [
-    [`${mo}월 매출${b.monthly ? '' : ` · ${md(u.last)}까지`}`, `${man(u.cur)}원`, u.ch == null ? '지난 달 자료 없음' : `${chg(u.ch)} 지난 달 같은 기간 ${man(u.prevSame)}원 대비`],
-    [b.monthly ? '최근 3개월 평균' : `${mo}월 예상 (지금 속도)`, b.monthly ? (u.avg3 == null ? '-' : `${man(u.avg3)}원`) : `${man(u.fcast)}원`, u.avg3 == null ? '비교할 지난 달 없음' : `최근 ${'3'}개월 평균 ${man(u.avg3)}원 ${chg(pct(u.fcast, u.avg3))}`],
+    [`${date2(mo)}월 매출${b.monthly ? '' : ` · ${md(u.last)}까지`}`, `${man(u.cur)}원`, u.ch == null ? '지난 달 자료 없음' : `${chg(u.ch)} 지난 달 같은 기간 ${man(u.prevSame)}원 대비`],
+    [b.monthly ? '최근 3개월 평균' : `${date2(mo)}월 예상 (지금 속도)`, b.monthly ? (u.avg3 == null ? '-' : `${man(u.avg3)}원`) : `${man(u.fcast)}원`, u.avg3 == null ? '비교할 지난 달 없음' : `최근 ${'3'}개월 평균 ${man(u.avg3)}원 ${chg(pct(u.fcast, u.avg3))}`],
     ['목표 대비', u.goal ? `${Math.round(u.fcast / u.goal * 100)}%` : '목표 미입력', u.goal ? `목표 ${man(u.goal)}원 · ${u.fcast >= u.goal ? '달성 예상' : `${man(u.goal - u.fcast)}원 부족 예상`}` : '아래 입력칸에 월 목표를 넣으면 계산합니다'],
     ['예상 이익', u.profit == null ? '원가율 미입력' : `${man(u.profit)}원`, u.profit == null ? '원가율·인건비·임대료를 넣으면 계산합니다' : `매출 ${man(u.fcast)} − 원가 ${u.cr}% − 고정비 ${man(u.fixed)}`],
   ];
@@ -2752,12 +2840,12 @@ function unitDecision(b, compact) {
   if (u.goal && u.fcast < u.goal * 0.9) W.push(`지금 속도로는 목표의 ${Math.round(u.fcast / u.goal * 100)}%에 그칩니다.`);
   const stale = daysBetween(u.last, today()); if (stale > (b.monthly ? 40 : 3)) W.push(`마지막 자료가 ${md(u.last)}(${stale}일 전)입니다. 최신 자료를 올려 주세요.`);
   // 인사이트
-  if (u.ch != null) I.push(`${mo}월 매출이 지난 달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% ${u.ch >= 0 ? '많습니다' : '적습니다'} (${man(u.prevSame)}원 → ${man(u.cur)}원).`);
+  if (u.ch != null) I.push(`${date2(mo)}월 매출이 지난 달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% ${u.ch >= 0 ? '많습니다' : '적습니다'} (${man(u.prevSame)}원 → ${man(u.cur)}원).`);
   if (!b.monthly) { const wl = weekdayLine(u.D, u.last); if (wl) I.push(wl); else I.push('<span class="muted">요일별 패턴을 보기엔 자료가 부족합니다(5개 요일 이상 필요).</span>');
-    const r = Object.entries(u.D).filter(([d]) => d.slice(0, 7) === u.ym), pp = r.reduce((t, [, x]) => t + (x.p || 0), 0); if (pp) I.push(`${mo}월 건당 평균 ${man(u.cur / pp)}원 · ${fmt(pp)}건.`);
+    const r = Object.entries(u.D).filter(([d]) => d.slice(0, 7) === u.ym), pp = r.reduce((t, [, x]) => t + (x.p || 0), 0); if (pp) I.push(`${date2(mo)}월 건당 평균 ${man(u.cur / pp)}원 · ${fmt(pp)}건.`);
     I.push('<span class="muted">시간대별 매출은 지금 자료(일별 합계)에 없어 보여 주지 않습니다.</span>'); }
   if (b.stores && !compact) { const o = offlineAnalysis(b.stores, u.last, u.cr); I.push(...o.I); A.push(...o.A); W.push(...o.W); }
-  if (b.id === 'blog') { if (u.ym < today().slice(0, 7)) W.push(`${+today().slice(5, 7)}월 블로그 대행료가 아직 입력되지 않았습니다.`); }
+  if (b.id === 'blog') { if (u.ym < today().slice(0, 7)) W.push(`${date2(+today().slice(5, 7))}월 블로그 대행료가 아직 입력되지 않았습니다.`); }
   if (u.goal && u.fcast < u.goal && !b.monthly) { const rest = new Date(+u.ym.slice(0, 4), mo, 0).getDate() - +u.last.slice(8); if (rest > 0) A.push(`목표를 채우려면 남은 ${rest}일 동안 하루 ${man((u.goal - u.cur) / rest)}원이 필요합니다 (지금 하루 ${man(u.cur / +u.last.slice(8))}원).`); }
   if (!A.length) A.push('<span class="muted">자료로 계산되는 추천 행동이 아직 없습니다.</span>');
   const li = L => `<ul class="dl">${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
@@ -2771,7 +2859,7 @@ function decisionHome() {
   const prev = U.reduce((t, u) => t + (u.ym === ym && u.pmHas ? u.prevSame : 0), 0), cmpN = U.filter(u => u.ym === ym && u.pmHas).length;
   const P = U.filter(u => u.profit != null), I = [], A = [], W = [];
   const has = R.filter(r => r.s > 0).sort((x, y) => y.s - x.s);
-  if (has.length) I.push(`<b>사업부 기여도</b> (${+ym.slice(5)}월): ${has.map(r => `<b class="bizname">${esc(r.u.b.name)}</b> ${Math.round(r.s / tot * 100)}%`).join(' · ')}`);
+  if (has.length) I.push(`<b>사업부 기여도</b> (${date2(+ym.slice(5))}월): ${has.map(r => `<b class="bizname">${esc(r.u.b.name)}</b> ${Math.round(r.s / tot * 100)}%`).join(' · ')}`);
   if (has.length === 1 && tot) W.push(`매출의 100%가 <b class="bizname">${esc(has[0].u.b.name)}</b> 한 곳에서 나옵니다.`);
   else if (has[0] && has[0].s / tot > 0.8) W.push(`매출의 ${Math.round(has[0].s / tot * 100)}%가 <b class="bizname">${esc(has[0].u.b.name)}</b>에 몰려 있습니다.`);
   for (const u of U) { if (u.ch != null) (u.ch < -10 ? W : I).push(`<b class="bizname">${esc(u.b.name)}</b> 지난 달 같은 기간 대비 ${chg(u.ch)}`); }
@@ -2782,7 +2870,7 @@ function decisionHome() {
   const ch = cmpN ? pct(R.filter(r => r.u.ym === ym && r.u.pmHas).reduce((t, r) => t + r.s, 0), prev) : null;
   const li = L => `<ul class="dl">${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
   return `<div class="card dec"><h2>대표 요약 · 오늘의 판단 <span class="r"><button class="btn sm" data-nav="biz">사업부별 분석 ›</button></span></h2>
-  <div class="tiles"><div class="tile"><span class="lb">${+ym.slice(5)}월 매출 합계</span><span class="v">${man(tot)}원</span><span class="d muted">${ch == null ? '지난 달 비교 자료 없음' : `${chg(ch)} 지난 달 같은 기간 대비`}</span></div>
+  <div class="tiles"><div class="tile"><span class="lb">${date2(+ym.slice(5))}월 매출 합계</span><span class="v">${man(tot)}원</span><span class="d muted">${ch == null ? '지난 달 비교 자료 없음' : `${chg(ch)} 지난 달 같은 기간 대비`}</span></div>
   <div class="tile"><span class="lb">예상 이익 합계</span><span class="v">${P.length ? man(P.reduce((t, u) => t + u.profit, 0)) + '원' : '원가율 미입력'}</span><span class="d muted">${P.length ? `${P.length}개 사업부 기준 · 월말 예상` : '사업부별 원가율을 넣어 주세요'}</span></div>
   <div class="tile"><span class="lb">목표 대비</span><span class="v">${U.some(u => u.goal) ? Math.round(U.reduce((t, u) => t + (u.goal ? u.fcast : 0), 0) / U.reduce((t, u) => t + u.goal, 0) * 100) + '%' : '목표 미입력'}</span><span class="d muted">월말 예상 매출 ÷ 목표</span></div></div>
   <div class="dgrid"><div class="dbox"><h3>🔎 자동 인사이트</h3>${li(I)}</div><div class="dbox"><h3>✅ 추천 행동</h3>${li(A)}</div><div class="dbox${W.length ? ' warn' : ''}"><h3>⚠️ 경고</h3>${W.length ? li(W) : '<p class="muted">✔ 경고할 것이 없습니다</p>'}</div></div></div>`;
@@ -2848,7 +2936,7 @@ function homeView() {
       const m1 = last.slice(0, 8) + '01'; const posM = st.reduce((a, x) => { let t = 0; for (let d = m1; d <= last; d = addDays(d, 1)) { const r = dayRec(x, d); if (r) t += r.s; } return a + t; }, 0);
       const mEnd = addDays(addDays(m1, 40).slice(0, 8) + '01', -1); const ML = machAgg(st, m1, mEnd);
       const macM = ML.reduce((a, m) => a + m.s, 0), machLast = ML.reduce((a, m) => (m.last > a ? m.last : a), '');
-      salesBlock = `<button class="tile tbtn" data-nav="sales"><span class="lb">${+last.slice(5, 7)}월 총매출 <span class="go">매출 ›</span></span><span class="v big${String(fmt(posM + macM)).length > 9 ? ' long' : ''}">${fmt(posM + macM)}<small>원</small></span><span class="d muted">토스포스 ${md(last)}까지 ${man(posM)} + 기계 ${machLast ? md(machLast) + '까지 ' : ''}${man(macM)}</span></button>` + `<button class="tile tbtn" data-hday="${last}"><span class="lb">매출 · ${md(last)} <span class="go">상세 ›</span></span><span class="v big${String(fmt(s)).length>9?' long':''}">${fmt(s)}<small>원</small></span><span class="d ${ch == null ? 'muted' : ch >= 0 ? '' : ''}">${ch == null ? '지난 주 같은 요일 자료 없음' : `${chg(ch)} 지난 주 같은 요일 대비`} · ${fmt(p)}건</span></button>`;
+      salesBlock = `<button class="tile tbtn" data-nav="sales"><span class="lb">${date2(+last.slice(5, 7))}월 총매출 <span class="go">매출 ›</span></span><span class="v big${String(fmt(posM + macM)).length > 9 ? ' long' : ''}">${fmt(posM + macM)}<small>원</small></span><span class="d muted">토스포스 ${md(last)}까지 ${man(posM)} + 기계 ${machLast ? md(machLast) + '까지 ' : ''}${man(macM)}</span></button>` + `<button class="tile tbtn" data-hday="${last}"><span class="lb">매출 · ${md(last)} <span class="go">상세 ›</span></span><span class="v big${String(fmt(s)).length>9?' long':''}">${fmt(s)}<small>원</small></span><span class="d ${ch == null ? 'muted' : ch >= 0 ? '' : ''}">${ch == null ? '지난 주 같은 요일 자료 없음' : `${chg(ch)} 지난 주 같은 요일 대비`} · ${fmt(p)}건</span></button>`;
     } }
   }
   const bizBlock = can('sales') && !stockFloor() ? bizCards() + decisionHome() : '';
@@ -3258,7 +3346,7 @@ function stockDocDrawer() {
     <div class="field"><label>매장 <span class="muted" style="font-weight:400">· ${flow ? '여러 곳 고르면 합계로 계산' : '여러 곳 고르면 매장별 수량과 합계'}</span></label>
       <div class="sgrid"><button class="sbtn ${o.stores.length === mine.length ? 'on' : ''}" data-sdst="__all">전체 매장</button>${mine.map(st => `<button class="sbtn ${o.stores.includes(st) ? 'on' : ''}" data-sdst="${st}"><span class="dot" style="background:${storeColor(st)}"></span>${esc(shortName(st))}</button>`).join('')}</div></div>
     ${flow ? `<div class="field"><label for="sdFrom">시작 날짜 <span class="muted" style="font-weight:400">· 이날부터 기준 날짜까지 입고·판매를 따로 보여 줌</span></label>${dateSel('sdFrom', fr.from)}
-      <div class="chips" style="margin-top:6px"><button class="chip ${fr.from === o.date.slice(0, 8) + '01' ? 'on' : ''}" data-sdfrom="${o.date.slice(0, 8)}01">이번 달 1일</button><button class="chip ${fr.from === addDays(o.date, -6) ? 'on' : ''}" data-sdfrom="${addDays(o.date, -6)}">최근 7일</button>${ipRun ? `<button class="chip ${fr.from === ipRun.start ? 'on' : ''}" data-sdfrom="${ipRun.start}">${esc(ipRun.ip)} 시작일 ${md(ipRun.start)}</button>` : ''}<button class="chip ${fr.from === oldest ? 'on' : ''}" data-sdfrom="${oldest}">앱 기록 처음부터</button></div></div>` : ''}
+      <div class="chips" style="margin-top:6px"><button class="chip ${fr.from === o.date.slice(0, 8) + '01' ? 'on' : ''}" data-sdfrom="${o.date.slice(0, 8)}01">이번 달 01일</button><button class="chip ${fr.from === addDays(o.date, -6) ? 'on' : ''}" data-sdfrom="${addDays(o.date, -6)}">최근 7일</button>${ipRun ? `<button class="chip ${fr.from === ipRun.start ? 'on' : ''}" data-sdfrom="${ipRun.start}">${esc(ipRun.ip)} 시작일 ${md(ipRun.start)}</button>` : ''}<button class="chip ${fr.from === oldest ? 'on' : ''}" data-sdfrom="${oldest}">앱 기록 처음부터</button></div></div>` : ''}
     <div class="field"><label for="sdDate">기준 날짜 <span class="muted" style="font-weight:400">· 그날 영업 마감 기준 재고</span></label>${dateSel('sdDate', o.date)}
       ${warn.length ? `<div class="note warn" style="margin-top:6px">🔸 ${esc(warn.join(', '))}: 이 날짜 이전 기록이 앱에 없어 정확하지 않을 수 있습니다 (앱 자료 시작일 이후 날짜를 골라 주세요)</div>` : ''}</div>
     <div class="field"><label>IP <span class="muted" style="font-weight:400">· 여러 개 고를 수 있음 · 아무것도 안 고르면 전체</span></label>
@@ -6101,7 +6189,7 @@ function posDrawer() {
     ${Object.keys(pv.links).length ? `<div class="note" style="font-size:12.5px">✔ 이어 준 상품 ${Object.keys(pv.links).length}종: ${Object.entries(pv.links).map(([n, id]) => `${esc(n)} → <b>${esc(S.P[id].name)}</b>`).join(' · ')}</div>` : ''}
     ${pv.deduct && pv.neg.length ? `<div class="note bad">🔺 <b>재고가 마이너스가 되는 상품 ${pv.neg.length}종</b> — 실제 재고보다 많이 팔린 것으로 나옵니다. 입고·이동 누락이 없는지 확인해 주세요.<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${pv.neg.slice(0, 10).map(x => `<li>${esc(S.P[x.pid].name)} · 지금 ${fmt(x.now)} → <b class="qty-neg">${fmt(x.after)}</b></li>`).join('')}${pv.neg.length > 10 ? `<li>외 ${pv.neg.length - 10}종</li>` : ''}</ul>
       <label class="ck" style="margin-top:8px"><input type="checkbox" id="posNegOk" ${pv.negOk ? 'checked' : ''}><span class="t">확인했습니다. 마이너스로 두고 저장합니다</span></label></div>` : ''}
-    <label class="ck"><input type="checkbox" id="posDeduct" ${pv.deduct ? 'checked' : ''} ${pv.newDays && pv.newDays.length ? '' : 'disabled'}><span><span class="t">판매 수량을 재고에서 빼기${pv.newDays && pv.newDays.length ? ` — ${pv.newDays.length === 1 ? md(pv.newDays[0]) : md(pv.newDays[0]) + ' ~ ' + md(pv.newDays[pv.newDays.length - 1])} ${pv.newDays.length}일치만` : ''}</span><span class="s" style="display:block">${pv.lastPos ? `${md(pv.lastPos)}까지는 이미 재고에서 뺐습니다. ${pv.newDays.length ? '그 뒤 날짜만 빼서 두 번 빠지지 않습니다.' : '새로 뺄 날짜가 없습니다 (매출만 저장).'}` : "찾은 상품만 '판매'로 재고에서 뺍니다."}</span></span></label>
+    <label class="ck"><input type="checkbox" id="posDeduct" ${pv.deduct ? 'checked' : ''} ${pv.newDays && pv.newDays.length ? '' : 'disabled'}><span><span class="t">판매 수량을 재고에서 빼기${pv.newDays && pv.newDays.length ? ' — ' + (pv.newDays.length <= 4 ? pv.newDays.map(d => md2(d)).join(', ') : md2(pv.newDays[0]) + ' ~ ' + md2(pv.newDays[pv.newDays.length - 1]) + ' 중') + ' ' + pv.newDays.length + '일' : ''}</span><span class="s" style="display:block">${pv.days.length > pv.newDays.length ? '이 매장에서 이미 재고를 뺀 ' + (pv.days.length - pv.newDays.length) + '일은 다시 빼지 않습니다. ' : ''}${pv.newDays.length ? "차감 기록이 없는 날짜만, 찾은 상품에 대해 '판매'로 재고에서 뺍니다." : '새로 뺄 날짜가 없습니다 (매출만 저장).'}</span></span></label>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="posSave" ${pv.saving ? 'disabled' : ''}>${pv.saving ? '저장 중…' : '매출 저장'}</button></div></div>` : ''}`;
 }
 // POS 상품명 → 재고 상품 찾기 (+ 화면에서 직접 이어 준 상품). 못 찾은 상품은 판매 수량·비슷한 상품 후보와 함께
@@ -6120,7 +6208,8 @@ function posRecalc(pv) {
     const k = norm(u.name), k2 = nn(u.name);
     u.cands = (u.multi || S.products.filter(p => { const a = norm(p.name); return a && k && (a.includes(k) || k.includes(a) || (k2.length > 2 && a.includes(k2))); })).slice(0, 8);
   }
-  const deductM = match.filter(m => !pv.lastPos || m.date > pv.lastPos), use = {};
+  const pendingDays = new Set(pv.newDays || []);
+  const deductM = match.filter(m => pendingDays.has(m.date)), use = {};
   for (const m of deductM) use[m.pid] = (use[m.pid] || 0) + m.q;
   pv.match = match; pv.matchN = Object.keys(use).length || new Set(match.map(m => m.pid)).size; pv.matchQ = deductM.reduce((a, b) => a + b.q, 0);
   pv.unmatched = Object.values(un).sort((a, b) => b.q - a.q);
@@ -6223,9 +6312,10 @@ async function readPos(f, store) { await needX();
       const L = items[d.date] || []; d.items = L.length; d.q = L.reduce((a, b) => a + b.q, 0); d.si = L.reduce((a, b) => a + b.s, 0); d.ok = d.si === d.s; d.exists = !!dayRec(store, d.date); d.L = L;
     }
     if (!days.length) throw new Error('결제 합계에 날짜 줄이 없습니다.');
-    // 재고는 '마지막으로 POS 판매를 뺀 날짜' 다음 날부터만 뺌 (한 달치 파일을 다시 올려도 두 번 빠지지 않게)
+    // 매장별·날짜별로 차감 기록이 없는 날만 재고에서 뺌
+    const deducted = await readPosDeductedDays(store, days.map(d => d.date));
     const lastPos = lastPosSaleDate(store);
-    const newDays = days.map(d => d.date).filter(d => d > lastPos).sort();
+    const newDays = [...new Set(days.map(d => d.date))].filter(d => !deducted.has(d)).sort();
     S.ui.posPreview = posRecalc({ store, days, file: f.name, lastPos, newDays, links: {}, deduct: newDays.length > 0, negOk: false });
   } catch (err) {
     S.ui.posPreview = { store, err: /password|encrypted|Wrong/i.test(String(err && err.message)) ? `zip 비밀번호가 맞지 않습니다. 관리 › 파일 비밀번호에서 ${storeName(store)} 비밀번호를 확인해 주세요.` : String(err.message || err) };
@@ -6236,10 +6326,14 @@ async function savePos() {
   const pv = S.ui.posPreview; if (!pv || pv.err) return;
   const st = pv.store;
   if (pv.saving) return;
+  if (posSavingStores.has(st)) { toast('이 매장의 매출을 저장하고 있습니다. 저장이 끝난 뒤 다시 시도해 주세요.'); return; }
   if (pv.deduct && pv.neg.length && !pv.negOk) { confirmDrawer('마이너스 재고 경고', `<p style="margin:0">재고가 마이너스가 되는 상품이 ${pv.neg.length}종 있습니다. 막아 두지 않습니다. 이대로 저장할까요?</p>`, '이대로 저장', () => { pv.negOk = true; savePos(); }); return; }
   pv.saving = true;
+  posSavingStores.add(st);
   try {
     const effects = [];
+    const selected = new Set(pv.newDays || []);
+    const deducted = pv.deduct && pv.match.length ? await readPosDeductedDays(st, [...selected]) : new Set();
     const upAt = new Date().toISOString();
     for (const d of pv.days) {
       const before = dayRec(st, d.date) ? JSON.parse(JSON.stringify(dayRec(st, d.date))) : null;
@@ -6249,20 +6343,41 @@ async function savePos() {
       ((S.sales[st] ||= {})[d.date.slice(0, 7)] ||= { days: {} }).days[d.date.slice(8)] = rec;
       effects.push({ type: 'salesDay', key: st + '|' + d.date, store: st, date: d.date, before, label: d.date, file: pv.file || '' });
     }
-    const lastPos = lastPosSaleDate(st) || pv.lastPos || '';
     if (pv.deduct && pv.match.length) {
-      const have = new Set((S.moves || []).map(m => m && m.id).filter(Boolean));
-      const list = pv.match.filter(m => !lastPos || m.date > lastPos).map((m, i) => ({ id: posMoveId(st, m.date, m.pid, pv.file, i), date: m.date, store: st, type: '판매', pid: m.pid, qty: -m.q, memo: 'POS 판매', by: '자동(POS)', at: new Date().toISOString() })).filter(m => !have.has(m.id));
-      if (list.length) {
-        stampList(list); await DB.saveMoves(stampMoves(list, pv.file)); rememberLocalMoves(list);
-        for (const m of list) effects.push({ type: 'move', key: m.id, moveId: m.id, file: pv.file || '', label: m.date + ' POS 판매' });
+      for (const d of posDeductedDays(st)) deducted.add(d);
+      const byDay = new Map();
+      for (const m of pv.match) {
+        if (!selected.has(m.date) || deducted.has(m.date)) continue;
+        if (!byDay.has(m.date)) byDay.set(m.date, new Map());
+        const day = byDay.get(m.date);
+        day.set(m.pid, (day.get(m.pid) || 0) + m.q);
+      }
+      for (const [date, day] of [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        const at = new Date().toISOString();
+        const anchor = 'posday_' + encodeURIComponent(st) + '_' + date;
+        const list = [...day.entries()].map(([pid, q], i) => ({
+          id: i === 0 ? anchor : anchor + '_' + i, date, store: st, type: '판매', pid, qty: -q,
+          memo: 'POS 판매', by: '자동(POS)', at
+        }));
+        stampList(list);
+        const stamped = stampMoves(list, pv.file);
+        let saved;
+        if (DB.savePosDay) saved = await DB.savePosDay(st, date, stamped);
+        else { await DB.saveMoves(stamped); saved = stamped; }
+        if (saved.length) {
+          rememberLocalMoves(saved);
+          for (const m of saved) effects.push({ type: 'move', key: m.id, moveId: m.id, file: pv.file || '', label: m.date + ' POS 판매' });
+        }
+        deducted.add(date);
       }
     }
     recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.reduce((a, d) => a + ((d.L || []).length), 0), days: pv.days.length, qty: pv.days.reduce((a, d) => a + (d.q || 0), 0), effects });
     S.ui.posPreview = null; S.ui.drawer = null; toast(`매출 ${pv.days.length}일치를 저장했습니다`);
   } catch (err) {
     pv.saving = false;
-    toast('매출을 저장하지 못했습니다. 다시 시도해 주세요.');
+    toast('매출을 모두 저장하지 못했습니다. 다시 저장하면 아직 차감하지 않은 날짜만 재고에서 뺍니다.');
+  } finally {
+    posSavingStores.delete(st);
   }
 }
 async function readBook(f) { await needX();
@@ -6635,7 +6750,7 @@ function closeWords(R) {
     if (u.cost.goal == null && u.sales != null) next.push(`${esc(u.b.name)} 월 매출 목표가 없습니다.`);
   }
   const hint = { kuji: '쿠지 매출을 올리는 칸은 아직 없습니다. 토스포스에 쿠지 IP가 있으면 참고로만 보여 줍니다.', blog: '블로그 월 대행료를 사업부 화면에 입력하세요.', onkihote: '온키호테 스마트스토어 주문 엑셀을 사업부 화면에 올리세요.', offline: '수원 토스포스 매출 파일을 올리세요.' };
-  for (const u of miss) { bad.push(`<b>${esc(u.b.name)}</b> ${R.y}년 ${R.m}월 자료가 없습니다.`); next.push(hint[u.b.id] || `${esc(u.b.name)} 자료를 올리세요.`); }
+  for (const u of miss) { bad.push(`<b>${esc(u.b.name)}</b> ${R.y}년 ${date2(R.m)}월 자료가 없습니다.`); next.push(hint[u.b.id] || `${esc(u.b.name)} 자료를 올리세요.`); }
   if (R.kuji) warn.push(`토스포스 IP 쿠지 ${fmt(R.kuji.s)}원(${fmt(R.kuji.q)}개)은 오프라인 합계에 이미 들어 있습니다. 쿠지사업 칸과 다시 더하지 않았습니다.`);
   const expDays = Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed);
   if (R.off && R.off.days < expDays) warn.push(`오프라인 매출 자료는 ${expDays < R.dim ? `어제까지 ${expDays}일` : `${R.dim}일`} 중 ${R.off.days}일입니다. 빈 날은 0원이 아니라 자료 없음입니다.`);
@@ -6652,12 +6767,12 @@ function closeWords(R) {
   if (!next.length) next.push('비어 있는 입력칸을 채우면 다음 달 보고서가 더 완전해집니다.');
   if (!warn.length) warn.push('추가로 경고할 항목이 없습니다.');
   const missN = miss.map(u => esc(u.b.name));
-  let sum = named.length ? `${R.y}년 ${R.m}월 자료가 있는 사업부 매출 합계는 <b>${fmt(tot)}원</b>입니다. ${named.map(u => `${esc(u.b.name)} ${fmt(u.sales)}원`).join(', ')}.` : `${R.y}년 ${R.m}월 마감 보고서를 만들 매출 자료가 없습니다.`;
+  let sum = named.length ? `${R.y}년 ${date2(R.m)}월 자료가 있는 사업부 매출 합계는 <b>${fmt(tot)}원</b>입니다. ${named.map(u => `${esc(u.b.name)} ${fmt(u.sales)}원`).join(', ')}.` : `${R.y}년 ${date2(R.m)}월 마감 보고서를 만들 매출 자료가 없습니다.`;
   if (missN.length) sum += ` 자료가 없어 합계에 넣지 않은 사업부: ${missN.join(', ')}.`;
   const off = R.off;
   if (off && off.sales != null && off.prev != null && off.ch != null) sum += ` 오프라인 매장은 지난 달 ${fmt(off.prev)}원 대비 ${off.ch >= 0 ? '+' : ''}${off.ch.toFixed(1)}%입니다.`;
   else if (off && off.sales != null) sum += ' 오프라인 지난 달 비교 자료가 없습니다.';
-  if (off && off.sales != null && off.yoy != null && off.yoyCh != null) sum += ` 작년 ${R.m}월 오프라인은 ${fmt(off.yoy)}원 (${off.yoyCh >= 0 ? '+' : ''}${off.yoyCh.toFixed(1)}%)입니다.`;
+  if (off && off.sales != null && off.yoy != null && off.yoyCh != null) sum += ` 작년 ${date2(R.m)}월 오프라인은 ${fmt(off.yoy)}원 (${off.yoyCh >= 0 ? '+' : ''}${off.yoyCh.toFixed(1)}%)입니다.`;
   else if (off && off.sales != null) sum += ' 작년 같은 달 오프라인 자료가 없습니다.';
   const prof = named.filter(u => u.profit != null);
   sum += prof.length ? ` 이익을 계산한 사업부는 ${prof.length}곳, 합계 ${fmt(prof.reduce((t, u) => t + u.profit, 0))}원입니다. 원가율·인건비·임대료가 모두 있는 곳만 계산했습니다.` : ' 원가율·인건비·임대료가 모두 있는 사업부가 없어 이익 합계는 비워 두었습니다.';
@@ -6794,12 +6909,12 @@ function closeDonut(R) {
 function closeDailyChart(R) {
   const map = R.off && R.off.dayMap;
   if (!map || !Object.keys(map).length) return chartEmpty('오프라인 일별 매출');
-  const items = R.days.map(d => ({ name: md(d), short: String(+d.slice(8)), v: map[d] == null ? null : map[d], unit: '원' }));
+  const items = R.days.map(d => ({ name: md(d), short: date2(+d.slice(8)), v: map[d] == null ? null : map[d], unit: '원' }));
   return closeVBars('오프라인 일별 매출 · 빈 날은 막대 없음', items, { axis: (i, n) => i % Math.max(1, Math.ceil(n / 8)) === 0 || i === n - 1 });
 }
 function closeWeekChart(R) {
   if (!R.weeks.length || !R.weeks.some(g => g.n)) return chartEmpty('주별 매출');
-  return closeHBars('주별 합계 · 자료 없는 주는 막대 없음', R.weeks.map(g => ({ name: `${+g.a.slice(8)}~${+g.b.slice(8)}일`, v: g.n ? g.s : null })), 'side');
+  return closeHBars('주별 합계 · 자료 없는 주는 막대 없음', R.weeks.map(g => ({ name: `${date2(+g.a.slice(8))}~${date2(+g.b.slice(8))}일`, v: g.n ? g.s : null })), 'side');
 }
 function closeCmpChart(R) {
   const rows = R.units;
@@ -6893,7 +7008,7 @@ function mcloseView() {
   }
   const prof = R.units.filter(u => u.profit != null);
   costRows.push(['이익 합계', prof.length ? `<span class="amt">${fmt(prof.reduce((t, u) => t + u.profit, 0))}원</span> <span class="muted">${prof.length}개 사업부</span>` : need('계산할 사업부 없음')]);
-  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${R.m}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed)}일${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed) < R.dim ? ' (어제까지)' : ''}`}</span>`], [u.cut ? `지난 달 같은 날짜 (1~${u.cut}일)` : '지난 달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], [u.cut ? '지난 달 같은 날짜 대비' : '지난 달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [u.cut ? `작년 ${R.m}월 같은 날짜 (1~${u.cut}일)` : `작년 ${R.m}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], [u.cut ? '작년 같은 날짜 대비' : '작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
+  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${date2(R.m)}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed)}일${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed) < R.dim ? ' (어제까지)' : ''}`}</span>`], [u.cut ? `지난 달 같은 날짜 (01~${date2(u.cut)}일)` : '지난 달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], [u.cut ? '지난 달 같은 날짜 대비' : '지난 달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [u.cut ? `작년 ${date2(R.m)}월 같은 날짜 (01~${date2(u.cut)}일)` : `작년 ${date2(R.m)}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], [u.cut ? '작년 같은 날짜 대비' : '작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
   const dayRows = R.off ? R.days.map(d => [md(d), R.off.dayMap[d] != null ? `<span class="amt">${fmt(R.off.dayMap[d])}원</span>` : (R.today && d === R.today) ? '<span class="blank">오늘 (집계 중)</span>' : (R.today && d > R.today) ? '<span class="blank">아직</span>' : miss()]) : [[ '오프라인', miss() ]];
   const weekRows = R.weeks.length ? R.weeks.map(g => [`${mdc(g.a)}~${mdc(g.b)}`, g.n ? `<span class="amt">${fmt(g.s)}원</span>` : miss()]) : [['주별', miss()]];
   const prodRows = R.products.length ? R.products.slice(0, 8).map(([n, x], i) => [`${i + 1}. ${esc(n.replace(/^에바30주년팝업_/, ''))}`, `<span class="amt">${fmt(x.s)}원</span> <span class="muted">${fmt(x.q)}개${x.ip ? ' · ' + esc(x.ip) : ''}</span>`]) : [['상품', miss('토스포스 상품 매출 없음')]];
@@ -6912,7 +7027,7 @@ function mcloseView() {
   const controls = `<button class="chip${on('this')}" data-cym="this">이번 달</button><button class="chip${on('prev')}" data-cym="prev">지난 달</button><button class="btn" data-cstep="-1">이전 달</button><button class="btn" data-cstep="1" ${ym >= cap ? 'disabled' : ''}>다음 달</button><button class="btn pri" id="closePrint">인쇄 / PDF 저장</button>`;
   return `${head('월말 마감 보고서', '끝난 달이 기본 · 대표만 · 없는 숫자는 비워 둡니다', controls)}
   <article class="mrep">
-    <header class="crep-hd"><div class="brand">온인터내셔널</div><h1>${R.y}년 ${R.m}월 월말 마감 보고서</h1><p>${fd(R.a)} ~ ${fd(R.b)} · ${R.dim}일 · 출력 ${esc(kst(new Date().toISOString()))}${S.user ? ' · ' + esc(whoText(S.user.name, userCo(S.user))) : ''}</p></header>
+    <header class="crep-hd"><div class="brand">온인터내셔널</div><h1>${R.y}년 ${date2(R.m)}월 월말 마감 보고서</h1><p>${fd(R.a)} ~ ${fd(R.b)} · ${R.dim}일 · 출력 ${esc(kst(new Date().toISOString()))}${S.user ? ' · ' + esc(whoText(S.user.name, userCo(S.user))) : ''}</p></header>
     ${S.ui.closeSample ? '<p class="sample">시험 자료입니다. 실제 매출·재고·정산 숫자가 아닙니다. 빈칸은 일부러 비워 둔 항목입니다.</p>' : ''}
     ${(() => { const box = (title, inner, chart, cls) => `<section class="split ${cls}"><h2>${title}</h2><div class="pane"><div class="txt">${inner}</div><aside class="cht">${chart}</aside></div></section>`; return [
       box('요약', `<p class="sum">${W.sum}</p><div class="cols"><div><h3>잘한 점</h3>${ul(W.good)}</div><div><h3>문제점</h3>${ul(W.bad)}</div><div><h3>다음 행동 추천</h3>${ul(W.next)}</div><div><h3>경고</h3>${ul(W.warn)}</div></div>`, closeDonut(R), 'pack'),
@@ -7045,7 +7160,7 @@ function checkView() {
   return `<div class="card"><h2>매출 자료 점검 (대표만)</h2><p class="muted" style="margin:0 0 10px;font-size:13px">월마다 들어 있는 날짜 수와 빠진 날짜를 보여 줍니다. 마지막 자료 다음날부터 어제까지, 그리고 달 안의 빈 날도 모두 표시합니다. 오늘은 아직 마감 전이라 빠진 날로 세지 않습니다. 휴무인지는 구분하지 않습니다. 빠진 날이 있으면 그날 토스포스 파일을 다시 올리면 됩니다.</p>
   ${lastLine}
   <div class="tw"><table><thead><tr><th>매장</th><th>월</th><th class="n">날짜 수</th><th>처음~마지막</th><th class="n">매출 합계</th><th>자료 없는 날</th></tr></thead><tbody>
-  ${rows.reverse().map(r => `<tr class="${r.miss.length ? 'flag' : ''}"><td class="nowrap">${sdot(r.st)}${esc(shortName(r.st))}</td><td class="nowrap num" style="text-align:left">${r.ym}</td><td class="n">${r.n}</td><td class="nowrap">${r.first || '-'}일 ~ ${r.last || '-'}일</td><td class="n">${fmt(r.s)}</td><td>${r.empty ? `아직 토스 자료 없음 · 최근 ${fmt(r.missN)}일 데이터 없음` : r.miss.length ? `🔸 ${r.miss.join(', ')}일 (데이터 없음)` : '✔'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">매출 자료가 없습니다</td></tr>'}
+  ${rows.reverse().map(r => `<tr class="${r.miss.length ? 'flag' : ''}"><td class="nowrap">${sdot(r.st)}${esc(shortName(r.st))}</td><td class="nowrap num" style="text-align:left">${r.ym}</td><td class="n">${r.n}</td><td class="nowrap">${r.first || '-'}일 ~ ${r.last || '-'}일</td><td class="n">${fmt(r.s)}</td><td>${r.empty ? `아직 토스 자료 없음 · 최근 ${fmt(r.missN)}일 데이터 없음` : r.miss.length ? `🔸 ${r.miss.map(date2).join(', ')}일 (데이터 없음)` : '✔'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">매출 자료가 없습니다</td></tr>'}
   </tbody></table></div></div>`;
 }
 function seedView() {
@@ -8056,7 +8171,7 @@ function bind() {
       const [id, part] = d.dsel.split(':'); const h = document.getElementById(id); if (!h) return;
       let [y, m, dd] = h.value.split('-').map(Number);
       if (part === 'y') y = +t.value; if (part === 'm') m = +t.value; if (part === 'd') dd = +t.value;
-      const lastD = new Date(Date.UTC(y, m, 0)).getUTCDate(); if (dd > lastD) { setTimeout(() => toast(`${m}월은 ${lastD}일까지라서 ${lastD}일로 맞췄습니다`), 0); dd = lastD; }
+      const lastD = new Date(Date.UTC(y, m, 0)).getUTCDate(); if (dd > lastD) { setTimeout(() => toast(`${date2(m)}월은 ${date2(lastD)}일까지라서 ${date2(lastD)}일로 맞췄습니다`), 0); dd = lastD; }
       h.value = `${y}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
       onChange({ target: h }); return;
     }
