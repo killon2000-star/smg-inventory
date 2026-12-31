@@ -757,7 +757,7 @@ function render() {
     ${headTools()}
     <div class="who"><button class="me-btn" id="meBtn" title="내 정보" aria-label="내 정보 · ${esc(S.user.name)}"><span class="me1"><b>${esc(S.user.name)}</b> ${esc(S.user.position || '')}</span><span class="me2">${esc(meLine(S.user))}</span></button>${S.mode === 'demo' ? '' : '<button class="btn sm" id="logout">로그아웃</button>'}</div>
   </header>
-  ${canPreview() ? `<div class="demobar" role="group" aria-label="권한별로 보기"><span class="demo-tag">미리보기</span>${previewRoles().map(r => `<button type="button" class="rolebtn${S.user.uid === r.uid ? ' on' : ''}" data-role="${r.uid}">${esc(r.label)}</button>`).join('')}<span class="muted hide-s">화면만 낮춰 봅니다. 권한은 올라가지 않습니다</span></div>` : ''}
+  ${canPreview() ? `<div class="demobar" role="group" aria-label="권한별로 보기"><span class="demo-tag">미리보기</span>${previewRoles().map(r => `<button type="button" class="rolebtn${S.user.uid === r.uid ? ' on' : ''}" data-role="${r.uid}">${esc(r.label)}</button>`).join('')}<span class="muted hide-s">화면만 낮춰 봅니다. 권한은 올라가지 않습니다</span><select id="previewRole" class="preview-select" aria-label="권한별로 미리보기">${previewRoles().map(r => `<option value="${esc(r.uid)}" ${S.user.uid === r.uid ? "selected" : ""}>미리보기: ${esc(r.label)}</option>`).join("")}</select></div>` : ''}
   ${S.stores.length > 1 ? `<div class="storebar" aria-label="보고 있는 매장"><span class="lb">보고 있는 매장</span>${S.stores.map(id => `<button class="schip" data-sg="${id}" title="${esc(storeName(id))}만 보기"><span class="dot" style="background:${storeColor(id)}"></span>${esc(storeName(id))}</button>`).join('')}<button class="schip more" id="storeBtn2">바꾸기</button></div>` : ''}
   ${S.ui.storeMenu ? storeMenu() : ''}
   <div class="shell">
@@ -812,8 +812,49 @@ function fitNotice() {
   let f = parseFloat(getComputedStyle(tx).fontSize) || 14, n = 0;
   while (tx.clientWidth > 0 && tx.scrollWidth > tx.clientWidth && f > 10 && n < 12) { f -= 0.5; tx.style.fontSize = f + 'px'; n++; }
 }
+const TAB_SPLIT = { 'IP현황': ['IP', '현황'], '팝업상품': ['팝업', '상품'], '팝업비용': ['팝업', '비용'], '월간일정': ['월간', '일정'], '입고확인': ['입고', '확인'], '상품이동': ['상품', '이동'], '직원 등록': ['직원', '등록'], '올린 기록': ['올린', '기록'], '입출고': ['입출', '고'], '사업부': ['사업', '부'], '콜라보': ['콜라', '보'], '현재 수량': ['현재', '수량'] };
+function tabLabelHTML(t) {
+  const parts = TAB_SPLIT[t];
+  if (!parts) return esc(t);
+  return parts.map(x => '<i class="tabln">' + esc(x) + '</i>').join('<i class="tabln-space">' + (t.includes(' ') ? ' ' : '') + '</i>');
+}
+// 아래 메뉴 글씨: 긴 이름은 두 줄로 나누고, 모든 칸을 같은 글자 크기로 맞춤
 function fitTabLabels() {
-  document.querySelectorAll('.tabbar button span').forEach(s => { s.style.fontSize = ''; let f = parseFloat(getComputedStyle(s).fontSize) || 11; while (s.scrollWidth > s.clientWidth + 0.5 && f > 8) { f -= 0.5; s.style.fontSize = f + 'px'; } });
+  const bar = document.querySelector('.tabbar'); if (!bar) return;
+  const spans = [...bar.querySelectorAll('button > span')];
+  if (!spans.length) return;
+  const z = S.ui.textZoom || 1;
+  bar.style.setProperty('--tz', String(z));
+  for (const sp of spans) {
+    sp.style.fontSize = '';
+    const key = sp.dataset.label || '';
+    sp.classList.toggle('split', !!sp.querySelector('.tabln') && (key.replace(/ /g, '').length >= 4 || key === '현재 수량'));
+  }
+  if (!matchMedia('(max-width: 900px)').matches || !bar.getClientRects().length) return;
+  const tooWide = sp => {
+    const br = sp.closest('button').getBoundingClientRect();
+    if (!br.width) return false;
+    const pad = br.width >= 46 ? 5 : 1.5;
+    const walker = document.createTreeWalker(sp, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue.trim()) continue;
+      const rg = document.createRange(); rg.selectNodeContents(node);
+      if ([...rg.getClientRects()].some(q => q.width > 0 && (q.left < br.left + pad || q.right > br.right - pad))) return true;
+    }
+    return false;
+  };
+  // 긴 이름은 두 줄로 유지. 세 글자 메뉴도 칸보다 넓으면 모든 단계에서 일관되게 두 줄로 나눔
+  for (const sp of spans) {
+    if (!sp.querySelector('.tabln') || sp.classList.contains('split')) continue;
+    if (sp.closest('button').getBoundingClientRect().width < 46 || tooWide(sp)) sp.classList.add('split');
+  }
+  let f = parseFloat(getComputedStyle(spans[0]).fontSize) || 14;
+  let n = 0;
+  while (n < 30 && spans.some(tooWide) && f > 9) {
+    f -= 0.5; n++;
+    for (const sp of spans) sp.style.fontSize = f + 'px';
+  }
 }
 function fitTabbarBox() {
   document.querySelectorAll('.tabbar,.tabgrid,.trow').forEach(el => {
@@ -834,9 +875,22 @@ function tabbar(nav) {
     rows = best ? [items.slice(0, best.n), items.slice(best.n)] : [items.slice(0, Math.ceil(items.length / 2)), items.slice(Math.ceil(items.length / 2))];
   }
   if (rows.length > 1) { const k = rows[1].findIndex(x => x.id === 'admin'); if (k >= 0) rows[0].push(...rows[1].splice(k, 1)); }   // 11/4 대표: 관리는 윗줄 끝, 설정 바로 위
+  // v167: 11칸으로 좁아지던 아래 메뉴를 두 줄에 고르게 나눠 칸과 글씨를 넓힘. 관리와 설정은 각 줄 끝에 유지
+  if (rows.length > 1) {
+    while (Math.abs(rows[0].length - rows[1].length) > 1) {
+      if (rows[1].length > rows[0].length) {
+        const moved = rows[1].shift();
+        const k = rows[0].findIndex(x => x.id === 'admin');
+        rows[0].splice(k >= 0 ? k : rows[0].length, 0, moved);
+      } else {
+        const k = rows[0][rows[0].length - 1].id === 'admin' ? rows[0].length - 2 : rows[0].length - 1;
+        rows[1].unshift(...rows[0].splice(k, 1));
+      }
+    }
+  }
   const pullInNav = nav.some(n => n.id === 'pull');
   const btn = (x, i, row) => { const tab = x.id === 'more' ? ['설정', 'more'] : (TAB[x.id] || [x.t || x.id, 'box']); const t = stockFloor() && x.t ? x.t : tab[0]; const ic2 = tab[1];
-    return `<button data-nav="${x.id}" class="${S.view === x.id || (!pullInNav && x.id === 'products' && S.view === 'pull') ? 'on' : ''}${i && (!row[i - 1] || row[i - 1].g !== x.g) ? ' gs' : ''}">${ic(ic2, 18)}<span>${t}</span>${x.id === 'admin' && pendingN ? `<b class="tcnt">${pendingN}</b>` : ''}</button>`; };
+    return `<button data-nav="${x.id}" aria-label="${esc(t)}" class="${S.view === x.id || (!pullInNav && x.id === 'products' && S.view === 'pull') ? 'on' : ''}${i && (!row[i - 1] || row[i - 1].g !== x.g) ? ' gs' : ''}">${ic(ic2, 18)}<span data-label="${esc(t)}">${tabLabelHTML(t)}</span>${x.id === 'admin' && pendingN ? `<b class="tcnt">${pendingN}</b>` : ''}</button>`; };
   // 11/4 대표: 간격 맞추기 → 두 줄 모두 같은 칸 너비. 짧은 줄은 관리 앞에 빈칸을 둬서 관리가 설정 바로 위에 오게
   const cols = Math.max(...rows.map(r => r.length));
   rows.forEach(r => { while (r.length < cols) { const k = r.findIndex(x => x && x.id === 'admin'); r.splice(k >= 0 ? k : r.length, 0, null); } });
@@ -8229,6 +8283,11 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target, p = S.ui.schedPrev;
+  if (t && t.id === 'previewRole') {
+    const original = [...document.querySelectorAll('.demobar [data-role]')].find(b => b.dataset.role === t.value);
+    if (original) original.click(); else render();
+    return;
+  }
   if (t && t.id === 'posStore') { S.ui.tossSt = t.value; render(); return; }
   if (p && t.dataset.schk != null) { p.rows[+t.dataset.schk].on = t.checked; return; }
   if (p && t.dataset.sved != null) { const r = p.rows[+t.dataset.sved]; r.venue = t.value; r.venueKey = schedVenueKey(t.value); r.type = schedTypeOf(r.venue, r.title, r.section || ''); return; }
@@ -8548,4 +8607,24 @@ start();
   const start=()=>{ const app=document.getElementById('app'); if(app) new MutationObserver(()=>fitPh()).observe(app,{childList:true,subtree:true}); fitPh(); };
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
   setTimeout(fitPh, 700);
+})();
+
+/* v167 A2: 아래 메뉴 높이가 바뀌면 본문 아래 여백도 함께 맞춤 */
+(function(){
+  let dockEl=null;
+  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(()=>{
+    const dock=document.querySelector('.phonedock');
+    if(dock && matchMedia('(max-width:900px)').matches && dock.offsetHeight){
+      const bar=dock.querySelector('.tabbar'), clock=dock.querySelector('.kclock');
+      document.documentElement.style.setProperty('--dockh',dock.offsetHeight+'px');
+      if(bar) document.documentElement.style.setProperty('--tabh',bar.offsetHeight+'px');
+      if(clock) document.documentElement.style.setProperty('--kch',clock.offsetHeight+'px');
+    }
+  }):null;
+  function watch(){
+    const dock=document.querySelector('.phonedock');
+    if(ro && dock!==dockEl){ if(dockEl) ro.unobserve(dockEl); dockEl=dock; if(dock) ro.observe(dock); }
+  }
+  const start=()=>{const app=document.getElementById('app');if(app)new MutationObserver(watch).observe(app,{childList:true});watch();};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
