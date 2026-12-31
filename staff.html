@@ -12,7 +12,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest-staff.json">
-<link rel="stylesheet" href="staff.css">
+<script>(function(){var m=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');function apply(){var v;try{v=localStorage.getItem('smg-theme')}catch(e){}if(v!=='light'&&v!=='dark')v=m&&m.matches?'dark':'light';document.documentElement.dataset.theme=v;var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=v==='dark'?'#111113':'#FFFFFF';}apply();if(m&&m.addEventListener)m.addEventListener('change',apply);addEventListener('storage',function(e){if(e.key==='smg-theme'||e.key===null)apply()});})();</script>
+<link rel="stylesheet" href="staff.css?v=167-credit">
 <link rel="stylesheet" href="barcode.css">
 </head>
 <body>
@@ -179,5 +180,38 @@
 <script src="barcode.js"></script>
 <script src="staff.js"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+<div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
+<script>
+(function(){
+ const credit=document.getElementById('creator-credit'),root=document.documentElement;
+ let queued=false;
+ function sync(){
+   queued=false;
+   const z=parseFloat(root.style.getPropertyValue('--zoom'))||1;
+   const steps=[0.95,1,1.1,1.25,1.4];
+   let idx=0;
+   steps.forEach((v,i)=>{if(Math.abs(v-z)<Math.abs(steps[idx]-z))idx=i;});
+   if(credit.dataset.step!==String(idx))credit.dataset.step=String(idx);
+   const top=credit.getBoundingClientRect().top;
+   for(const id of ['app','login']){
+     const el=document.getElementById(id);
+     if(!el)continue;
+     const r=el.getBoundingClientRect();
+     const bottom=Math.max(0,r.bottom-top);
+     const value=r.height>0?'inset(-1000px -1000px '+bottom.toFixed(2)+'px -1000px)':'none';
+     if(el.style.getPropertyValue('--staff-credit-clip')!==value)el.style.setProperty('--staff-credit-clip',value);
+   }
+ }
+ function schedule(){if(!queued){queued=true;requestAnimationFrame(sync);}}
+ sync();
+ new MutationObserver(schedule).observe(root,{attributes:true,attributeFilter:['style','data-theme']});
+ new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','class']});
+ if(window.ResizeObserver){const ro=new ResizeObserver(schedule);ro.observe(document.body);ro.observe(document.getElementById('app'));ro.observe(document.getElementById('login'));}
+ addEventListener('scroll',sync,{passive:true});
+ addEventListener('resize',schedule);
+ addEventListener('afterprint',schedule);
+ if(window.visualViewport)visualViewport.addEventListener('resize',schedule);
+})();
+</script>
 </body>
 </html>

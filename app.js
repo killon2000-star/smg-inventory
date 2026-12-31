@@ -8550,6 +8550,7 @@ start();
     root.style.setProperty('--hz', hz.toFixed(4));
     const eff=z*hz;
     root.style.setProperty('--tap', (44/eff).toFixed(2)+'px');
+    root.style.setProperty('--back-height', (44/eff).toFixed(2)+'px');
   }
   window.__fitTop=fitTop;
   addEventListener('resize', fitTop);

@@ -272,3 +272,118 @@ table.tp td.r,table.tp th.r{text-align:right}
 .manpop{display:flex;gap:.5rem;margin:.4rem 0 0;flex-wrap:wrap}
 .manpop input{flex:1 1 160px;min-width:0;min-height:48px;border:2px solid #7d7d88;border-radius:12px;padding:0 .7rem;text-align:right;font-variant-numeric:tabular-nums}
 .manpop .btn{flex:1 1 120px;white-space:normal}
+
+/* 직원용 화면 제작자 표시: 모든 화면 오른쪽 아래의 전용 줄 */
+#creator-credit{display:none!important}
+@media screen{
+ html body #creator-credit{
+  display:flex!important;align-items:center;justify-content:flex-end;box-sizing:border-box;
+  position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:calc(18px + env(safe-area-inset-bottom,0px));
+  min-width:0;min-height:0;margin:0;padding:0 max(12px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) 12px;
+  background:var(--bg,#F2F2F3);color:#696972;-webkit-text-fill-color:currentColor;
+  font-family:inherit;font-size:10px;font-weight:400;line-height:1;letter-spacing:0;
+  text-align:right;white-space:nowrap;border:0;border-radius:0;box-shadow:none;outline:none;
+  z-index:100;pointer-events:none!important;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:default;
+ }
+ html[data-theme="dark"] body #creator-credit{color:#9b9ba5}
+ html body #creator-credit[data-step="0"]{font-size:10px}
+ html body #creator-credit[data-step="1"]{font-size:10.25px}
+ html body #creator-credit[data-step="2"]{font-size:10.5px}
+ html body #creator-credit[data-step="3"]{font-size:10.75px}
+ html body #creator-credit[data-step="4"]{font-size:11px}
+ body{padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+ .login{min-height:calc(100vh - 18px - env(safe-area-inset-bottom,0px));min-height:calc(100dvh - 18px - env(safe-area-inset-bottom,0px))}
+ html body #app,html body #login{clip-path:var(--staff-credit-clip,none)}
+ html body .sheetbg,html body .bc-ov{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+ html body .sheet,html body .bc-sheet{max-height:calc(100% - 18px)}
+ .toast{bottom:calc(1rem + 18px + env(safe-area-inset-bottom,0px))}
+}
+@media print{
+ html body #creator-credit{display:none!important}
+ body{padding-bottom:0!important}
+ html body #app,html body #login{clip-path:none!important}
+}
+
+/* 직원용 화면: 본 앱에 저장한 화면 색 또는 기기의 화면 색을 따름 */
+@media screen{
+html[data-theme="dark"]{
+ --teal:#19776A;--teal-dk:#5CCBB2;--teal-tint:#102F2A;--blue:#8DBBEA;--blue-tint:#172B40;
+ --bg:#111113;--surface:#1A1A1E;--line:#3D3D46;--line-2:#303038;--ink:#ECECEF;--ink-2:#C9C9CF;
+ --muted:#A5A5AF;--warn:#F0C070;--warn-bg:#33240F;--warn-line:#9C7436;--ok:#6DCC96;--ok-bg:#14291D;
+ --bad:#FF8A8F;--bad-bg:#3B1E22;--suwon:#F0C070;--suwon-bg:#33240F;--suwon-line:#9C7436;color-scheme:dark
+}
+html[data-theme="dark"] .top{background:var(--surface)}
+html[data-theme="dark"] .fsz button{background:var(--surface)}
+html[data-theme="dark"] .tab:hover{background:#202025}
+html[data-theme="dark"] .btn{background:var(--surface)}
+html[data-theme="dark"] .btn:hover{background:#202025}
+html[data-theme="dark"] .btn.warn{background:var(--surface)}
+html[data-theme="dark"] .b-gray{background:#2b2b31}
+html[data-theme="dark"] .search input{background:var(--surface)}
+html[data-theme="dark"] .ipchip{background:var(--surface)}
+html[data-theme="dark"] .stat{background:var(--surface)}
+html[data-theme="dark"] .row{background:var(--surface)}
+html[data-theme="dark"] .row:hover{background:#202b29}
+html[data-theme="dark"] .row .im,html[data-theme="dark"] .row .ph{background:var(--surface)}
+html[data-theme="dark"] .rowhit .im,html[data-theme="dark"] .ph{background:var(--surface)}
+html[data-theme="dark"] .n.t{background:#2b2b31}
+html[data-theme="dark"] .row{background:var(--surface)}
+html[data-theme="dark"] .iptile{background:var(--surface)}
+html[data-theme="dark"] .card-p{background:var(--surface)}
+html[data-theme="dark"] .card-p:hover{background:#202b29}
+html[data-theme="dark"] .card-p img,html[data-theme="dark"] .card-p .ph{background:var(--surface)}
+html[data-theme="dark"] .empty{background:var(--surface)}
+html[data-theme="dark"] .selhead img,html[data-theme="dark"] .selhead .ph{background:var(--surface)}
+html[data-theme="dark"] .dirbtn{background:var(--surface)}
+html[data-theme="dark"] .stepper button.pm{background:var(--surface)}
+html[data-theme="dark"] .after{background:#202025}
+html[data-theme="dark"] .xlzone{background:#152622}
+html[data-theme="dark"] .xlzone.over{background:#17302c}
+html[data-theme="dark"] .tblwrap{background:var(--surface)}
+html[data-theme="dark"] table.tp th{background:#17302c}
+html[data-theme="dark"] .field input{background:var(--surface)}
+html[data-theme="dark"] .hrow{background:var(--surface)}
+html[data-theme="dark"] .hrow.undone{background:#202025}
+html[data-theme="dark"] .login .panel{background:var(--surface)}
+html[data-theme="dark"] .scanbar .scanman{background:var(--surface)}
+html[data-theme="dark"] .scanhit{background:var(--surface)}
+html[data-theme="dark"] .qtyrow button,html[data-theme="dark"] .qtyrow input{background:var(--surface)}
+
+html[data-theme="dark"] .brand .logo{content:url("logo-w.png")}
+html[data-theme="dark"] .row img,html[data-theme="dark"] .card-p img,html[data-theme="dark"] .selhead img{background:#fff}
+html[data-theme="dark"] .ph,html[data-theme="dark"] .card-p .ph,html[data-theme="dark"] .selhead .ph{background:var(--teal-tint)}
+html[data-theme="dark"] .stat.t{background:#2b2b31;border-color:#6b6b75}
+html[data-theme="dark"] .btn.pri:hover{background:#125e54}
+html[data-theme="dark"] .b-gray{background:#2b2b31;color:var(--ink-2);border-color:#555560}
+html[data-theme="dark"] .warnbox{color:var(--warn)}
+html[data-theme="dark"] .okbox,html[data-theme="dark"] .previewln{color:var(--ok)}
+html[data-theme="dark"] .stepper input,html[data-theme="dark"] .optrow input,html[data-theme="dark"] .manpop input{background:var(--surface);color:var(--ink)}
+html[data-theme="dark"] .bc-btn.warn{background:var(--surface);color:var(--bad)}
+html[data-theme="dark"] .toast{background:#303036;color:#fff;border:1px solid #555560}
+}
+
+/* 작은 휴대폰의 직원용 상단 버튼 정렬 */
+@media(max-width:380px){
+ .scanbar .btn{padding-inline:6px;font-size:.9rem;line-height:1.2}
+}
+
+@media screen{
+ html[data-theme="dark"] .btn.pri,
+ html[data-theme="dark"] .movepair .btn.w2s{background:var(--teal);border-color:var(--teal);color:#fff}
+ html[data-theme="dark"] .movepair .btn.w2s{background:#0F766E;border-color:#0F766E}
+ html[data-theme="dark"] .movepair .btn.s2w{background:#2563EB;border-color:#2563EB;color:#fff}
+ html[data-theme="dark"] .btn.pri:hover{background:#125e54}
+ html[data-theme="dark"] .fsz button.on,
+ html[data-theme="dark"] .ipchip.on,
+ html[data-theme="dark"] .dirbtn.on{background:var(--teal);border-color:#5CCBB2;color:#fff}
+ html[data-theme="dark"] .card-p.sel,
+ html[data-theme="dark"] .iptile.on{background:var(--teal-tint)}
+ html[data-theme="dark"] .row img.im,
+ html[data-theme="dark"] .card-p img,
+ html[data-theme="dark"] .selhead img{background:#fff}
+}
+
+@media(max-width:400px){
+ .top-row .fsz{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;gap:4px}
+ .top-row .fsz button{width:100%;min-width:0}
+}

@@ -1889,6 +1889,36 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
   #app .tabbar .trow button svg{width:calc(11px * var(--tz,1));height:calc(11px * var(--tz,1))}
 }
 
+/* 작은 휴대폰: 글자 크기·화면 색 버튼을 한 줄 안에 맞추고 가로 넘침 방지 */
+@media (max-width:900px){
+  #app .top .me-btn{justify-content:center}
+  body:not(.sched-on) #app #page .ph > .back-btn{
+    zoom:var(--hz,1);
+    width:84px;height:var(--back-height,44px);min-height:var(--back-height,44px);
+  }
+}
+@media (max-width:374px){
+  #app .top .htools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch;gap:5px;width:100%;min-width:0;box-sizing:border-box}
+  #app .top .fsz,#app .top .tone{display:grid;min-width:0;width:100%;box-sizing:border-box;align-items:stretch}
+  #app .top .fsz{grid-template-columns:repeat(5,minmax(0,1fr))}
+  #app .top .tone{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app .top .fsz button,#app .top .tone button{box-sizing:border-box;min-width:0;width:100%;padding:0;display:flex;align-items:center;justify-content:center;text-align:center;letter-spacing:-.04em}
+  #app .top .tone button{font-size:12px}
+  #app .top .who{min-width:0;max-width:100%}
+  #app .bizlist{grid-template-columns:minmax(0,1fr)}
+  #app .bizrow{min-width:0;box-sizing:border-box;max-width:100%}
+  #app .bizrow > *{max-width:100%;overflow-wrap:anywhere}
+}
+@media (max-width:360px) and (min-height:521px){
+  #app .phonedock .kclock{padding-left:max(7px,env(safe-area-inset-left,0px));padding-right:max(7px,env(safe-area-inset-right,0px));gap:5px}
+  #app .phonedock .kclock .kr1{gap:4px}
+  #app .phonedock .kclock .kd,#app .phonedock .kclock .kw{font-size:11px;letter-spacing:-.02em}
+  #app .phonedock .kclock .kt span{font-size:12.5px!important;letter-spacing:-.02em}
+  html body #app .phonedock .kclock > #creator-credit{margin-left:3px}
+  html body #app .phonedock .kclock.credit-tight > #creator-credit{margin-left:2px}
+}
+
+
 /* 제작자 표시: 휴대폰·태블릿은 기존 시계 줄 오른쪽, 큰 화면은 본문 아래 전용 줄 */
 #creator-credit{display:none!important}
 @media screen{
@@ -1964,9 +1994,10 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
     setStyle(kh,'max-width','');
     const timeWidth=()=>Math.max(time.getBoundingClientRect().width,minimumTimeWidth(time));
     const overflow=()=>kt.getBoundingClientRect().width+0.5<timeWidth()+2 || clock.scrollWidth>clock.clientWidth+1;
-    if(!overflow())return;
+    const smallAbroad=matchMedia('(max-width:360px)').matches && clock.classList.contains('abroad');
+    if(!overflow() && !smallAbroad)return;
     toggle(clock,'credit-tight',true);
-    if(!overflow())return;
+    if(!overflow() && !smallAbroad)return;
     if(full.endsWith('요일')){
       kw.dataset.full=full;
       kw.textContent=full.slice(0,1);
@@ -2091,7 +2122,7 @@ body.sched-on #app #page .ph > .back-btn .ar{width:6px;height:6px;margin-left:2p
 <link rel="stylesheet" href="barcode.css?v=166">
 <script defer src="barcode.js?v=166"></script>
 <script defer src="firebase.js?v=166"></script>
-<script defer src="app.js?v=167-credit"></script>
+<script defer src="app.js?v=167-small"></script>
 <script defer src="ibsched.js?v=151"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
