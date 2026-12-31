@@ -1885,12 +1885,12 @@ body.sched-on #app #page .ph .pha > .chip{
 @media (max-width:900px){
   #app .top .me-btn{justify-content:center}
   #app #page .ph > .back-btn{
-    zoom:var(--hz,1);
-    width:84px;height:var(--back-height,44px);min-height:var(--back-height,44px);
+    zoom:1;
+    width:84px;height:max(44px,var(--back-min,44px));min-height:max(44px,var(--back-min,44px));
   }
 }
 @media (max-width:374px){
-  #app .top .htools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch;gap:5px;width:100%;min-width:0;box-sizing:border-box}
+  #app .top .htools{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:5px;width:100%;min-width:0;box-sizing:border-box}
   #app .top .fsz,#app .top .tone{display:grid;min-width:0;width:100%;box-sizing:border-box;align-items:stretch}
   #app .top .fsz{grid-template-columns:repeat(5,minmax(0,1fr))}
   #app .top .tone{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1964,7 +1964,7 @@ body.sched-on #app #page .ph .pha > .chip{
 #app .cb-select:focus-within .cb-display{border-color:var(--ink-2);outline:2px solid var(--red);outline-offset:1px}
 #app .cb-select .cb-name{font-weight:700;max-width:100%}
 #app .cb-select .cb-sep{display:none}
-#app .cb-select .cb-dates{display:flex;flex-wrap:wrap;gap:2px 5px;max-width:100%;font-size:14px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+#app .cb-select .cb-dates{display:flex;flex-wrap:wrap;gap:2px 5px;max-width:100%;font-size:16px;color:var(--ink-2);font-variant-numeric:tabular-nums}
 #app .cb-select .cb-date{white-space:nowrap;max-width:100%}
 #app .cb-select.cb-single .cb-display{flex-direction:row;align-items:center;gap:6px;padding-top:0;padding-bottom:0}
 #app .cb-select.cb-single .cb-sep{display:inline;color:var(--ink-2)}
@@ -1986,8 +1986,13 @@ body.sched-on #app #page .ph .pha > .chip{
 @media screen and (max-width:900px){
   html body.sched-on #app #page .ph:has(> .back-btn) .pha > .btn,
   html body.sched-on #app #page .ph:has(> .back-btn) .pha > .chip{
-    zoom:var(--hz,1);height:var(--back-height,44px);min-height:var(--back-height,44px);
-    font-weight:700;
+    zoom:1;height:max(44px,var(--back-min,44px));min-height:max(44px,var(--back-min,44px));
+    font-weight:700;white-space:nowrap;padding:0 2px;
+  }
+}
+@media screen and (max-width:900px){
+  html body.sched-on #app #page .ph:has(> .back-btn) > .pha.month-two{
+    grid-template-columns:repeat(2,minmax(0,1fr));width:100%;
   }
 }
 
@@ -2191,11 +2196,11 @@ body.sched-on #app #page .ph .pha > .chip{
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<link rel="stylesheet" href="barcode.css?v=166">
-<script defer src="barcode.js?v=166"></script>
-<script defer src="firebase.js?v=166"></script>
-<script defer src="app.js?v=167-uniform"></script>
-<script defer src="ibsched.js?v=151"></script>
+<link rel="stylesheet" href="barcode.css?v=167">
+<script defer src="barcode.js?v=167"></script>
+<script defer src="firebase.js?v=167"></script>
+<script defer src="app.js?v=167"></script>
+<script defer src="ibsched.js?v=167"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
 </body></html>

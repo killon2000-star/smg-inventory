@@ -364,7 +364,7 @@ html[data-theme="dark"] .toast{background:#303036;color:#fff;border:1px solid #5
 
 /* 작은 휴대폰의 직원용 상단 버튼 정렬 */
 @media(max-width:380px){
- .scanbar .btn{padding-inline:6px;font-size:.9rem;line-height:1.2}
+ .scanbar .btn{padding-inline:6px;font-size:1.02rem;line-height:1.2}
 }
 
 @media screen{
@@ -388,24 +388,35 @@ html[data-theme="dark"] .toast{background:#303036;color:#fff;border:1px solid #5
  .top-row .fsz button{width:100%;min-width:0}
 }
 
-/* 직원용 바코드 버튼 두 개: 같은 너비·높이, 글자는 한 줄 가운데 */
+/* 직원용 바코드 버튼 두 개: 글자 크기에 맞춰 높이와 여백도 함께 확대 */
+#scanBar{gap:calc(8px * var(--zoom));padding:calc(8.8px * var(--zoom)) 0 calc(11.2px * var(--zoom))}
 #scanBar .btn{
-  flex:1 1 0;width:0;min-width:0;height:auto;min-height:52px;align-self:stretch;
+  flex:1 1 0;width:0;min-width:0;height:auto;min-height:max(44px,calc(52px * var(--zoom)));align-self:stretch;
   display:inline-flex;align-items:center;justify-content:center;text-align:center;
-  padding-inline:6px;white-space:nowrap;line-height:1.2;
+  font-size:1.02rem;padding:calc(6px * var(--zoom)) calc(8px * var(--zoom));
+  border-radius:calc(10px * var(--zoom));white-space:nowrap;line-height:1.2;
 }
+.scan-part{display:inline}
+#scanBar.scan-wrapped .btn{flex-direction:column;padding-inline:calc(3px * var(--zoom))}
+#scanBar.scan-wrapped .scan-part{display:block;white-space:nowrap}
+#scanBar.scan-stacked{flex-direction:column}
+#scanBar.scan-stacked .btn{flex:0 0 auto;width:100%}
 
-/* 좁은 화면의 직원 메뉴: 세 메뉴를 같은 크기의 두 줄 글자로 표시 */
+/* 직원 메뉴: 글자 크기를 줄이지 않고 필요한 만큼 줄을 나눔 */
 #tabs .tab > span .tab-part{display:inline;white-space:pre}
-#tabs.tabs-split .tab > span .tab-part{display:block;white-space:nowrap;line-height:1.2}
+#tabs.tabs-split .tab > span .tab-part,
+#tabs.tabs-three .tab > span .tab-part{display:block;white-space:nowrap;line-height:1.2}
 @media(max-width:699px){
- #tabs{gap:6px;padding-bottom:6px}
- #tabs .tab{box-sizing:border-box;margin-bottom:0;border:1px solid var(--line,#8d8d98);border-radius:10px;padding:6px 3px}
+ #tabs{gap:calc(6px * var(--zoom));padding-bottom:calc(6px * var(--zoom));margin-top:calc(2.4px * var(--zoom))}
+ #tabs .tab{box-sizing:border-box;margin-bottom:0;border:1px solid var(--line,#8d8d98);border-radius:calc(10px * var(--zoom));
+   min-height:max(44px,calc(56px * var(--zoom)));padding:calc(6px * var(--zoom)) calc(3px * var(--zoom));gap:calc(3px * var(--zoom))}
+ #tabs .tab svg{width:calc(22px * var(--zoom));height:calc(22px * var(--zoom));margin:0}
  #tabs .tab.on{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
 }
-@media(max-width:699px){
- #tabs.tabs-split{padding-bottom:4px}
- #tabs.tabs-split .tab{min-height:48px;padding:3px;gap:0}
- #tabs.tabs-split .tab svg{width:20px;height:20px;margin-bottom:2px}
- #tabs.tabs-split .tab > span .tab-part{line-height:1.15}
+@media(max-width:400px){
+ .top-row .fsz{gap:calc(4px * var(--zoom))}
+ .top-row .fsz button{min-height:44px;height:max(44px,calc(44px * var(--zoom)));border-radius:calc(8px * var(--zoom))}
+}
+@media(min-width:700px){
+ #tabs .tab{height:auto;min-height:calc(48px * var(--zoom));font-size:1rem}
 }

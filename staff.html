@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest-staff.json">
 <script>(function(){var m=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');function apply(){var v;try{v=localStorage.getItem('smg-theme')}catch(e){}if(v!=='light'&&v!=='dark')v=m&&m.matches?'dark':'light';document.documentElement.dataset.theme=v;var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=v==='dark'?'#111113':'#FFFFFF';}apply();if(m&&m.addEventListener)m.addEventListener('change',apply);addEventListener('storage',function(e){if(e.key==='smg-theme'||e.key===null)apply()});})();</script>
-<link rel="stylesheet" href="staff.css?v=167-uniform">
+<link rel="stylesheet" href="staff.css?v=167">
 <link rel="stylesheet" href="barcode.css">
 </head>
 <body>
@@ -52,8 +52,8 @@
     <button type="button" class="tab on" data-tab="stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><span class="fit">재고 보기</span></button>
   </nav>
   <div class="scanbar" id="scanBar">
-    <button type="button" class="btn pri scanmain" id="scanOpen">📷 바코드 찍기</button>
-    <button type="button" class="btn scanman" id="scanManBtn">🔢 숫자 직접 입력</button>
+    <button type="button" class="btn pri scanmain" id="scanOpen"><span class="scan-part">📷 바코드</span> <span class="scan-part">찍기</span></button>
+    <button type="button" class="btn scanman" id="scanManBtn"><span class="scan-part">🔢 숫자</span> <span class="scan-part">직접 입력</span></button>
   </div>
 </div></header>
 
@@ -141,7 +141,7 @@
   <div class="card" id="inScanCard"></div>
   <div class="card">
     <h3><span class="stepno">1</span>양식 받고 칸에 적기</h3>
-    <p class="hint">샘플 양식은 바코드, 상품명, 실입고수량, 비고예요. 열 이름이 조금 달라도 찾아요. 빈칸이 있어도 막지 않아요.</p>
+    <p class="hint">샘플 양식은 바코드, 상품명, 실입고 수량, 비고예요. 열 이름이 조금 달라도 찾아요. 빈칸이 있어도 막지 않아요.</p>
     <div id="inExample"></div>
   </div>
   <div class="card">
@@ -160,7 +160,7 @@
     <div class="formgrid">
       <label class="field">바코드<input id="manBc" inputmode="numeric" autocomplete="off" aria-label="바코드"></label>
       <label class="field">상품명<input id="manName" autocomplete="off" aria-label="상품명"></label>
-      <label class="field">실입고수량<input id="manQty" class="num" inputmode="numeric" autocomplete="off" aria-label="실입고수량"></label>
+      <label class="field">실입고 수량<input id="manQty" class="num" inputmode="numeric" autocomplete="off" aria-label="실입고 수량"></label>
       <label class="field">비고<input id="manMemo" autocomplete="off" aria-label="비고"></label>
       <div class="full"><button type="button" class="btn pri" id="manGo">창고에 올리기</button></div>
     </div>
@@ -178,7 +178,7 @@
 <div id="toast" class="toast" hidden role="status"></div>
 <script src="staff-xlsx.js"></script>
 <script src="barcode.js"></script>
-<script src="staff.js?v=167-uniform"></script>
+<script src="staff.js?v=167"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
 <script>

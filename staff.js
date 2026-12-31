@@ -928,10 +928,10 @@
     const ps = allProducts().filter(p => p.barcode && p.name);
     const a = ps[0] || { barcode: '8800000000016', name: '샘플 상품', id: '' };
     const b = ps[1] || a;
-    if (mode === 'w2s') return { file: '샘플_매대양식.xlsx', sheet: '매대', rows: [['바코드', '상품명', '꺼낼수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 1, '']] };
-    if (mode === 's2w') return { file: '샘플_매대되돌리기양식.xlsx', sheet: '매대', rows: [['바코드', '상품명', '되돌릴수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 1, '']] };
+    if (mode === 'w2s') return { file: '샘플_매대양식.xlsx', sheet: '매대', rows: [['바코드', '상품명', '꺼낼 수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 1, '']] };
+    if (mode === 's2w') return { file: '샘플_매대되돌리기양식.xlsx', sheet: '매대', rows: [['바코드', '상품명', '되돌릴 수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 1, '']] };
     if (mode === 'onhand') return { file: '샘플_실재고양식.xlsx', sheet: '실재고', rows: [['바코드', '상품명', '실재고', '비고'], [a.barcode, a.name, bins(a.id).total, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, bins(b.id).total, '']] };
-    return { file: '샘플_실입고양식.xlsx', sheet: '실입고', rows: [['바코드', '상품명', '실입고수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 2, '']] };
+    return { file: '샘플_실입고양식.xlsx', sheet: '실입고', rows: [['바코드', '상품명', '실입고 수량', '비고'], [a.barcode, a.name, 1, '예시입니다. 지우고 적어 주세요'], [b.barcode, b.name, 2, '']] };
   }
   async function downloadSample(mode) {
     const spec = sampleSpec(mode);
@@ -1042,7 +1042,7 @@
     const qtyRaw = $('#manQty').value.trim();
     const memo = $('#manMemo').value.trim();
     if (!bc && !name && !qtyRaw && !memo) { toast('바코드나 상품 이름을 적어 주세요'); return; }
-    const grid = [['바코드', '상품명', '실입고수량', '비고'], [bc, name, qtyRaw, memo]];
+    const grid = [['바코드', '상품명', '실입고 수량', '비고'], [bc, name, qtyRaw, memo]];
     const up = { id: nid(), file: '직접 입력', at: new Date().toISOString(), by: who(), mode: 'in', status: 'saved', rows: [], grid, labels: grid[0], sheet: '직접', readWarns: [], note: '' };
     const parsed = parseTable(grid, 'in', null);
     up.readWarns = parsed.readWarns || [];
@@ -1253,6 +1253,7 @@
     const tabs=[...document.querySelectorAll('#tabs .tab')];
     if(tabs.length&&tabs.every(b=>b.getClientRects().length)){
       const parts={in:['입고 ','올리기'],move:['창고↔매대 ','옮기기'],stock:['재고 ','보기']};
+      const three={in:['입고 ','올리기'],move:['창고↔','매대 ','옮기기'],stock:['재고 ','보기']};
       const labels=tabs.map(b=>b.querySelector('span'));
       labels.forEach(l=>{
         const b=l.closest('.tab'),p=parts[b.dataset.tab];
@@ -1270,32 +1271,55 @@
       const cs=getComputedStyle(labels[0]);
       const base=parseFloat(cs.fontSize);
       const measure=(text,size,l)=>{const s=getComputedStyle(l);ctx.font=s.fontWeight+' '+size+'px '+s.fontFamily;return ctx.measureText(text.trim()).width;};
+      const nav=document.getElementById('tabs');
       const narrow=matchMedia('(max-width:699px)').matches;
-      const split=narrow&&tabs.some((b,i)=>measure(labels[i].textContent,base,labels[i])*((Math.max(12,base*.82))/base)>labels[i].clientWidth-2);
-      document.getElementById('tabs').classList.toggle('tabs-split',split);
-      let size=base;
+      const setParts=(map)=>{
+        tabs.forEach((b,i)=>{
+          const p=map[b.dataset.tab];if(!p)return;
+          const l=labels[i];
+          if([...l.children].map(x=>x.textContent).join('|')===p.join('|'))return;
+          l.replaceChildren(...p.map(t=>{const x=document.createElement('span');x.className='tab-part';x.textContent=t;return x;}));
+        });
+      };
+      nav.classList.remove('tabs-split','tabs-three');
+      setParts(parts);
       const fits=()=>tabs.every((b,i)=>{
-        const l=labels[i],p=parts[b.dataset.tab];
-        const texts=split&&p?p:[l.textContent];
-        return texts.every(t=>measure(t,size,l)<=l.clientWidth-2);
+        const l=labels[i];
+        const chunks=nav.classList.contains('tabs-split')||nav.classList.contains('tabs-three')
+          ? [...l.querySelectorAll('.tab-part')].map(x=>x.textContent) : [l.textContent];
+        return chunks.every(t=>measure(t,base,l)<=l.clientWidth-2);
       });
-      while(!fits()&&size>12)size-=.5;
-      labels.forEach(l=>{if(size<base)l.style.fontSize=size+'px';});
+      if(narrow&&!fits()){
+        nav.classList.add('tabs-split');
+        if(!fits()){
+          nav.classList.remove('tabs-split');
+          nav.classList.add('tabs-three');
+          setParts(three);
+        }
+      }
     }
     const scanButtons = [...document.querySelectorAll('#scanBar .btn')];
     if (scanButtons.length && scanButtons.every(b => b.getClientRects().length)) {
+      const bar=document.getElementById('scanBar');
+      bar.classList.remove('scan-stacked','scan-wrapped');
       scanButtons.forEach(b => { b.style.fontSize = ''; });
       const ctx = fit.ctx || (fit.ctx = document.createElement('canvas').getContext('2d'));
-      const base = parseFloat(getComputedStyle(scanButtons[0]).fontSize);
-      let size = base;
-      const fits = () => scanButtons.every(b => {
-        const cs = getComputedStyle(b);
-        ctx.font = cs.fontWeight + ' ' + size + 'px ' + cs.fontFamily;
-        const avail = b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-        return ctx.measureText(b.textContent.trim()).width <= avail - 2;
+      const fits=()=>scanButtons.every(b=>{
+        const cs=getComputedStyle(b);
+        ctx.font=cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily;
+        const avail=b.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+        const parts=bar.classList.contains('scan-wrapped')
+          ? [...b.querySelectorAll('.scan-part')].map(x=>x.textContent.trim()) : [b.textContent.trim()];
+        return parts.every(t=>ctx.measureText(t).width<=avail-2);
       });
-      while (!fits() && size > 11) size -= 0.5;
-      if (size < base) scanButtons.forEach(b => { b.style.fontSize = size + 'px'; });
+      // 글자를 줄이지 않고, 들어가지 않으면 두 줄 글자로, 그래도 좁으면 세로로 배치
+      if(!fits()){
+        bar.classList.add('scan-wrapped');
+        if(!fits()){
+          bar.classList.remove('scan-wrapped');
+          bar.classList.add('scan-stacked');
+        }
+      }
     }
     const view = document.querySelector('.view.on');
     if (!view) return;

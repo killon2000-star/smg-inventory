@@ -351,8 +351,8 @@
       const w = [];
       if (!date) w.push('입고 예정일이 없습니다');
       const isGift = /특전/.test(kind) || /특전/.test(name) || rec.gift != null;
-      if (qty == null && !isGift) w.push('입고수량이 없습니다');
-      if (rec.sale != null && rec.dp != null && qty != null && rec.sale + rec.dp !== qty) w.push('판매+DP(' + (rec.sale + rec.dp) + ')와 입고수량(' + qty + ')이 다릅니다');
+      if (qty == null && !isGift) w.push('입고 수량이 없습니다');
+      if (rec.sale != null && rec.dp != null && qty != null && rec.sale + rec.dp !== qty) w.push('판매+DP(' + (rec.sale + rec.dp) + ')와 입고 수량(' + qty + ')이 다릅니다');
       if (!name) w.push('상품명이 없습니다');
       if (w.length) rec.warn = w.join(' · ');
       out.push(rec);
@@ -577,7 +577,7 @@
       seen.set(key, it);
       items.push(it);
     });
-    if (!items.length) { toast('입고예정으로 넣을 줄을 찾지 못했습니다. 일정은 그대로 있습니다.'); return; }
+    if (!items.length) { toast('입고 예정으로 넣을 줄을 찾지 못했습니다. 일정은 그대로 있습니다.'); return; }
     const first = (prev.rows || []).map(r => r.date).filter(d => d && d !== '미정').sort()[0] || (typeof ibsToday === 'function' ? ibsToday() : '');
     const ib = {
       id: 'IB-' + String(first || '').replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
@@ -601,9 +601,9 @@
     const _db = getDB();
     if (_db && _db.saveInbound) {
       try { await _db.saveInbound(JSON.parse(JSON.stringify(ib))); }
-      catch (e) { toast('입고예정 저장에 실패했습니다: ' + (e.message || e) + ' 일정은 그대로 있습니다.'); }
+      catch (e) { toast('입고 예정 저장에 실패했습니다: ' + (e.message || e) + ' 일정은 그대로 있습니다.'); }
     }
-    toast('입고예정에도 ' + items.length + '종을 넣었습니다.');
+    toast('입고 예정에도 ' + items.length + '종을 넣었습니다.');
   }
   async function ibsApplyPrev() {
     const prev = S.ui.ibSchedPrev;
@@ -873,7 +873,7 @@
       const gifts = rs.filter(r => r.gift != null);
       const giftNote = gifts.length ? `<span class="pill gift">증정 ${fmtN(gifts.reduce((s, r) => s + (r.gift || 0), 0))}</span><span class="pill dp">DP ${fmtN(gifts.reduce((s, r) => s + (r.dp || 0), 0))}</span>` : '';
       let flag = '';
-      if (done) flag = '<span class="ibs-flag ok">입고완료</span>';
+      if (done) flag = '<span class="ibs-flag ok">입고 완료</span>';
       else if (d === ibsAddDay(today, 1)) flag = '<span class="ibs-flag tm">내일</span>';
       else if (d === today) flag = '<span class="ibs-flag tm">오늘</span>';
       return `<button type="button" class="ibs-day${done ? ' done' : ''}" data-ibs-day="${esc(d)}">
@@ -884,7 +884,7 @@
 
     const prevBox = (prev && !S.ui.ibSchedConfirm) ? `<div class="card" id="ibsPrev">
       <h2>파일 미리보기</h2>
-      <p class="src">${esc(prev.file || '')}${prev.sheetName ? ' · ‘' + esc(prev.sheetName) + '’ 탭' : ''} · ${fmtN((prev.rows || []).length)}품목 · 입고수량 ${fmtN(ibsQtyOf(prev.rows || []))}</p>
+      <p class="src">${esc(prev.file || '')}${prev.sheetName ? ' · ‘' + esc(prev.sheetName) + '’ 탭' : ''} · ${fmtN((prev.rows || []).length)}품목 · 입고 수량 ${fmtN(ibsQtyOf(prev.rows || []))}</p>
       ${(prev.warns || []).length ? `<div class="note warn">🔸 ${(prev.warns || []).map(w => esc(w)).join('<br>')}</div>` : ''}
       <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
         <button type="button" class="btn pri" id="ibsApply">이 파일로 일정 넣기</button>
@@ -908,11 +908,11 @@
       + ` &nbsp; ${ibsGoodsBadge('regular')} <span class="ibs-hnum">${fmtN(gs.regular)}</span> · ${fmtN(gs.regularQty)}`
       + (gs.none ? ` &nbsp; ${ibsGoodsBadge('')} <span class="ibs-hnum">${fmtN(gs.none)}</span>` : '') + `</div>`;
     const kindBox = `<div class="ibs-kind card" id="ibsKind"><p class="src">엑셀을 올리기 전에 콜라보 상품인지 상설 상품인지 골라 주세요. 고르지 않아도 막지는 않습니다.</p>${ibsKindSwitch(gSel)}</div>`;
-    return `${head('입고 일정', esc(title.replace(/입고 일정$/, '').trim() || title) + ' · 팝업 입고예정')}
+    return `${head('입고 일정', esc(title.replace(/입고 일정$/, '').trim() || title) + ' · 팝업 입고 예정')}
     <div class="ibs-page">
       <div class="ibs-hero">
         <div class="ibs-stat"><div class="num">${fmtN(items)}</div><div class="lbl">품목</div></div>
-        <div class="ibs-stat"><div class="num">${fmtN(qty)}</div><div class="lbl">입고수량</div></div>
+        <div class="ibs-stat"><div class="num">${fmtN(qty)}</div><div class="lbl">입고 수량</div></div>
       </div>
       ${heroSub}
       <div class="ibs-notice">일정 변동 가능</div>
@@ -970,7 +970,7 @@
       ? `${esc(ibsGoodsWord(goods))}으로 올릴까요? 같은 구분의 지금 일정이 이 파일로 바뀌고, 다른 구분은 그대로입니다.`
       : '콜라보 상품인지 상설 상품인지 먼저 골라 주세요.';
     const also = goods === 'collab'
-      ? `<label class="ibs-also"><input type="checkbox" id="ibsAlsoIb"${(S.ui && S.ui.ibSchedAlsoIb) ? ' checked' : ''}> 입고예정에도 같이 넣을까요?</label>`
+      ? `<label class="ibs-also"><input type="checkbox" id="ibsAlsoIb"${(S.ui && S.ui.ibSchedAlsoIb) ? ' checked' : ''}> 입고 예정에도 같이 넣을까요?</label>`
       : '';
     const applyLab = (!picked) ? '이 파일로 일정 넣기' : ((d.deleted || d.changed) ? '새 파일로 바꾸기' : '이 파일로 일정 넣기');
     return `<div class="ibs-scrim" data-ibs-confclose="1"></div>
@@ -1049,7 +1049,7 @@
         <div class="ibs-sdate"><h1>${esc(ymd === '미정' ? '미정' : ibsTitle(ymd))}</h1><span class="dow">${esc(dow)}</span></div>
         ${rows.length ? `<div class="ibs-shero">
           <div class="ibs-stat dark"><div class="num">${fmtN(n)}</div><div class="lbl">품목</div></div>
-          <div class="ibs-stat dark"><div class="num">${fmtN(q)}</div><div class="lbl">입고수량</div></div>
+          <div class="ibs-stat dark"><div class="num">${fmtN(q)}</div><div class="lbl">입고 수량</div></div>
         </div><div class="ibs-aline" style="justify-content:flex-start;margin-top:8px">${gPills}</div>` : emptyNote}
         <div class="ibs-notice">일정 변동 가능</div>
         <div class="ibs-swipe">${prev ? `<button type="button" data-ibs-day="${esc(prev)}">← ${esc(ibsMd(prev))} (${esc(ibsDow(prev))})</button>` : '<span></span>'}<span>아래로 닫기</span>${next ? `<button type="button" data-ibs-day="${esc(next)}">${esc(ibsMd(next))} (${esc(ibsDow(next))}) →</button>` : '<span></span>'}</div>
@@ -1068,7 +1068,7 @@
         <h1>${esc(ibsTitle(ev.date))} (${esc(ibsDow(ev.date))})</h1>
         <div class="ibs-shero">
           <div class="ibs-stat dark"><div class="num">${fmtN(ev.items)}</div><div class="lbl">품목</div></div>
-          <div class="ibs-stat dark"><div class="num">${fmtN(ev.qty)}</div><div class="lbl">입고수량</div></div>
+          <div class="ibs-stat dark"><div class="num">${fmtN(ev.qty)}</div><div class="lbl">입고 수량</div></div>
         </div>
         <div class="ibs-aline">${(ev.groups || []).map(g => `<span class="ibs-badge ${badgeClass(g)}">${esc(badgeLabel(g))}</span><span class="pill">${esc(g.vendor || '')}</span>`).join('')}</div>` : '<p class="src">예정된 다음 입고가 없습니다.</p>';
       return `<div class="ibs-scrim" data-ibs-autoclose="1"></div>
@@ -1088,7 +1088,7 @@
       <h1>${esc(ibsTitle(ev.date))} (${esc(ibsDow(ev.date))})</h1>
       <div class="ibs-shero">
         <div class="ibs-stat dark"><div class="num">${fmtN(ev.items)}</div><div class="lbl">품목</div></div>
-        <div class="ibs-stat dark"><div class="num">${fmtN(ev.qty)}</div><div class="lbl">입고수량</div></div>
+        <div class="ibs-stat dark"><div class="num">${fmtN(ev.qty)}</div><div class="lbl">입고 수량</div></div>
       </div>
       <div class="ibs-aline">${chips}</div>
       <p class="src">오늘은 이 창을 닫으면 다시 보이지 않습니다.</p>

@@ -50,7 +50,7 @@ const PERM_DEF = [
 ];
 
 const DEFAULT_ORDER = STORES.map(s => s.id);
-const APP_VERSION = '2026-12-31 18:40';   // v166 금액 줄바꿈 수정·글자 크기 5단계 (한국 시간)
+const APP_VERSION = '2027-01-01 00:56';   // v167 글자 크기·띄어쓰기 수정 및 제작자 표시 (한국 시간)
 /* ───────── 작은 도구 ───────── */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -135,7 +135,7 @@ const DemoBackend = {
     S.cab = d.cab || {};
     S.moves = d.moves;
     S.incoming = [];
-    if (d.incoming && d.incoming.length) S.inbounds.push({ id: 'IB-261112-AOT', store: 'suwon', date: d.incoming[0].date, title: '진격의 거인 팝업 입고 예정 (SMG 상품리스트)', ip: '진격의 거인', from: 'SMG 홀딩스', status: 'planned', by: '', at: '2026-10-29',
+    if (d.incoming && d.incoming.length) S.inbounds.push({ id: 'IB-261112-AOT', store: 'suwon', date: d.incoming[0].date, title: '진격의 거인 팝업 입고 예정 (SMG 상품 리스트)', ip: '진격의 거인', from: 'SMG 홀딩스', status: 'planned', by: '', at: '2026-10-29',
       items: d.incoming.map(x => { const p = d.products.find(q => q.id === x.pid) || {}; return { key: 'p:' + x.pid, pid: x.pid, name: p.name || x.pid, code: p.barcode || p.sku || x.pid, plan: x.qty, price: p.price || null, actual: null }; }), extra: [] });
     S.sales = { suwon: d.sales.suwon, boxcafe: {}, museum: {}, omake: {}, limission: {}, gukdae: {} };
     fillDemoTossSales();
@@ -340,19 +340,19 @@ function sampleSpec(kind) {
   const ex = sampleExamples(2, (kind === 'pull' || kind === 'pullBack') && typeof onShelf === 'function' ? onShelf : null);
   const note = '예시입니다. 지우고 적어 주세요';
   const specs = {
-    plan: { sheet: '입고예정', file: '샘플_입고예정양식.xlsx', headers: ['바코드', '상품명', '옵션', '예정수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, r.opt, i === 0 ? 10 : 5, i === 0 ? note : '']) },
+    plan: { sheet: '입고예정', file: '샘플_입고예정양식.xlsx', headers: ['바코드', '상품명', '옵션', '예정 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, r.opt, i === 0 ? 10 : 5, i === 0 ? note : '']) },
     onhand: { sheet: '실재고', file: '샘플_실재고양식.xlsx', headers: ['바코드', '상품명', '실재고', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 8 : 3, i === 0 ? note : '']) },
-    count: { sheet: '실사', file: '샘플_실사양식.xlsx', headers: ['바코드', '상품명', '실사수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 8 : 3, i === 0 ? note : '']) },
-    actual: { sheet: '실입고', file: '샘플_실입고양식.xlsx', headers: ['바코드', '상품명', '실입고수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 10 : 4, i === 0 ? note : '']) },
-    popup: { sheet: '팝업상품', file: '샘플_팝업상품양식.xlsx', headers: ['팝업명', '구분', '상품명', '바코드', '판매가', '확정수량', 'DP', '구매제한', '옵션명'], rows: [['샘플 팝업', '판매', ex[0].name, ex[0].bc, 15000, 10, 1, '', ex[0].opt], ['샘플 팝업', '판매', (ex[1] || ex[0]).name, (ex[1] || ex[0]).bc, 12000, 5, 0, '', (ex[1] || ex[0]).opt]] },
-    pull: { sheet: '매대', file: '샘플_매대양식.xlsx', headers: ['바코드', '상품명', '꺼낼수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
-    pullBack: { sheet: '매대', file: '샘플_매대되돌리기양식.xlsx', headers: ['바코드', '상품명', '되돌릴수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
-    ship: { sheet: '출고', file: '샘플_출고양식.xlsx', headers: ['바코드', '상품명', '출고수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
-    move: { sheet: '이동', file: '샘플_이동양식.xlsx', headers: ['바코드', '상품명', '이동수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
+    count: { sheet: '실사', file: '샘플_실사양식.xlsx', headers: ['바코드', '상품명', '실사 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 8 : 3, i === 0 ? note : '']) },
+    actual: { sheet: '실입고', file: '샘플_실입고양식.xlsx', headers: ['바코드', '상품명', '실입고 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 10 : 4, i === 0 ? note : '']) },
+    popup: { sheet: '팝업상품', file: '샘플_팝업상품양식.xlsx', headers: ['팝업명', '구분', '상품명', '바코드', '판매가', '확정 수량', 'DP', '구매 제한', '옵션명'], rows: [['샘플 팝업', '판매', ex[0].name, ex[0].bc, 15000, 10, 1, '', ex[0].opt], ['샘플 팝업', '판매', (ex[1] || ex[0]).name, (ex[1] || ex[0]).bc, 12000, 5, 0, '', (ex[1] || ex[0]).opt]] },
+    pull: { sheet: '매대', file: '샘플_매대양식.xlsx', headers: ['바코드', '상품명', '꺼낼 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
+    pullBack: { sheet: '매대', file: '샘플_매대되돌리기양식.xlsx', headers: ['바코드', '상품명', '되돌릴 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
+    ship: { sheet: '출고', file: '샘플_출고양식.xlsx', headers: ['바코드', '상품명', '출고 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
+    move: { sheet: '이동', file: '샘플_이동양식.xlsx', headers: ['바코드', '상품명', '이동 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
     entry: { sheet: '입출고', file: '샘플_입출고양식.xlsx', headers: ['바코드', '상품명', '수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 2 : 1, i === 0 ? note : '']) },
-    regular: { sheet: '상설상품', file: '샘플_상설입고양식.xlsx', headers: ['바코드', '상품명', '입고수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 10 : 5, i === 0 ? note : '']) },
-    collab: { sheet: '실입고', file: '샘플_콜라보양식.xlsx', headers: ['바코드', '상품명', '옵션', '예정수량', '실입고수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, r.opt, i === 0 ? 10 : 5, '', i === 0 ? note : '']) },
-    ibsched: { sheet: '물류 일정', file: '샘플_입고일정양식.xlsx', headers: ['No', '수령담당자', '입고예정일', '입고방식', '입고시간', '매입거래처', '상품종류', 'IP', '바코드', '상품명', '입고수량', '입고일', '실입고수량', '비고'], rows: [['1', '', '2026-12-01', '화물', '14:00', '샘플거래처', '제작', '샘플 팝업', ex[0].bc, ex[0].name, '52 ea', '', '', '판매수량 : 50\nDP 수량 : 2'], ['2', '', '2026-12-01', '택배', '', '샘플거래처', '제작', '샘플 팝업', (ex[1] || ex[0]).bc, (ex[1] || ex[0]).name, '102 ea', '', '', '판매수량 : 100\nDP 수량 : 2']] }
+    regular: { sheet: '상설상품', file: '샘플_상설입고양식.xlsx', headers: ['바코드', '상품명', '입고 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, i === 0 ? 10 : 5, i === 0 ? note : '']) },
+    collab: { sheet: '실입고', file: '샘플_콜라보양식.xlsx', headers: ['바코드', '상품명', '옵션', '예정 수량', '실입고 수량', '비고'], rows: ex.map((r, i) => [r.bc, r.name, r.opt, i === 0 ? 10 : 5, '', i === 0 ? note : '']) },
+    ibsched: { sheet: '물류 일정', file: '샘플_입고일정양식.xlsx', headers: ['No', '수령 담당자', '입고 예정일', '입고 방식', '입고 시간', '매입 거래처', '상품 종류', 'IP', '바코드', '상품명', '입고 수량', '입고일', '실입고 수량', '비고'], rows: [['1', '', '2026-12-01', '화물', '14:00', '샘플거래처', '제작', '샘플 팝업', ex[0].bc, ex[0].name, '52 ea', '', '', '판매수량 : 50\nDP 수량 : 2'], ['2', '', '2026-12-01', '택배', '', '샘플거래처', '제작', '샘플 팝업', (ex[1] || ex[0]).bc, (ex[1] || ex[0]).name, '102 ea', '', '', '판매수량 : 100\nDP 수량 : 2']] }
   };
   return specs[kind] || specs.entry;
 }
@@ -541,7 +541,7 @@ const NAV = [   // 관련 메뉴끼리 묶음(g): 요약 → 매출 분석 → �
   { id: 'popup', t: '팝업 비용', g: 2, show: () => (canSettle() || can('approve')) && !stockFloor() },
   { id: 'sched', t: '월간 일정', g: 2, show: () => isOwner() },
   { id: 'products', t: '상품·재고', i: 'box', grp: '재고', g: 3, show: () => true },
-  { id: 'plist', t: '팝업 상품리스트', g: 3, show: () => !stockFloor() },
+  { id: 'plist', t: '팝업 상품 리스트', g: 3, show: () => !stockFloor() },
   { id: 'entry', t: '입출고 등록', i: 'plus', g: 3, show: () => can('move') && !stockFloor() },
   { id: 'inbound', t: '입고 확인', g: 3, show: () => can('move') },
   { id: 'transfer', t: '상품 이동', g: 3, show: () => can('move') },
@@ -726,25 +726,29 @@ function fitCollabSelect() {
   if(avail<=0)return;
   const c=document.createElement('canvas').getContext('2d');
   const name=display.querySelector('.cb-name'),dates=display.querySelector('.cb-dates');
-  dates.style.fontSize='';
   const measure=(text,el)=>{const s=getComputedStyle(el);c.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;return c.measureText(text).width;};
   const full=select.selectedOptions[0]?select.selectedOptions[0].textContent.trim():'';
-  const single=measure(full,name)+16<=avail;
+  // 날짜 글자를 줄이지 않고, 공간이 부족하면 이름과 기간을 나눠 표시
+  wrap.classList.add('cb-single');
+  const single=measure(name.textContent,name)+measure(dates.textContent,dates)+measure('·',name)+18<=avail;
   wrap.classList.toggle('cb-single',single);
-  if(!single){
-    const base=14;
-    const c2=getComputedStyle(dates);
-    c.font=c2.fontWeight+' '+base+'px '+c2.fontFamily;
-    const text=[...dates.children].map(e=>e.textContent).filter(Boolean).join(' ');
-    const width=c.measureText(text).width;
-    if(width>avail-2){
-      const fitted=base*(avail-2)/width;
-      if(fitted>=12.5)dates.style.fontSize=Math.floor(fitted*2)/2+'px';
-    }
-  }
 }
-addEventListener('resize',()=>requestAnimationFrame(fitCollabSelect));
-if(document.fonts)document.fonts.ready.then(()=>fitCollabSelect());
+function fitMonthControls(){
+  const group=document.querySelector('#page .ph > .pha');
+  if(!group||!group.querySelector('#schedThis'))return;
+  group.classList.remove('month-two');
+  if(innerWidth>900||!group.getClientRects().length)return;
+  const c=document.createElement('canvas').getContext('2d');
+  const buttons=[...group.querySelectorAll(':scope > button')];
+  const tight=buttons.some(b=>{
+    const s=getComputedStyle(b);
+    c.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;
+    return c.measureText(b.textContent.trim()).width>b.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)-2;
+  });
+  group.classList.toggle('month-two',tight);
+}
+addEventListener('resize',()=>requestAnimationFrame(()=>{fitCollabSelect();fitMonthControls();}));
+if(document.fonts)document.fonts.ready.then(()=>{fitCollabSelect();fitMonthControls();});
 
 function render() {
   if (inChange && ptrDown) { renderPending = true; return; }
@@ -826,11 +830,12 @@ function render() {
   }
   // [이전] 버튼: 화면 제목 줄 오른쪽 끝
   if (navStack.length) { const ph = document.querySelector('#page .ph'); if (ph) ph.insertAdjacentHTML('beforeend', '<button class="back-btn" id="navBack" aria-label="이전 화면으로"><span class="ar"></span>이전</button>'); }
+  fitMonthControls();
   const tw = document.querySelector('.tlwrap'), tt = tw && tw.querySelector('.tltoday');
   if (tw && tt && tw.scrollWidth > tw.clientWidth && !tw.dataset.sc) { tw.scrollLeft = Math.max(0, tt.offsetLeft - 108 - tw.clientWidth * 0.2); tw.dataset.sc = 1; }
 }
 // 아래 메뉴: 권한 있는 메뉴를 모두 보여 줌 (6개 넘으면 두 줄)
-const TAB = { home: ['홈', 'home'], ipnow: ['IP현황', 'star'], products: ['상품', 'box'], plist: ['팝업상품', 'box'], entry: ['입출고', 'plus'], count: ['실사', 'check'], inbound: ['입고확인', 'truck'], shipout: ['출고', 'swap'], pull: ['매대', 'box'], transfer: ['상품이동', 'swap'], records: ['기록', 'list'], files: ['파일', 'list'], sales: ['매출', 'chart'], biz: ['사업부', 'chart'], collab: ['콜라보', 'star'], settle: ['정산', 'won'], popup: ['팝업비용', 'won'], sched: ['월간일정', 'star'], admin: ['관리', 'user'], more: ['설정', 'gear'] };
+const TAB = { home: ['홈', 'home'], ipnow: ['IP 현황', 'star'], products: ['상품', 'box'], plist: ['팝업 상품', 'box'], entry: ['입출고', 'plus'], count: ['실사', 'check'], inbound: ['입고 확인', 'truck'], shipout: ['출고', 'swap'], pull: ['매대', 'box'], transfer: ['상품 이동', 'swap'], records: ['기록', 'list'], files: ['파일', 'list'], sales: ['매출', 'chart'], biz: ['사업부', 'chart'], collab: ['콜라보', 'star'], settle: ['정산', 'won'], popup: ['팝업 비용', 'won'], sched: ['월간 일정', 'star'], admin: ['관리', 'user'], more: ['설정', 'gear'] };
 function staffNav() {
   return [
     { id: 'inbound', t: '입고', g: 3 },
@@ -848,7 +853,7 @@ function fitNotice() {
   let f = parseFloat(getComputedStyle(tx).fontSize) || 14, n = 0;
   while (tx.clientWidth > 0 && tx.scrollWidth > tx.clientWidth && f > 10 && n < 12) { f -= 0.5; tx.style.fontSize = f + 'px'; n++; }
 }
-const TAB_SPLIT = { '팝업상품': ['팝업', '상품'], '팝업비용': ['팝업', '비용'], '월간일정': ['월간', '일정'], '입고확인': ['입고', '확인'], '상품이동': ['상품', '이동'], '직원 등록': ['직원', '등록'], '올린 기록': ['올린', '기록'], '현재 수량': ['현재', '수량'] };
+const TAB_SPLIT = { 'IP 현황': ['IP', '현황'], '팝업 상품': ['팝업', '상품'], '팝업 비용': ['팝업', '비용'], '월간 일정': ['월간', '일정'], '입고 확인': ['입고', '확인'], '상품 이동': ['상품', '이동'], '직원 등록': ['직원', '등록'], '올린 기록': ['올린', '기록'], '현재 수량': ['현재', '수량'] };
 function tabLabelHTML(t) {
   const parts = TAB_SPLIT[t];
   if (!parts) return '<i class="tabln">' + esc(t) + '</i>';
@@ -1017,7 +1022,7 @@ function storeMenu() {
   return `<div class="scrim" id="scrim"></div><div class="pop" role="dialog" aria-label="매장 선택">
     <h4 class="bizname">온인터내셔널 사업부</h4>
     ${BIZ.map(b => `<div class="srow"><button class="go" data-bizgo="${b.id}"><span class="dot" style="background:var(--green)"></span><span><b class="bizname">${esc(b.name)}</b>${b.id === 'offline' ? ' <span class="muted">(수원 SMG STORE)</span>' : ''}</span></button></div>`).join('')}
-    <h4 style="margin-top:12px">물류·이동용 매장 <span class="muted">(입출고·매장이동 · 체크하면 함께 보기)</span></h4>
+    <h4 style="margin-top:12px">물류·이동용 매장 <span class="muted">(입출고·매장 이동 · 체크하면 함께 보기)</span></h4>
     ${STORES.filter(s => s.id !== 'suwon').map(s => {
       const ok = mine.includes(s.id);
       return `<div class="srow"${ok ? '' : ' style="opacity:.45"'}>
@@ -1127,14 +1132,14 @@ function parseSchedText(text) {
       if (/미정|미기재|\?|없음/.test(halves[1]) && !/\d{4}-\d{2}-\d{2}/.test(halves[1])) {
         open = true;
         end = a.partial ? monthEnd(start.slice(0, 7)) : start;
-        warn = (warn ? warn + ' · ' : '') + (a.partial ? '종료 일이 없어 그달 전체로 표시합니다' : '종료일이 없어 시작일만 표시합니다');
+        warn = (warn ? warn + ' · ' : '') + (a.partial ? '종료일이 없어 그달 전체로 표시합니다' : '종료일이 없어 시작일만 표시합니다');
       } else {
         const b = schedParseYmd(halves[1], +start.slice(0, 4));
         if (!b) { warn = (warn ? warn + ' · ' : '') + '종료 날짜를 읽지 못해 하루로 봤습니다'; }
         else {
           end = b.d;
           if (b.rel && end.slice(5, 7) < start.slice(5, 7)) end = (+start.slice(0, 4) + 1) + end.slice(4);
-          if (b.partial) { end = monthEnd(end.slice(0, 7)); warn = (warn ? warn + ' · ' : '') + '종료 일이 없어 그달 말로 봤습니다'; }
+          if (b.partial) { end = monthEnd(end.slice(0, 7)); warn = (warn ? warn + ' · ' : '') + '종료일이 없어 그달 말로 봤습니다'; }
         }
       }
     } else if (a.partial) end = monthEnd(start.slice(0, 7));
@@ -1332,7 +1337,7 @@ function schedView() {
     <p class="src">한 줄에 하나. <b>- 2026-11-12 (목) ~ 2026-12-03 (목) | 장소 | 행사 이름 | 출처 주소</b>. 큰 제목 <b>## 1. … 공식 발표</b>는 실선, <b>## 2. … 내부 예정</b>은 점선입니다. JSON도 됩니다.</p>
     <button class="btn pri" id="schedFile">일정 파일 올리기</button>
   </div>`;
-  return `${head('월간 일정', '공식 팝업·카페·전시 · 대표만 · 실선은 공식 발표, 점선은 내부 예정', '<button class="btn" id="schedPrevM">이전 달</button><button class="chip' + thisOn + '" id="schedThis">이번달</button><button class="btn" id="schedNextM">다음 달</button><button class="btn" id="schedPrint">인쇄</button>')}
+  return `${head('월간 일정', '공식 팝업·카페·전시 · 대표만 · 실선은 공식 발표, 점선은 내부 예정', '<button class="btn" id="schedPrevM">이전 달</button><button class="chip' + thisOn + '" id="schedThis">이번 달</button><button class="btn" id="schedNextM">다음 달</button><button class="btn" id="schedPrint">인쇄</button>')}
   ${preview}
   <article class="mcal">
     <header class="mcal-top"><h2>${y}년 ${m}월</h2><p class="src">${month.length ? `이 달 ${month.length}건 · 장소 ${venues.length}곳` : '이 달에 겹치는 일정이 없습니다. 위에서 파일을 올리세요.'}</p></header>
@@ -1401,7 +1406,7 @@ function wantDemo() {
 function canRegQty() { return !stockFloor() && (typeof popAdmin === 'function' ? (popAdmin() || can('move') || can('count') || isOwner()) : true); }
 function isOnhand() { return S.ui.cntKind === 'onhand'; }
 function actPair(planId, stockId) {
-  return `<div class="actpair" role="group" aria-label="등록 방법"><button type="button" class="btn pri" id="${planId}" data-actgo="plan">입고예정 등록</button><button type="button" class="btn pri" id="${stockId}" data-actgo="stock">실재고 입력</button></div>`;
+  return `<div class="actpair" role="group" aria-label="등록 방법"><button type="button" class="btn pri" id="${planId}" data-actgo="plan">입고 예정 등록</button><button type="button" class="btn pri" id="${stockId}" data-actgo="stock">실재고 입력</button></div>`;
 }
 function openPlanReg(from) {
   S.view = 'inbound'; S.ui.ib = 'new'; S.ui.regFrom = from || ''; S.ui.drawer = null; S.ui.ibForm = S.ui.ibForm || { store: S.stores[0], date: today(), title: '', ip: '', from: '', parsed: null, src: '', err: '' };
@@ -1422,7 +1427,7 @@ function planVsOnhand(plan, onhand) {
   if (plan == null || plan === '' || onhand == null || onhand === '') return '';
   const p = +plan, o = +onhand; if (isNaN(p) || isNaN(o)) return '';
   const d = o - p; const cls = d > 0 ? 'up' : d < 0 ? 'dn' : '';
-  return `<div class="popdiff">입고예정 ${fmt(p)} · 실재고 ${fmt(o)} · 차이 <b class="${cls}">${d > 0 ? '+' : ''}${fmt(d)}</b></div>`;
+  return `<div class="popdiff">입고 예정 ${fmt(p)} · 실재고 ${fmt(o)} · 차이 <b class="${cls}">${d > 0 ? '+' : ''}${fmt(d)}</b></div>`;
 }
 function onhandOfPopItem(it) {
   if (!it) return null;
@@ -1477,11 +1482,18 @@ function upBatchSize(u) {
   }
   return fmt((u && u.rows) || 0) + '행';
 }
+function uploadMenuKey(v) {
+  return typeof v==='string'?v.replace(/\s/g,''):v;
+}
+function uploadLogLabel(v) {
+  const labels={'입고예정 등록':'입고 예정 등록','상설상품':'상설 상품','콜라보 IP상품':'콜라보 IP 상품','팝업 상품리스트':'팝업 상품 리스트'};
+  return labels[v]||v;
+}
 function upBatchesFor(menu) {
   loadUpBatches();
   if (!menu) return S.upBatches || [];
-  const set = Array.isArray(menu) ? menu : [menu];
-  return (S.upBatches || []).filter(u => set.includes(u.menu) || set.includes(u.kind));
+  const set = (Array.isArray(menu) ? menu : [menu]).map(uploadMenuKey);
+  return (S.upBatches || []).filter(u => set.includes(uploadMenuKey(u.menu)) || set.includes(uploadMenuKey(u.kind)));
 }
 function upBatchCard(menus) {
   const list = upBatchesFor(menus);
@@ -1832,7 +1844,7 @@ function exactHit(r) {
 }
 async function stockUpload(kind, file) {
   const x = await stockReadFile(file, 'plan');
-  await logUp({ button: kind === 'collab' ? '콜라보 IP상품' : '상설상품', file: file.name, action: '올리기', note: x.readLine || x.name || '' });
+  await logUp({ button: kind === 'collab' ? '콜라보 IP 상품' : '상설 상품', file: file.name, action: '올리기', note: x.readLine || x.name || '' });
   if (kind === 'collab') await collabTake(x, file.name);
   else regularTake(x, file.name);
 }
@@ -1897,9 +1909,9 @@ async function regularConfirm() {
   const p = S.ui.regPrev; if (!p) return;
   const at = new Date().toISOString();
   const who = (S.actor || S.user || {}).name || '';
-  const moves = p.matched.filter(m => m.qty > 0 && S.P[m.pid]).map((m, i) => ({ id: 'rg' + Date.now().toString(36) + i, date: today(), store: 'suwon', type: '입고', pid: m.pid, qty: m.qty, memo: `상설상품 · ${p.src || ''}`, by: who, at }));
+  const moves = p.matched.filter(m => m.qty > 0 && S.P[m.pid]).map((m, i) => ({ id: 'rg' + Date.now().toString(36) + i, date: today(), store: 'suwon', type: '입고', pid: m.pid, qty: m.qty, memo: `상설 상품 · ${p.src || ''}`, by: who, at }));
   if (moves.length) { stampList(moves); await DB.saveMoves(stampMoves(moves, p.src || '')); for (const m of moves) { S.moves.push(m); applyStock(m); } }
-  await logUp({ button: '상설상품', file: p.src || '', action: '확정', note: `반영 ${moves.length} · 확인 필요 ${p.need.length}` });
+  await logUp({ button: '상설 상품', file: p.src || '', action: '확정', note: `반영 ${moves.length} · 확인 필요 ${p.need.length}` });
   S.ui.regPrev = null;
   toast(`상설 입고 ${moves.length}종을 반영했습니다. 상품명은 바꾸지 않았습니다.`);
   render();
@@ -1908,7 +1920,7 @@ async function downloadCollabXlsx(ib) {
   const ExcelJS = await sheetBook();
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('실입고');
-  ['상품코드', '바코드', '상품명', '옵션', '예정수량', '실입고수량', '비고'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 5));
+  ['상품 코드', '바코드', '상품명', '옵션', '예정 수량', '실입고 수량', '비고'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 5));
   (ib.items || []).forEach((it, n) => {
     const row = ws.getRow(n + 2);
     [it.idCode || it.code || '', it.bc || '', it.name || '', it.opt || '', it.plan || 0, '', it.note || ''].forEach((v, i) => {
@@ -1922,8 +1934,8 @@ async function downloadCollabXlsx(ib) {
 async function downloadRegularXlsx() {
   const ExcelJS = await sheetBook();
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('현재재고');
-  ['상품코드', '바코드', '상품명', '현재수량'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, true));
+  const ws = wb.addWorksheet('현재 재고');
+  ['상품 코드', '바코드', '상품명', '현재 수량'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, true));
   let n = 2;
   for (const p of S.products) {
     if ((S.stock.suwon || {})[p.id] == null && !stockOf('suwon', p.id)) continue;
@@ -1938,18 +1950,18 @@ async function stockDownload(kind) {
     const ib = latestCollab();
     if (!ib) { await downloadSample('collab'); return; }
     await downloadCollabXlsx(ib);
-    await logUp({ button: '콜라보 IP상품', file: `실입고_${ib.id}.xlsx`, action: '내려받기' });
+    await logUp({ button: '콜라보 IP 상품', file: `실입고_${ib.id}.xlsx`, action: '내려받기' });
   } else {
     await downloadRegularXlsx();
-    await logUp({ button: '상설상품', file: `현재재고_수원_${today()}.xlsx`, action: '내려받기' });
+    await logUp({ button: '상설 상품', file: `현재재고_수원_${today()}.xlsx`, action: '내려받기' });
   }
 }
 function stockInTop() {
   const mode = S.ui.stockMode || 'collab';
   const card = (id, title, sub, on) => `<section class="modecard${on ? ' on' : ''}"><button type="button" class="dirbtn ${id === 'collab' ? 'dir-out' : 'dir-back'}${on ? ' on' : ''}" data-stockmode="${id}"><b>${title}</b><small>${sub}</small></button><div class="actpair xlpair"><button type="button" class="btn pri xlbig" data-stockup="${id}">엑셀 올리기</button><button type="button" class="btn xlbig" data-sample="${id === 'collab' ? 'collab' : 'regular'}">샘플 양식 받기</button></div><button type="button" class="btn" data-stockdl="${id}">${id === 'collab' ? '현재 입고 목록으로 받기' : '현재 재고 내려받기'}</button></section>`;
   const detail = S.ui.ib && S.ui.ib !== 'new';
-  const pair = detail ? '' : `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo')}</div>${upBatchCard(['입고 확인', '입고예정 등록', '실재고 입력'])}`;
-  return pair + `<div class="modepair">${card('collab', '콜라보 상품', '입고예정 · 실입고', mode === 'collab')}${card('regular', '상설 상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
+  const pair = detail ? '' : `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo')}</div>${upBatchCard(['입고 확인', '입고 예정 등록', '실재고 입력'])}`;
+  return pair + `<div class="modepair">${card('collab', '콜라보 상품', '입고 예정 · 실입고', mode === 'collab')}${card('regular', '상설 상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
 }
 function regularPanel() {
   const p = S.ui.regPrev;
@@ -1986,7 +1998,7 @@ function uplogView() {
   for (const r of S.uplog || []) { const k = normEmail(r.email); if (!k || seen.has(k)) continue; seen.add(k); people.push([r.email, r.name || r.email]); }
   return `${head('올린 기록', '최신순 · 직원이 고치거나 지울 수 없음')}
   <div class="sgrid">${people.map(([id, name]) => `<button type="button" class="sbtn ${normEmail(who) === normEmail(id) ? 'on' : ''}" data-upwho="${esc(id)}">${esc(name)}</button>`).join('')}</div>
-  <div class="glist">${rows.map(r => `<div class="grow"><b>${esc(r.button || r.action)}</b><div class="code">${esc(kst(r.at))} · ${esc(r.name)} · ${esc(r.email)}</div><div class="code">${esc([r.action, r.file, r.note].filter(Boolean).join(' · '))}</div></div>`).join('') || '<p class="src">아직 기록이 없습니다.</p>'}</div>`;
+  <div class="glist">${rows.map(r => `<div class="grow"><b>${esc(uploadLogLabel(r.button || r.action))}</b><div class="code">${esc(kst(r.at))} · ${esc(r.name)} · ${esc(r.email)}</div><div class="code">${esc([r.action, r.file, r.note].filter(Boolean).join(' · '))}</div></div>`).join('') || '<p class="src">아직 기록이 없습니다.</p>'}</div>`;
 }
 function pageView() {
   switch (S.view) {
@@ -2213,7 +2225,7 @@ function ipTimeline() {
         return `<div class="tlbar${on ? ' on' : ''}${r.end < t ? ' past' : ''}" style="left:${l}%;width:${w}%;top:${r._lane * 30 + 4}px;--c:${storeColor(s.id)}" title="${esc(r.ip)} ${fr(r.start, r.end)}"><span>${esc(r.ip)}</span></div>`; }).join('')}
     </div></div>`;
   }).join('');
-  return `<div class="card"><h2>앞으로 일정 <span class="muted" style="font-weight:500;font-size:12px">지난달 ~ 4달 뒤 · 빨간 선 = 오늘</span></h2>
+  return `<div class="card"><h2>앞으로 일정 <span class="muted" style="font-weight:500;font-size:12px">지난 달 ~ 4달 뒤 · 빨간 선 = 오늘</span></h2>
     <div class="tlwrap"><div class="tl">
       <div class="tlrow tlhead"><div class="tllb"></div><div class="tltrack">${months.map(m => `<span class="tlm" style="left:${pct(m.toISOString().slice(0, 10))}%">${m.getUTCFullYear() !== new Date(T).getUTCFullYear() ? String(m.getUTCFullYear()).slice(2) + '년 ' : ''}${m.getUTCMonth() + 1}월</span>`).join('')}</div></div>
       ${rows}
@@ -2561,10 +2573,10 @@ function ceoKpi(st) {
   if (!K && !can('sales')) return '';
   const tile = (lb, v, unit, d, go = '') => `<button class="tile tbtn kpi" ${go}><span class="lb">${lb}</span><span class="v big${String(v).length > 9 ? ' long' : ''}">${v}<small>${unit}</small></span><span class="d">${d}</span></button>`;
   return `<div class="tiles kpis">
-    ${K ? tile(`${+K.last.slice(5, 7)}월 누적 매출 <span class="go">매출 ›</span>`, fmt(K.cur.s), '원', `${chg(K.ch)} <span class="muted">지난달 같은 기간(${md(K.pm1)} ~ ${md(K.pEnd)}) ${man(K.prev.s)}원</span>`, 'data-nav="sales"') : ''}
-    ${K ? tile(`${+K.last.slice(5, 7)}월 말 예상`, fmt(Math.round(K.fc / 1000) * 1000), '원', `<span class="muted">${K.n}일간 하루 평균 ${man(K.cur.s / K.n)}원 × ${K.dim}일${K.prevFull.s ? ` · 지난달 ${man(K.prevFull.s)}원` : ''}</span>`, 'data-nav="sales"') : ''}
+    ${K ? tile(`${+K.last.slice(5, 7)}월 누적 매출 <span class="go">매출 ›</span>`, fmt(K.cur.s), '원', `${chg(K.ch)} <span class="muted">지난 달 같은 기간(${md(K.pm1)} ~ ${md(K.pEnd)}) ${man(K.prev.s)}원</span>`, 'data-nav="sales"') : ''}
+    ${K ? tile(`${+K.last.slice(5, 7)}월말 예상`, fmt(Math.round(K.fc / 1000) * 1000), '원', `<span class="muted">${K.n}일간 하루 평균 ${man(K.cur.s / K.n)}원 × ${K.dim}일${K.prevFull.s ? ` · 지난 달 ${man(K.prevFull.s)}원` : ''}</span>`, 'data-nav="sales"') : ''}
     ${tile('재고 금액 <span class="go">상품 ›</span>', fmt(SV.t), '원', `<span class="muted">판매가 × 재고 (마이너스 제외)${SV.noPrice ? ` · 가격 없는 ${SV.noPrice}종 빠짐` : ''}</span>`, 'data-nav="products"')}
-  </div>${K ? `<div class="muted" style="font-size:12px;margin-top:-8px">토스포스 매출 ${md(K.last)}까지 · ${ss.map(shortName).join(', ')}${st.some(isWh) ? ' · 국대출판물류(물류창고)는 매출 합계에서 뺌' : ''} · 목표 설정이 없어 지난달과 비교합니다</div>` : ''}`;
+  </div>${K ? `<div class="muted" style="font-size:12px;margin-top:-8px">토스포스 매출 ${md(K.last)}까지 · ${ss.map(shortName).join(', ')}${st.some(isWh) ? ' · 국대출판물류(물류창고)는 매출 합계에서 뺌' : ''} · 목표 설정이 없어 지난 달과 비교합니다</div>` : ''}`;
 }
 // 매출: TOP5·BOTTOM5 (상품·IP) · 매장 순위 · 이번 주 vs 지난 주 한 줄
 function ceoSales(per, sum, stores, a, b) {
@@ -2727,7 +2739,7 @@ function unitDecision(b, compact) {
   const mo = +u.ym.slice(5);
   // 요약 타일
   const tiles = [
-    [`${mo}월 매출${b.monthly ? '' : ` · ${md(u.last)}까지`}`, `${man(u.cur)}원`, u.ch == null ? '지난달 자료 없음' : `${chg(u.ch)} 지난달 같은 기간 ${man(u.prevSame)}원 대비`],
+    [`${mo}월 매출${b.monthly ? '' : ` · ${md(u.last)}까지`}`, `${man(u.cur)}원`, u.ch == null ? '지난 달 자료 없음' : `${chg(u.ch)} 지난 달 같은 기간 ${man(u.prevSame)}원 대비`],
     [b.monthly ? '최근 3개월 평균' : `${mo}월 예상 (지금 속도)`, b.monthly ? (u.avg3 == null ? '-' : `${man(u.avg3)}원`) : `${man(u.fcast)}원`, u.avg3 == null ? '비교할 지난 달 없음' : `최근 ${'3'}개월 평균 ${man(u.avg3)}원 ${chg(pct(u.fcast, u.avg3))}`],
     ['목표 대비', u.goal ? `${Math.round(u.fcast / u.goal * 100)}%` : '목표 미입력', u.goal ? `목표 ${man(u.goal)}원 · ${u.fcast >= u.goal ? '달성 예상' : `${man(u.goal - u.fcast)}원 부족 예상`}` : '아래 입력칸에 월 목표를 넣으면 계산합니다'],
     ['예상 이익', u.profit == null ? '원가율 미입력' : `${man(u.profit)}원`, u.profit == null ? '원가율·인건비·임대료를 넣으면 계산합니다' : `매출 ${man(u.fcast)} − 원가 ${u.cr}% − 고정비 ${man(u.fixed)}`],
@@ -2736,11 +2748,11 @@ function unitDecision(b, compact) {
   if (u.cr == null) W.push(`<b>원가율</b>이 입력되지 않아 이익을 계산할 수 없습니다.`);
   if (!b.monthly && !u.c.labor && !u.c.rent) W.push(`<b>인건비·임대료</b>가 0원입니다. 실제 비용이 있으면 입력해 주세요.`);
   if (u.profit != null && u.fcast) { const mg = u.profit / u.fcast * 100; if (mg < 10) W.push(`이익률이 ${mg.toFixed(1)}%로 낮습니다${u.profit < 0 ? ' (적자 예상)' : ''}.`); }
-  if (u.ch != null && u.ch < -10) W.push(`매출이 지난달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% 줄었습니다.`);
+  if (u.ch != null && u.ch < -10) W.push(`매출이 지난 달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% 줄었습니다.`);
   if (u.goal && u.fcast < u.goal * 0.9) W.push(`지금 속도로는 목표의 ${Math.round(u.fcast / u.goal * 100)}%에 그칩니다.`);
   const stale = daysBetween(u.last, today()); if (stale > (b.monthly ? 40 : 3)) W.push(`마지막 자료가 ${md(u.last)}(${stale}일 전)입니다. 최신 자료를 올려 주세요.`);
   // 인사이트
-  if (u.ch != null) I.push(`${mo}월 매출이 지난달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% ${u.ch >= 0 ? '많습니다' : '적습니다'} (${man(u.prevSame)}원 → ${man(u.cur)}원).`);
+  if (u.ch != null) I.push(`${mo}월 매출이 지난 달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% ${u.ch >= 0 ? '많습니다' : '적습니다'} (${man(u.prevSame)}원 → ${man(u.cur)}원).`);
   if (!b.monthly) { const wl = weekdayLine(u.D, u.last); if (wl) I.push(wl); else I.push('<span class="muted">요일별 패턴을 보기엔 자료가 부족합니다(5개 요일 이상 필요).</span>');
     const r = Object.entries(u.D).filter(([d]) => d.slice(0, 7) === u.ym), pp = r.reduce((t, [, x]) => t + (x.p || 0), 0); if (pp) I.push(`${mo}월 건당 평균 ${man(u.cur / pp)}원 · ${fmt(pp)}건.`);
     I.push('<span class="muted">시간대별 매출은 지금 자료(일별 합계)에 없어 보여 주지 않습니다.</span>'); }
@@ -2762,7 +2774,7 @@ function decisionHome() {
   if (has.length) I.push(`<b>사업부 기여도</b> (${+ym.slice(5)}월): ${has.map(r => `<b class="bizname">${esc(r.u.b.name)}</b> ${Math.round(r.s / tot * 100)}%`).join(' · ')}`);
   if (has.length === 1 && tot) W.push(`매출의 100%가 <b class="bizname">${esc(has[0].u.b.name)}</b> 한 곳에서 나옵니다.`);
   else if (has[0] && has[0].s / tot > 0.8) W.push(`매출의 ${Math.round(has[0].s / tot * 100)}%가 <b class="bizname">${esc(has[0].u.b.name)}</b>에 몰려 있습니다.`);
-  for (const u of U) { if (u.ch != null) (u.ch < -10 ? W : I).push(`<b class="bizname">${esc(u.b.name)}</b> 지난달 같은 기간 대비 ${chg(u.ch)}`); }
+  for (const u of U) { if (u.ch != null) (u.ch < -10 ? W : I).push(`<b class="bizname">${esc(u.b.name)}</b> 지난 달 같은 기간 대비 ${chg(u.ch)}`); }
   const off = U.find(u => u.b.stores && u.last); if (off) { const o = offlineAnalysis(off.b.stores, off.last, off.cr); I.push(...o.I.slice(0, 3)); A.push(...o.A.slice(0, 3)); W.push(...o.W); }
   const miss = U.filter(u => !u.last).map(u => `<b class="bizname">${esc(u.b.name)}</b>`); if (miss.length) W.push(`자료가 없는 사업부: ${miss.join(', ')} → 사업부 매출 화면에서 입력해 주세요.`);
   const nocr = U.filter(u => u.last && u.cr == null).map(u => `<b class="bizname">${esc(u.b.name)}</b>`); if (nocr.length) W.push(`원가율 미입력: ${nocr.join(', ')} → 이익을 계산할 수 없습니다.`);
@@ -2770,7 +2782,7 @@ function decisionHome() {
   const ch = cmpN ? pct(R.filter(r => r.u.ym === ym && r.u.pmHas).reduce((t, r) => t + r.s, 0), prev) : null;
   const li = L => `<ul class="dl">${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
   return `<div class="card dec"><h2>대표 요약 · 오늘의 판단 <span class="r"><button class="btn sm" data-nav="biz">사업부별 분석 ›</button></span></h2>
-  <div class="tiles"><div class="tile"><span class="lb">${+ym.slice(5)}월 매출 합계</span><span class="v">${man(tot)}원</span><span class="d muted">${ch == null ? '지난달 비교 자료 없음' : `${chg(ch)} 지난달 같은 기간 대비`}</span></div>
+  <div class="tiles"><div class="tile"><span class="lb">${+ym.slice(5)}월 매출 합계</span><span class="v">${man(tot)}원</span><span class="d muted">${ch == null ? '지난 달 비교 자료 없음' : `${chg(ch)} 지난 달 같은 기간 대비`}</span></div>
   <div class="tile"><span class="lb">예상 이익 합계</span><span class="v">${P.length ? man(P.reduce((t, u) => t + u.profit, 0)) + '원' : '원가율 미입력'}</span><span class="d muted">${P.length ? `${P.length}개 사업부 기준 · 월말 예상` : '사업부별 원가율을 넣어 주세요'}</span></div>
   <div class="tile"><span class="lb">목표 대비</span><span class="v">${U.some(u => u.goal) ? Math.round(U.reduce((t, u) => t + (u.goal ? u.fcast : 0), 0) / U.reduce((t, u) => t + u.goal, 0) * 100) + '%' : '목표 미입력'}</span><span class="d muted">월말 예상 매출 ÷ 목표</span></div></div>
   <div class="dgrid"><div class="dbox"><h3>🔎 자동 인사이트</h3>${li(I)}</div><div class="dbox"><h3>✅ 추천 행동</h3>${li(A)}</div><div class="dbox${W.length ? ' warn' : ''}"><h3>⚠️ 경고</h3>${W.length ? li(W) : '<p class="muted">✔ 경고할 것이 없습니다</p>'}</div></div></div>`;
@@ -2836,7 +2848,7 @@ function homeView() {
       const m1 = last.slice(0, 8) + '01'; const posM = st.reduce((a, x) => { let t = 0; for (let d = m1; d <= last; d = addDays(d, 1)) { const r = dayRec(x, d); if (r) t += r.s; } return a + t; }, 0);
       const mEnd = addDays(addDays(m1, 40).slice(0, 8) + '01', -1); const ML = machAgg(st, m1, mEnd);
       const macM = ML.reduce((a, m) => a + m.s, 0), machLast = ML.reduce((a, m) => (m.last > a ? m.last : a), '');
-      salesBlock = `<button class="tile tbtn" data-nav="sales"><span class="lb">${+last.slice(5, 7)}월 총매출 <span class="go">매출 ›</span></span><span class="v big${String(fmt(posM + macM)).length > 9 ? ' long' : ''}">${fmt(posM + macM)}<small>원</small></span><span class="d muted">토스포스 ${md(last)}까지 ${man(posM)} + 기계 ${machLast ? md(machLast) + '까지 ' : ''}${man(macM)}</span></button>` + `<button class="tile tbtn" data-hday="${last}"><span class="lb">매출 · ${md(last)} <span class="go">상세 ›</span></span><span class="v big${String(fmt(s)).length>9?' long':''}">${fmt(s)}<small>원</small></span><span class="d ${ch == null ? 'muted' : ch >= 0 ? '' : ''}">${ch == null ? '지난주 같은 요일 자료 없음' : `${chg(ch)} 지난주 같은 요일 대비`} · ${fmt(p)}건</span></button>`;
+      salesBlock = `<button class="tile tbtn" data-nav="sales"><span class="lb">${+last.slice(5, 7)}월 총매출 <span class="go">매출 ›</span></span><span class="v big${String(fmt(posM + macM)).length > 9 ? ' long' : ''}">${fmt(posM + macM)}<small>원</small></span><span class="d muted">토스포스 ${md(last)}까지 ${man(posM)} + 기계 ${machLast ? md(machLast) + '까지 ' : ''}${man(macM)}</span></button>` + `<button class="tile tbtn" data-hday="${last}"><span class="lb">매출 · ${md(last)} <span class="go">상세 ›</span></span><span class="v big${String(fmt(s)).length>9?' long':''}">${fmt(s)}<small>원</small></span><span class="d ${ch == null ? 'muted' : ch >= 0 ? '' : ''}">${ch == null ? '지난 주 같은 요일 자료 없음' : `${chg(ch)} 지난 주 같은 요일 대비`} · ${fmt(p)}건</span></button>`;
     } }
   }
   const bizBlock = can('sales') && !stockFloor() ? bizCards() + decisionHome() : '';
@@ -3074,7 +3086,7 @@ function productsView() {
   return `${head(stockFloor() ? '현재 수량 확인' : '상품·재고', `${fmt(rows.length)}종 · ${pilot ? SHELF_IPS.join(' · ') + ' · ' : ''}${freshLine(st) || '이름·바코드·품번·IP로 찾기'}`, `<button class="btn" id="scanBtn">${ic('scan')} 카메라 스캔</button>${stockFloor() ? '' : '<button class="btn pri" id="stockDoc">재고 문서 출력</button>'}`)}
   ${pendingBarcodeCard()}
   ${canRegQty() ? `<div class="card"><h2>수량 등록</h2><p class="src">입고 예정과 실재고는 따로, 어떤 순서로든 등록할 수 있습니다. 현재 수량 화면에서도 실재고를 바로 넣을 수 있습니다.</p>${actPair('prPlanGo','prStockGo')}</div>` : ''}
-  ${upBatchCard(['현재 수량', '입고예정 등록', '실재고 입력', '실사'])}
+  ${upBatchCard(['현재 수량', '입고 예정 등록', '실재고 입력', '실사'])}
   ${oneSuwon ? dirPair() : ''}${freshTable(st, { sales: false })}
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
     ${pilot ? `<p class="src">지금은 ${esc(SHELF_IPS.join(' · '))}만 창고와 매대로 나눕니다. 실재고 = 창고 + 매대.</p><button class="btn" type="button" id="shelfAll">다른 IP 보기</button>` : (oneSuwon ? '<button class="btn" type="button" id="shelfAll">에반게리온 · 진격의 거인만</button>' : '')}
@@ -3266,7 +3278,7 @@ function exportStock(o) {
   const aoa = [[M.title], [`조건: ${M.cond}`], [`출력 ${M.made} · ${M.who}`], [], head, ...body, [], ['합계', `${rows.length}종`, '', '', '', ...(multi ? o.stores.map((s, i) => rows.reduce((a, r) => a + r.per[i], 0)) : []), tq, tm, '']];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = [{ wch: 18 }, { wch: 44 }, { wch: 16 }, { wch: 14 }, { wch: 10 }, ...(multi ? o.stores.map(() => ({ wch: 11 })) : []), { wch: 10 }, { wch: 14 }, { wch: 10 }];
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '재고현황');
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '재고 현황');
   XLSX.writeFile(wb, `재고현황_${M.stTxt.replace(/[\s,]+/g, '_')}_${o.ips.length === 1 ? o.ips[0].replace(/[\\/:*?"<>|\s]+/g, '') + '_' : ''}${o.date.replace(/-/g, '')}.xlsx`);
   toast(`엑셀로 받았습니다 · ${rows.length}종`);
 }
@@ -3385,7 +3397,7 @@ function readTable(rows, qtyPref) {
   return { rows: out, header: det.r + 1 };
 }
 async function fileRows(f) {
-  if (/\.(pdf)$/i.test(f.name)) throw new Error('PDF는 입력할 수 없습니다. 엑셀·구글시트 또는 화면 캡처 사진으로 올려 주세요.');
+  if (/\.(pdf)$/i.test(f.name)) throw new Error('PDF는 입력할 수 없습니다. 엑셀·구글 시트 또는 화면 캡처 사진으로 올려 주세요.');
   if (isImg(f)) throw new Error('사진은 입고 예정 등록에서 [사진·캡처로 올리기]로 올려 주세요.');
   const wb = await readBook(f);
   const best = bestSheet(wb);
@@ -3412,13 +3424,13 @@ async function readBestSheet(buf, mode, fileName) {
 }
 async function linkRows(url) { await needX();
   const m = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
-  if (!m) throw new Error('구글시트 링크가 아닙니다.');
+  if (!m) throw new Error('구글 시트 링크가 아닙니다.');
   if (S.mode === 'demo') throw new Error('미리보기 화면에서는 외부 링크를 열 수 없습니다. 실제 앱에서는 "링크가 있는 모든 사용자" 공유 시트를 바로 읽습니다.');
   const r = await fetch(`https://docs.google.com/spreadsheets/d/${m[1]}/export?format=xlsx`);
   if (!r.ok) throw new Error('시트를 열지 못했습니다. 공유를 "링크가 있는 모든 사용자 · 뷰어"로 바꿔 주세요.');
   const got = await readBestSheet(await r.arrayBuffer(), 'plan');
   if (!got) throw new Error('상품과 수량 칸이 있는 탭을 찾지 못했습니다.');
-  return { rows: got.rows, src: '구글시트 › ' + got.name, readLine: got.readLine, warns: got.warns };
+  return { rows: got.rows, src: '구글 시트 › ' + got.name, readLine: got.readLine, warns: got.warns };
 }
 /* ───────── 사진·캡처로 입고 예정 읽기 (Firebase AI Logic → 안 되면 기기 안 글자 읽기) ───────── */
 const IMG_RE = /\.(png|jpe?g|heic|heif|gif|webp|bmp)$/i;
@@ -3565,7 +3577,7 @@ async function downloadInboundXlsx(ib) {
   ws.getCell(1, 1).value = '입고번호';
   ws.getCell(1, 2).value = ib.id;
   ws.getRow(1).font = { bold: true };
-  ['상품코드', '바코드', '상품명', '예정수량', '실입고수량', '비고'].forEach((h, i) => paintCell(ws.getRow(2).getCell(i + 1), h, i < 4));
+  ['상품 코드', '바코드', '상품명', '예정 수량', '실입고 수량', '비고'].forEach((h, i) => paintCell(ws.getRow(2).getCell(i + 1), h, i < 4));
   (ib.items || []).forEach((it, n) => {
     const row = ws.getRow(n + 3);
     [it.pid || '', it.bc || it.code || '', it.name || '', it.plan || 0, '', ''].forEach((v, i) => {
@@ -3583,7 +3595,7 @@ async function downloadCountXlsx() {
   const st = S.stores[0];
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('실사');
-  ['상품코드', '바코드', '상품명', '전산재고', '실사수량'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 4));
+  ['상품 코드', '바코드', '상품명', '전산 재고', '실사 수량'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 4));
   S.products.filter(p => (S.stock[st] || {})[p.id] != null).forEach((p, n) => {
     const row = ws.getRow(n + 2);
     [p.id, p.barcode || '', p.name, stockOf(st, p.id), ''].forEach((v, i) => {
@@ -3601,7 +3613,7 @@ async function downloadPullXlsx() {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('매대');
   const back = (S.ui.pull || {}).dir === 'toRoom';
-  [ '상품코드', '바코드', '상품명', back ? '매대' : '창고', back ? '되돌릴수량' : '꺼낼수량' ].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 4));
+  [ '상품 코드', '바코드', '상품명', back ? '매대' : '창고', back ? '되돌릴 수량' : '꺼낼 수량' ].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 4));
   S.products.filter(onShelf).forEach((p, n) => {
     const row = ws.getRow(n + 2);
     [p.id, p.barcode || '', p.name, back ? shelfOf('suwon', p.id) : roomOf('suwon', p.id), ''].forEach((v, i) => {
@@ -3785,7 +3797,7 @@ async function downloadShipXlsx() {
   const ExcelJS = await sheetBook();
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('출고');
-  ['상품코드', '바코드', '상품명', '창고', '매대', '실재고', '출고수량'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 6));
+  ['상품 코드', '바코드', '상품명', '창고', '매대', '실재고', '출고 수량'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 6));
   S.products.filter(p => (S.stock.suwon || {})[p.id] != null).forEach((p, n) => {
     const row = ws.getRow(n + 2);
     const cab = onShelf(p) ? shelfOf('suwon', p.id) : 0;
@@ -3823,7 +3835,7 @@ function ibNewView() {
     ${f.err ? warnNote(esc(f.err)) : ''}
     ${P.length ? `<p class="cntwhy">상품 ${P.length}종${f.readLine ? ' · ' + esc(f.readLine) : ''}</p><div class="glist">${P.map(r => ibCard(r.pid && S.P[r.pid] ? S.P[r.pid].name : r.name, r.bc || '', `<span>예정 ${fmt(r.qty)}</span>`, !r.pid)).join('')}</div>` : '<p class="src">엑셀을 올리거나 위에서 직접 입력하세요. 바코드가 없어도 등록됩니다.</p>'}
     ${pasteZone('ibPaste')}
-    ${upBatchCard(['입고 확인', '입고예정 등록'])}
+    ${upBatchCard(['입고 확인', '입고 예정 등록'])}
   </div>
   ${P.length ? `<div class="cntregbar"><p class="cntwhy">상품 ${P.length}종</p><button class="btn pri" data-act="ibCreate">입고 예정 등록</button></div>` : ''}`;
 }
@@ -3839,8 +3851,8 @@ function ibDetailView(ib) {
     const diff = d == null ? '—' : (d > 0 ? '+' : '') + fmt(d);
     return `<div class="ibrow${bad ? ' bad' : ''}${S.ui.scanHit && (S.ui.scanHit === x.pid || S.ui.scanHit === x.bc) ? ' scanflash' : ''}" id="ibrow-${i}">
       <div class="nm"><input class="inp" data-ibname="${i}" value="${esc(x.name || '')}" aria-label="상품명" placeholder="상품명">${x.opt != null || !done ? `<input class="inp" data-ibopt="${i}" value="${esc(x.opt || '')}" aria-label="옵션명" placeholder="옵션명" style="margin-top:4px">` : (x.opt ? ' · ' + esc(x.opt) : '')}<div class="code">${esc(x.code || x.bc || '')}</div><button type="button" class="btn danger" data-ibitemdel="${i}" style="margin-top:6px">삭제</button></div>
-      <div><span class="iblbl">예정수량</span><b>${fmt(x.plan || 0)}</b></div>
-      <div><span class="iblbl">실입고수량</span>${done ? `<b>${x.actual == null ? '—' : fmt(x.actual)}</b>` : `<input class="inp" inputmode="numeric" data-ibq="${i}" value="${x.actual == null ? '' : x.actual}" aria-label="${esc(x.name)} 실입고수량" placeholder="수량">`}</div>
+      <div><span class="iblbl">예정 수량</span><b>${fmt(x.plan || 0)}</b></div>
+      <div><span class="iblbl">실입고 수량</span>${done ? `<b>${x.actual == null ? '—' : fmt(x.actual)}</b>` : `<input class="inp" inputmode="numeric" data-ibq="${i}" value="${x.actual == null ? '' : x.actual}" aria-label="${esc(x.name)} 실입고 수량" placeholder="수량">`}</div>
       <div><span class="iblbl">차이</span><b class="ibdiff" data-ibdiff>${diff}</b>${x.pid ? planVsOnhand(x.plan, stockOf(ib.store || S.stores[0], x.pid)) : ''}</div>
       <div class="note"><span class="iblbl">비고</span>${done ? `<span>${esc(x.note || '')}</span>` : `<input class="inp" data-ibnote="${i}" value="${esc(x.note || '')}" aria-label="${esc(x.name)} 비고" placeholder="${bad ? '차이 이유를 적어 주세요' : '비고'}">`}</div>
     </div>`;
@@ -3853,7 +3865,7 @@ function ibDetailView(ib) {
     ${done && ib.result ? `<p class="cntwhy">${esc(ib.result)}</p>` : `<p class="src">올린 표의 실입고와 비고를 채운 뒤 확정합니다. 차이가 있는 줄은 붉게 표시됩니다.</p>`}
     ${S.ui.ibMsg ? `<p class="src${S.ui.ibMsg.bad ? ' bad' : ''}">${esc(S.ui.ibMsg.t)}</p>` : ''}
     <div class="ibsheet">
-      <div class="ibhd"><span>상품</span><span>예정수량</span><span>실입고수량</span><span>차이</span><span>비고</span></div>
+      <div class="ibhd"><span>상품</span><span>예정 수량</span><span>실입고 수량</span><span>차이</span><span>비고</span></div>
       ${rows.map(row).join('') || '<p class="src">상품이 없습니다.</p>'}
     </div>
     ${miss.length ? `<h3>맞추지 못한 줄</h3><div class="glist">${miss.map(r => `<div class="grow"><b>${esc(r.name || '이름 없음')}</b><div class="code">${esc(r.code || r.bc || '')} · ${fmt(r.actual)}</div></div>`).join('')}</div>` : ''}
@@ -3956,7 +3968,7 @@ async function ibCreate() {
     ...createdPids.map(id => ({ type: 'product', key: 'p:' + id, pid: id, op: 'add', label: (S.P[id] || {}).name, file: f.src })),
     ...popFx
   ];
-  recordUpBatch({ menu: '입고예정 등록', kind: '입고예정 등록', file: f.src || '직접 입력', rows: (f.parsed || []).length, warns, effects, inboundId: ib.id, createdPids });
+  recordUpBatch({ menu: '입고 예정 등록', kind: '입고 예정 등록', file: f.src || '직접 입력', rows: (f.parsed || []).length, warns, effects, inboundId: ib.id, createdPids });
   S.ui.ibForm = null; S.ui.ib = ib.id; persistDemoState();
   toast(`입고 예정 ${ib.items.length}종을 등록했습니다` + (warns.length ? ` · 경고 ${warns.length}` : ''));
 }
@@ -4083,7 +4095,7 @@ async function ibConfirm(ib) {
   ib.status = 'received'; ib.receivedAt = today(); ib.receivedBy = S.user.name; ib.receivedCo = userCo(S.user);
   ib.result = `${moves.length}종 반영 · 새 상품 ${made}종`;
   if (DB.saveInbound) await DB.saveInbound(ib);
-  logUp({ button: ib.kind === 'collab' ? '콜라보 IP상품' : '입고', file: ib.actSrc || ib.src || '', action: '확정', note: ib.result });
+  logUp({ button: ib.kind === 'collab' ? '콜라보 IP 상품' : '입고', file: ib.actSrc || ib.src || '', action: '확정', note: ib.result });
   toast(`입고 확정: ${ib.result}`);
 }
 
@@ -4172,7 +4184,7 @@ function importBox() {
   return `<div class="drop" id="drop"><div style="font-weight:700">엑셀·CSV 파일을 끌어 놓거나 고르세요</div>
     <div class="muted" style="font-size:13px;margin:4px 0 10px">품번·바코드·상품명·수량 칸을 자동으로 찾습니다. PDF·사진은 입력할 수 없습니다. 샘플 양식을 받아 적어 올리셔도 됩니다.</div>
     <div class="actpair xlpair"><button class="btn pri" id="fileBtn">파일 고르기</button><button type="button" class="btn" id="fileBtnSample" data-sample="entry">샘플 양식 받기</button></div></div>
-  <div class="row"><input class="inp" id="linkIn" placeholder="구글시트 링크 붙여넣기 (링크가 있는 모든 사용자 보기 권한)" style="flex:1;min-width:220px"><button class="btn" id="linkGo">링크 열기</button></div>`;
+  <div class="row"><input class="inp" id="linkIn" placeholder="구글 시트 링크 붙여넣기 (링크가 있는 모든 사용자 보기 권한)" style="flex:1;min-width:220px"><button class="btn" id="linkGo">링크 열기</button></div>`;
 }
 const HDR = {
   sku: ['sku', '품번', '상품코드', '코드', '품목코드', '상품번호'],
@@ -4239,7 +4251,7 @@ function importPreview() {
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" id="impCancel">취소</button><button class="btn pri" id="impUse">${R.filter(r => !(r.dup && im.dupMode === 'first')).length}줄을 ${esc(S.ui.entry.type)} 목록에 담기</button></div></div>`;
 }
 async function readFile(f) {
-  if (/\.(pdf|png|jpe?g|heic|gif|webp)$/i.test(f.name)) { S.ui.imp = { src: f.name, err: 'PDF·사진은 입력할 수 없습니다. 엑셀이나 구글시트로 받아 주세요.' }; render(); return; }
+  if (/\.(pdf|png|jpe?g|heic|gif|webp)$/i.test(f.name)) { S.ui.imp = { src: f.name, err: 'PDF·사진은 입력할 수 없습니다. 엑셀이나 구글 시트로 받아 주세요.' }; render(); return; }
   const wb = await readBook(f);
   const best = bestSheet(wb);
   importRows(best ? best.rows : [], `${f.name}${best && wb.SheetNames.length > 1 ? ' › ' + best.n : ''}`);
@@ -4247,14 +4259,14 @@ async function readFile(f) {
 }
 async function readLink(url) { await needX();
   const m = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/); const g = url.match(/[#&?]gid=(\d+)/);
-  if (!m) { S.ui.imp = { src: '링크', err: '구글시트 링크가 아닙니다. 주소에 /spreadsheets/d/ 가 들어 있어야 합니다.' }; render(); return; }
+  if (!m) { S.ui.imp = { src: '링크', err: '구글 시트 링크가 아닙니다. 주소에 /spreadsheets/d/ 가 들어 있어야 합니다.' }; render(); return; }
   const csvUrl = `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv${g ? '&gid=' + g[1] : ''}`;
   try {
     const r = await fetch(csvUrl); if (!r.ok) throw new Error(r.status);
     const text = await r.text(); const wb = XLSX.read(text, { type: 'string' });
-    importRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }), '구글시트');
+    importRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }), '구글 시트');
   } catch (err) {
-    S.ui.imp = { src: '구글시트', err: S.mode === 'demo' ? '미리보기 화면에서는 외부 링크를 열 수 없습니다. 실제 앱에서는 "링크가 있는 모든 사용자" 공유 시트를 바로 읽습니다.' : '시트를 열지 못했습니다. 공유 설정을 "링크가 있는 모든 사용자 · 뷰어"로 바꿔 주세요.' };
+    S.ui.imp = { src: '구글 시트', err: S.mode === 'demo' ? '미리보기 화면에서는 외부 링크를 열 수 없습니다. 실제 앱에서는 "링크가 있는 모든 사용자" 공유 시트를 바로 읽습니다.' : '시트를 열지 못했습니다. 공유 설정을 "링크가 있는 모든 사용자 · 뷰어"로 바꿔 주세요.' };
   }
   render();
 }
@@ -5206,8 +5218,8 @@ function firstSalesDate(stores) {
 // 최근 7일·14일 = 오늘 포함 N일. 최근 1개월·3개월 = 같은 날짜만큼 이전(그달에 그 날이 없으면 그달 마지막 날) ~ 오늘. 올해 = 1월 1일 ~ 오늘.
 // 최근 올린 날·최근 자료 달·전체는 올려 둔 매출 날짜로 매번 다시 계산합니다. 이름은 저장하고, 날짜 숫자는 저장하지 않습니다.
 const SALES_PRESETS = [
-  { id: 'thisMonth', t: '이번달' }, { id: 'today', t: '오늘' }, { id: 'thisWeek', t: '이번주' }, { id: 'd7', t: '최근 7일' },
-  { id: 'd14', t: '최근 14일' }, { id: 'prevWeek', t: '지난주' }, { id: 'm1', t: '최근 1개월' }, { id: 'prevMonth', t: '지난달' },
+  { id: 'thisMonth', t: '이번 달' }, { id: 'today', t: '오늘' }, { id: 'thisWeek', t: '이번 주' }, { id: 'd7', t: '최근 7일' },
+  { id: 'd14', t: '최근 14일' }, { id: 'prevWeek', t: '지난 주' }, { id: 'm1', t: '최근 1개월' }, { id: 'prevMonth', t: '지난 달' },
   { id: 'm3', t: '최근 3개월' }, { id: 'year', t: '올해' }, { id: 'lastDay', t: '최근 올린 날' }, { id: 'lastMonth', t: '최근 자료 달' }, { id: 'all', t: '전체' },
 ];
 function salesPresetRange(id, now) {
@@ -5293,19 +5305,19 @@ const addMonths = (d, n) => { const [y, m, dd] = d.split('-').map(Number); const
 function cmpRange(a, b, mode = 'auto') {
   const len = daysBetween(a, b) + 1;
   if (mode === 'auto') mode = len === 1 ? 'week' : a.slice(8) === '01' ? 'month' : 'prev';
-  if (mode === 'week') return { pa: addDays(a, -7), pb: addDays(b, -7), mode, label: len === 1 ? `지난주 같은 요일 · ${md(addDays(a, -7))}` : `1주 전 (${md(addDays(a, -7))} ~ ${md(addDays(b, -7))})` };
-  if (mode === 'month') { const pa = addMonths(a, -1); let pb = addMonths(b, -1); if (b.slice(8) >= '28' && b === addDays(addMonths(b.slice(0, 8) + '01', 1), -1)) pb = addDays(a.slice(0, 8) + '01', -1); return { pa, pb, mode, label: `지난달 같은 날짜 (${md(pa)} ~ ${md(pb)})` }; }
+  if (mode === 'week') return { pa: addDays(a, -7), pb: addDays(b, -7), mode, label: len === 1 ? `지난 주 같은 요일 · ${md(addDays(a, -7))}` : `1주 전 (${md(addDays(a, -7))} ~ ${md(addDays(b, -7))})` };
+  if (mode === 'month') { const pa = addMonths(a, -1); let pb = addMonths(b, -1); if (b.slice(8) >= '28' && b === addDays(addMonths(b.slice(0, 8) + '01', 1), -1)) pb = addDays(a.slice(0, 8) + '01', -1); return { pa, pb, mode, label: `지난 달 같은 날짜 (${md(pa)} ~ ${md(pb)})` }; }
   if (mode === 'year') { const pa = addMonths(a, -12), pb = addMonths(b, -12); return { pa, pb, mode, label: `작년 같은 날짜 (${pa.slice(2, 4)}.${md(pa)} ~ ${md(pb)})` }; }
   return { pa: addDays(a, -len), pb: addDays(a, -1), mode: 'prev', label: `바로 앞 ${len}일 (${md(addDays(a, -len))} ~ ${md(addDays(a, -1))})` };
 }
-const CMP_M = { s: ['매출', '원'], p: ['결제건수', '건'], t: ['객단가', '원'], q: ['판매수량', '개'] };
+const CMP_M = { s: ['매출', '원'], p: ['결제 건수', '건'], t: ['객단가', '원'], q: ['판매 수량', '개'] };
 function cmpDrawer() {
   const c = S.ui.cmp; const { a, b, stores } = c; const r = cmpRange(a, b, c.mode);
   const days = (x, y) => { const L = []; for (let d = x; d <= y; d = addDays(d, 1)) { const o = { d, s: 0, p: 0, q: 0, has: false }; for (const st of stores) { const v = dayRec(st, d); if (v) { o.s += v.s; o.p += v.p; o.q += v.q; o.has = true; } } o.t = o.p ? o.s / o.p : 0; L.push(o); } return L; };
   const C = days(a, b), P = days(r.pa, r.pb);
   const sumOf = L => { const o = L.reduce((x, v) => ({ s: x.s + v.s, p: x.p + v.p, q: x.q + v.q }), { s: 0, p: 0, q: 0 }); o.t = o.p ? o.s / o.p : 0; o.n = L.filter(v => v.has).length; return o; };
   const cs = sumOf(C), ps = sumOf(P), m = c.metric, [mt, mu] = CMP_M[m];
-  const modes = [['auto', '추천'], ['prev', '바로 앞 기간'], ['month', '지난달 같은 날짜'], ['year', '작년 같은 날짜']];
+  const modes = [['auto', '추천'], ['prev', '바로 앞 기간'], ['month', '지난 달 같은 날짜'], ['year', '작년 같은 날짜']];
   // 두 기간을 겹쳐 그리는 그래프 (이번 = 빨강, 비교 = 회색)
   const n = Math.max(C.length, P.length), W = 640, H = 170, L = 8, R = 8, T = 24, B = 24;
   const mx = Math.max(1, ...C.map(v => v[m]), ...P.map(v => v[m]));
@@ -5564,9 +5576,9 @@ function salesView() {
   ${noData.length && !noSales ? `<div class="note">${noData.map(s => esc(storeName(s))).join(', ')} — 이 기간 매출 자료가 없습니다. [토스포스 파일 올리기]로 넣어 주세요.</div>` : ''}
   <div class="tiles">
     <button class="tile tbtn" data-cmp="s"><span class="lb">토스포스 매출${multi ? ` · 합산 ${sum.length}곳` : ''}<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.s)).length>9?' long':''}">${fmt(cur.s)}<small>원</small></span><span class="d">${ch == null ? '<span class="muted">이전 기간 자료 없음</span>' : `${chg(ch)} <span class="muted">${cmpLabel}</span>`}</span></button>
-    <button class="tile tbtn" data-cmp="p"><span class="lb">결제건수<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.p)).length>9?' long':''}">${fmt(cur.p)}<small>건</small></span><span class="d">${chg(pct(cur.p, pre.p))} <span class="muted">이전 ${fmt(pre.p)}건</span></span></button>
+    <button class="tile tbtn" data-cmp="p"><span class="lb">결제 건수<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.p)).length>9?' long':''}">${fmt(cur.p)}<small>건</small></span><span class="d">${chg(pct(cur.p, pre.p))} <span class="muted">이전 ${fmt(pre.p)}건</span></span></button>
     <button class="tile tbtn" data-cmp="t"><span class="lb">객단가<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.p ? cur.s / cur.p : 0)).length>9?' long':''}">${fmt(cur.p ? cur.s / cur.p : 0)}<small>원</small></span><span class="d">${chg(pct(cur.p ? cur.s / cur.p : 0, pre.p ? pre.s / pre.p : 0))} <span class="muted">이전 ${fmt(pre.p ? pre.s / pre.p : 0)}원</span></span></button>
-    <button class="tile tbtn" data-cmp="q"><span class="lb">판매수량<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.q)).length>9?' long':''}">${fmt(cur.q)}<small>개</small></span><span class="d">${chg(pct(cur.q, pre.q))} <span class="muted">이전 ${fmt(pre.q)}개</span></span></button>
+    <button class="tile tbtn" data-cmp="q"><span class="lb">판매 수량<span class="go">비교 ›</span></span><span class="v big${String(fmt(cur.q)).length>9?' long':''}">${fmt(cur.q)}<small>개</small></span><span class="d">${chg(pct(cur.q, pre.q))} <span class="muted">이전 ${fmt(pre.q)}개</span></span></button>
   </div>
   ${basisLine}
   <div class="muted" style="font-size:12px;margin-top:-6px">비교 기간: ${esc(cr.label)} · 칸을 누르면 두 기간을 날짜별로 비교합니다</div>
@@ -5581,7 +5593,7 @@ function salesView() {
 function storeCompare(per, sum, stores) {
   const tot = sum.reduce((a, s) => a + per[s].s, 0); const mx = Math.max(1, ...stores.map(s => per[s].s));
   return `<div class="card"><h2>매장별 매출 <span class="r">합산 = 체크한 매장만</span></h2>
-  <div class="tw"><table><thead><tr><th>매장</th><th class="n">매출</th><th class="n hide-s">결제건수</th><th class="n hide-s">객단가</th><th class="n">비중</th><th style="width:30%" class="hide-s"></th></tr></thead><tbody>
+  <div class="tw"><table><thead><tr><th>매장</th><th class="n">매출</th><th class="n hide-s">결제 건수</th><th class="n hide-s">객단가</th><th class="n">비중</th><th style="width:30%" class="hide-s"></th></tr></thead><tbody>
   ${stores.map(s => { const o = per[s]; return `<tr><td class="nowrap"><span class="dot" style="background:${storeColor(s)};display:inline-block;margin-right:6px"></span>${esc(storeName(s))}${sum.includes(s) ? '' : ' <span class="pill p-mute">합산 제외</span>'}</td><td class="n" style="font-weight:700">${fmt(o.s)}</td><td class="n hide-s">${fmt(o.p)}</td><td class="n hide-s">${fmt(o.p ? o.s / o.p : 0)}</td><td class="n">${sum.includes(s) && tot ? (o.s / tot * 100).toFixed(1) + '%' : '-'}</td><td class="hide-s"><div class="hb" style="grid-template-columns:1fr"><div class="tr"><i style="width:${o.s / mx * 100}%;background:${storeColor(s)}"></i></div></div></td></tr>`; }).join('')}
   <tr class="tot"><td>합산 (${sum.length}곳)</td><td class="n">${fmt(tot)}</td><td class="n hide-s">${fmt(sum.reduce((a, s) => a + per[s].p, 0))}</td><td class="n hide-s">${fmt(sum.reduce((a, s) => a + per[s].p, 0) ? tot / sum.reduce((a, s) => a + per[s].p, 0) : 0)}</td><td class="n">100%</td><td class="hide-s"></td></tr></tbody></table></div></div>`;
 }
@@ -5729,7 +5741,7 @@ async function commitPopIn(el) {
   const p = popById(pid); if (!p) return;
   const copy = JSON.parse(JSON.stringify(p));
   const row = (copy.items || []).find(x => x.id === iid); if (!row) return;
-  const label = { limit: '구매제한', qty: '확정수량', dp: 'DP', price: '가격', name: '상품명', opt: '옵션명' }[field] || (String(field || '').startsWith('opt:') ? '옵션명' : field);
+  const label = { limit: '구매 제한', qty: '확정 수량', dp: 'DP', price: '가격', name: '상품명', opt: '옵션명' }[field] || (String(field || '').startsWith('opt:') ? '옵션명' : field);
   let next;
   if (field === 'qty' || field === 'dp' || field === 'price') {
     next = popNumOrEmpty(el.value);
@@ -5763,16 +5775,16 @@ function popDday(start) {
 function popupHub() {
   const list = popupDocs();
   const admin = popAdmin();
-  return `${head('팝업 상품리스트', '팝업 시작 전에 상품·가격·구매제한·확정수량을 미리 봅니다')}
+  return `${head('팝업 상품 리스트', '팝업 시작 전에 상품·가격·구매 제한·확정 수량을 미리 봅니다')}
   ${canRegQty() ? `<div class="card"><h2>수량 등록</h2><p class="src">입고 예정과 실재고는 따로, 어떤 순서로든 등록할 수 있습니다. 둘 다 있으면 차이를 보여 줍니다.</p>${actPair('popPlanBtn','popStockBtn')}</div>` : ''}
   <div class="card"><h2>입고 일정</h2><p class="src">날짜별 입고 예정과 화물·택배 시간을 크게 봅니다. 엑셀의 물류 일정 탭을 올리면 됩니다.</p><button type="button" class="btn pri ibs-go" id="ibsGo">입고 일정 보기</button></div>
-  ${upBatchCard(['팝업 상품리스트', '입고예정 등록', '실재고 입력'])}
+  ${upBatchCard(['팝업 상품 리스트', '입고 예정 등록', '실재고 입력'])}
   <div class="hubgrid">${list.map(p => { const s = popSums(p); return `<article class="hubcard"><div class="hub-kicker">${esc(p.stores || '')}</div><h2>${esc(p.name)}</h2><p class="hub-meta">${esc(p.start || '')} ~ ${esc(p.end || '')}</p><ul class="hub-sum"><li>판매 ${s.saleN}종 · ${popSumText(s.saleQ, s.sale, 'qty')} · DP ${popSumText(s.saleD, s.sale, 'dp')}</li>${s.tokN ? `<li>특전 ${s.tokN}종 · ${popSumText(s.tokQ, s.tok, 'qty')} · DP ${popSumText(s.tokD, s.tok, 'dp')}</li>` : ''}</ul><button type="button" class="btn pri" data-pop="${esc(p.id)}">상품 보기</button></article>`; }).join('') || '<p class="src">등록된 팝업이 없습니다.</p>'}</div>
   <div class="card"><h2>상품 목록 엑셀</h2><p class="src">샘플 양식을 받아 칸에 적은 뒤 올리시면 됩니다. 열 이름이 조금 달라도 찾습니다.</p><div class="actpair xlpair">${admin ? '<button type="button" class="btn pri" id="popFile">엑셀 올리기</button>' : '<span></span>'}<button type="button" class="btn" id="popFileSample" data-sample="popup">샘플 양식 받기</button></div></div>`;
 }
 function popupDetail() {
   const p = popById(S.ui.popId);
-  if (!p) return `${head('팝업 상품리스트', '')}<p class="src">이 팝업을 찾지 못했습니다.</p><button class="btn" id="popBack">목록으로</button>`;
+  if (!p) return `${head('팝업 상품 리스트', '')}<p class="src">이 팝업을 찾지 못했습니다.</p><button class="btn" id="popBack">목록으로</button>`;
   const s = popSums(p);
   const f = S.ui.popFilter || 'all';
   const items = (p.items || []).filter(it => f === 'sale' ? it.kind !== '특전' : f === 'tok' ? it.kind === '특전' : f === 'rand' ? it.random : true);
@@ -5794,12 +5806,12 @@ function popupDetail() {
     const nameCell = admin ? cell('name', '상품명', esc(it.name)) : `<div class="pc-name">${esc(it.name)} ${kindBadge} ${badge}</div>`;
     const optCells = admin && nOpt ? `<div class="pc-meta">${opts.map((o, i) => cell('opt:' + i, '옵션명', esc(o.name))).join('')}</div>` : (it.opt && admin ? `<div class="pc-meta">${cell('opt', '옵션명', esc(it.opt))}</div>` : '');
     const del = admin ? `<button type="button" class="btn danger" data-popidel="${esc(p.id + '|' + it.id)}" style="margin-top:8px">상품 삭제</button>` : '';
-    return `<article class="pcard"><div class="pc-img">${shot}</div><div class="pc-body">${nameCell}${admin ? ` ${kindBadge} ${badge}` : ''}<div class="pc-price">${price} <span class="muted" style="font-weight:500;font-size:12px">VAT 포함</span></div>${optCells}<div class="pc-meta">${cell('limit', '구매제한', `${esc(it.limit || '미정')}${it.limitNote ? `<div class="pc-note">${esc(it.limitNote)}</div>` : ''}`)}${cell('qty', '확정수량', popQtyText(it.qty) || '입력')}${cell('dp', 'DP', popQtyText(it.dp) || '입력')}</div>${planVsOnhand(it.qty, onhandOfPopItem(it))}${it.memo ? `<div class="pc-note">${esc(it.memo)}</div>` : ''}${del}</div></article>`;
+    return `<article class="pcard"><div class="pc-img">${shot}</div><div class="pc-body">${nameCell}${admin ? ` ${kindBadge} ${badge}` : ''}<div class="pc-price">${price} <span class="muted" style="font-weight:500;font-size:12px">VAT 포함</span></div>${optCells}<div class="pc-meta">${cell('limit', '구매 제한', `${esc(it.limit || '미정')}${it.limitNote ? `<div class="pc-note">${esc(it.limitNote)}</div>` : ''}`)}${cell('qty', '확정 수량', popQtyText(it.qty) || '입력')}${cell('dp', 'DP', popQtyText(it.dp) || '입력')}</div>${planVsOnhand(it.qty, onhandOfPopItem(it))}${it.memo ? `<div class="pc-note">${esc(it.memo)}</div>` : ''}${del}</div></article>`;
   };
   return `${head(p.name, `${esc(p.start || '')} ~ ${esc(p.end || '')} · ${esc(p.stores || '')} · 입고 예정과 실재고를 따로 등록합니다`, '<button type="button" class="btn" id="popBack">목록으로</button>')}
   <div class="note-strip"><b>${popDday(p.start)}</b> · ${esc(today())} 기준${p.note ? ' · ' + esc(p.note) : ''}</div>
   ${canRegQty() ? `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('popPlanBtn','popStockBtn')}</div>` : ''}
-  ${upBatchCard(['팝업 상품리스트', '입고예정 등록', '실재고 입력'])}
+  ${upBatchCard(['팝업 상품 리스트', '입고 예정 등록', '실재고 입력'])}
   <div class="sumgrid"><div class="card sumc"><div class="lb">판매 상품 ${s.saleN}종</div><div class="big">${popSumText(s.saleQ, s.sale, 'qty')}</div><div class="muted">DP ${popSumText(s.saleD, s.sale, 'dp')}</div></div><div class="card sumc"><div class="lb">특전 ${s.tokN}종</div><div class="big">${popSumText(s.tokQ, s.tok, 'qty')}</div><div class="muted">DP ${popSumText(s.tokD, s.tok, 'dp')}</div></div><div class="card sumc"><div class="lb">합계</div><div class="big">${popSumText(s.allQ, s.items, 'qty')}</div><div class="muted">DP ${popSumText(s.allD, s.items, 'dp')} · 실입고 전</div></div></div>
   <div class="card"><div class="fl">상품 구분</div><div class="fchips">${chips.map(([id, t]) => `<button type="button" class="fchip ${f === id ? 'on' : ''}" data-popf="${id}">${t}</button>`).join('')}</div><p class="src">보이는 상품 ${items.length}종</p></div>
   <div class="pgrid">${items.map(card).join('')}</div>
@@ -5829,7 +5841,7 @@ function popZoomLayer() {
   const nav = many ? '<button type="button" class="popzoom-nav prev" data-popopt="prev" aria-label="이전 옵션">‹</button><button type="button" class="popzoom-nav next" data-popopt="next" aria-label="다음 옵션">›</button>' : '';
   const optLine = many ? `<div class="popzoom-opt">${esc(slide.name)} · ${i + 1}/${n}</div>` : '';
   const thumbs = many ? `<div class="popzoom-thumbs">${slides.map((s, k) => `<button type="button" class="popzoom-thumb${k === i ? ' on' : ''}" data-popopt="${k}" aria-label="${esc(s.name)}">${popImageBlank(s.image) ? '<span>사진 없음</span>' : `<img src="${esc(s.image)}" alt="">`}</button>`).join('')}</div>` : '';
-  return `<div class="popzoom" id="popZoom" role="dialog" aria-modal="true" aria-label="${esc(it.name)} 크게 보기"><div class="popzoom-bar"><button type="button" class="popzoom-x" id="popZoomX" aria-label="닫기">×</button></div><div class="popzoom-stage">${nav}${pic}</div><div class="popzoom-cap">${optLine}<b>${esc(it.name)}</b><div class="popzoom-price">${price} <span>VAT 포함</span></div><div>확정수량 ${popQtyText(it.qty) || '—'}</div></div>${thumbs}</div>`;
+  return `<div class="popzoom" id="popZoom" role="dialog" aria-modal="true" aria-label="${esc(it.name)} 크게 보기"><div class="popzoom-bar"><button type="button" class="popzoom-x" id="popZoomX" aria-label="닫기">×</button></div><div class="popzoom-stage">${nav}${pic}</div><div class="popzoom-cap">${optLine}<b>${esc(it.name)}</b><div class="popzoom-price">${price} <span>VAT 포함</span></div><div>확정 수량 ${popQtyText(it.qty) || '—'}</div></div>${thumbs}</div>`;
 }
 function popOptGo(which) {
   const p = popById(S.ui.popId);
@@ -6052,7 +6064,7 @@ async function popApplyRows(rows, src, ambRows) {
   if (DB.savePopupProduct) for (const p of S.popLive) { try { await DB.savePopupProduct(p); } catch (e) { toast('서버에 저장하지 못했습니다'); break; } }
   const pics = rows.filter(r => r.embedded).length;
   const amb = ambRows && ambRows.length ? ` · 그림이 겹쳐 빼 둔 행 ${ambRows.join(', ')}` : '';
-  recordUpBatch({ menu: '팝업 상품리스트', kind: '입고예정 등록', file: src || '시트', rows: (rows || []).length, warns: ambRows && ambRows.length ? ['그림이 겹친 행을 빼 둠'] : [], effects: (rows || []).map((r, i) => ({ type: 'popup', key: 'poprow:' + i + ':' + (r.name || ''), label: r.name || ('행 ' + (i + 1)), after: r.qty, file: src })) });
+  recordUpBatch({ menu: '팝업 상품 리스트', kind: '입고 예정 등록', file: src || '시트', rows: (rows || []).length, warns: ambRows && ambRows.length ? ['그림이 겹친 행을 빼 둠'] : [], effects: (rows || []).map((r, i) => ({ type: 'popup', key: 'poprow:' + i + ':' + (r.name || ''), label: r.name || ('행 ' + (i + 1)), after: r.qty, file: src })) });
   persistDemoState();
   toast(`${n}줄을 반영했습니다${pics ? ` · 그림 ${pics}개` : ''}${amb}`);
   render();
@@ -6613,8 +6625,8 @@ function closeWords(R) {
     if (tot) good.push(`<b>${esc(best.b.name)}</b>${josa(best.b.name, '이', '가')} 자료가 있는 매출의 ${Math.round(best.sales / tot * 100)}%입니다 (${fmt(best.sales)}원).`);
   }
   for (const u of named) {
-    if (u.prev != null && u.sales > u.prev) good.push(`<b>${esc(u.b.name)}</b> 매출이 지난달 ${fmt(u.prev)}원보다 ${fmt(u.sales - u.prev)}원 많습니다.`);
-    if (u.ch != null && u.ch <= -10) bad.push(`<b>${esc(u.b.name)}</b> 매출이 지난달보다 ${Math.abs(Math.round(u.ch))}% 적습니다 (${fmt(u.prev)}원 → ${fmt(u.sales)}원).`);
+    if (u.prev != null && u.sales > u.prev) good.push(`<b>${esc(u.b.name)}</b> 매출이 지난 달 ${fmt(u.prev)}원보다 ${fmt(u.sales - u.prev)}원 많습니다.`);
+    if (u.ch != null && u.ch <= -10) bad.push(`<b>${esc(u.b.name)}</b> 매출이 지난 달보다 ${Math.abs(Math.round(u.ch))}% 적습니다 (${fmt(u.prev)}원 → ${fmt(u.sales)}원).`);
     if (u.profit != null && u.profit >= 0) good.push(`<b>${esc(u.b.name)}</b> 이익 ${fmt(u.profit)}원 (원가율 ${u.cost.cr}% · 인건비 ${fmt(u.cost.labor)}원 · 임대료 ${fmt(u.cost.rent)}원).`);
     if (u.profit != null && u.profit < 0) bad.push(`<b>${esc(u.b.name)}</b> 이익이 ${fmt(u.profit)}원으로 적자입니다.`);
     if (u.cost.goal != null && u.sales != null && u.sales >= u.cost.goal) good.push(`<b>${esc(u.b.name)}</b>${josa(u.b.name, '이', '가')} 월 목표 ${fmt(u.cost.goal)}원을 넘겼습니다.`);
@@ -6643,8 +6655,8 @@ function closeWords(R) {
   let sum = named.length ? `${R.y}년 ${R.m}월 자료가 있는 사업부 매출 합계는 <b>${fmt(tot)}원</b>입니다. ${named.map(u => `${esc(u.b.name)} ${fmt(u.sales)}원`).join(', ')}.` : `${R.y}년 ${R.m}월 마감 보고서를 만들 매출 자료가 없습니다.`;
   if (missN.length) sum += ` 자료가 없어 합계에 넣지 않은 사업부: ${missN.join(', ')}.`;
   const off = R.off;
-  if (off && off.sales != null && off.prev != null && off.ch != null) sum += ` 오프라인 매장은 지난달 ${fmt(off.prev)}원 대비 ${off.ch >= 0 ? '+' : ''}${off.ch.toFixed(1)}%입니다.`;
-  else if (off && off.sales != null) sum += ' 오프라인 지난달 비교 자료가 없습니다.';
+  if (off && off.sales != null && off.prev != null && off.ch != null) sum += ` 오프라인 매장은 지난 달 ${fmt(off.prev)}원 대비 ${off.ch >= 0 ? '+' : ''}${off.ch.toFixed(1)}%입니다.`;
+  else if (off && off.sales != null) sum += ' 오프라인 지난 달 비교 자료가 없습니다.';
   if (off && off.sales != null && off.yoy != null && off.yoyCh != null) sum += ` 작년 ${R.m}월 오프라인은 ${fmt(off.yoy)}원 (${off.yoyCh >= 0 ? '+' : ''}${off.yoyCh.toFixed(1)}%)입니다.`;
   else if (off && off.sales != null) sum += ' 작년 같은 달 오프라인 자료가 없습니다.';
   const prof = named.filter(u => u.profit != null);
@@ -6791,28 +6803,28 @@ function closeWeekChart(R) {
 }
 function closeCmpChart(R) {
   const rows = R.units;
-  if (!rows.some(u => u.sales != null || u.prev != null || u.yoy != null)) return chartEmpty('지난달·작년 비교');
+  if (!rows.some(u => u.sales != null || u.prev != null || u.yoy != null)) return chartEmpty('지난 달·작년 비교');
   const colors = ['#19776A', '#7DCEC0', '#2F6FDB'];
   const lines = [];
   rows.forEach(u => {
     lines.push({ kind: 'head', name: CSHORT[u.b.id] || u.b.name });
-    [['이번달', u.sales, colors[0]], ['지난달', u.prev, colors[1]], ['작년', u.yoy, colors[2]]].forEach(([name, v, color]) => {
+    [['이번 달', u.sales, colors[0]], ['지난 달', u.prev, colors[1]], ['작년', u.yoy, colors[2]]].forEach(([name, v, color]) => {
       lines.push({ name, v, color, miss: name + ' 자료 없음' });
     });
   });
-  return drawBars('사업부별 이번달 · 지난달 · 작년', lines);
+  return drawBars('사업부별 이번 달 · 지난 달 · 작년', lines);
 }
 function closeGoalChart(R) {
   const rows = R.units;
-  if (!rows.some(u => u.cost.goal != null)) return chartEmpty('이번달 매출과 목표');
+  if (!rows.some(u => u.cost.goal != null)) return chartEmpty('이번 달 매출과 목표');
   const lines = [];
   rows.forEach(u => {
     const rate = u.sales != null && u.cost.goal ? Math.round(u.sales / u.cost.goal * 100) : null;
     lines.push({ kind: 'head', name: CSHORT[u.b.id] || u.b.name });
-    lines.push({ name: '이번달', v: u.sales, color: '#19776A', pct: rate, miss: '이번달 자료 없음' });
+    lines.push({ name: '이번 달', v: u.sales, color: '#19776A', pct: rate, miss: '이번 달 자료 없음' });
     lines.push({ name: '목표', v: u.cost.goal, color: '#C4A35A', miss: '목표 없음' });
   });
-  return drawBars('이번달 매출과 목표', lines);
+  return drawBars('이번 달 매출과 목표', lines);
 }
 function closeProdChart(R) {
   const rows = R.products.slice(0, 8).map(([n, x]) => ({ name: n.replace(/^에바30주년팝업_/, ''), v: x.s, qty: x.q }));
@@ -6881,7 +6893,7 @@ function mcloseView() {
   }
   const prof = R.units.filter(u => u.profit != null);
   costRows.push(['이익 합계', prof.length ? `<span class="amt">${fmt(prof.reduce((t, u) => t + u.profit, 0))}원</span> <span class="muted">${prof.length}개 사업부</span>` : need('계산할 사업부 없음')]);
-  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${R.m}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed)}일${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed) < R.dim ? ' (어제까지)' : ''}`}</span>`], [u.cut ? `지난달 같은 날짜 (1~${u.cut}일)` : '지난달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], [u.cut ? '지난달 같은 날짜 대비' : '지난달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [u.cut ? `작년 ${R.m}월 같은 날짜 (1~${u.cut}일)` : `작년 ${R.m}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], [u.cut ? '작년 같은 날짜 대비' : '작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
+  const cmp = R.units.map(u => `<h3 class="accent">${esc(u.b.name)}</h3>${kv([[`${R.m}월`, u.sales == null ? miss() : `<span class="amt">${fmt(u.sales)}원</span> <span class="muted">${u.b.monthly ? '월 입력' : `자료 ${u.days}일 / ${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed)}일${Math.min(R.dim, R.elapsed == null ? R.dim : R.elapsed) < R.dim ? ' (어제까지)' : ''}`}</span>`], [u.cut ? `지난 달 같은 날짜 (1~${u.cut}일)` : '지난 달', u.prev == null ? miss() : `<span class="amt">${fmt(u.prev)}원</span> <span class="muted">자료 ${u.prevDays}일</span>`], [u.cut ? '지난 달 같은 날짜 대비' : '지난 달 대비', u.ch == null ? miss(u.sales != null && u.prev === 0 ? '기준이 0원이라 증감률 없음' : '') : chg(u.ch)], [u.cut ? `작년 ${R.m}월 같은 날짜 (1~${u.cut}일)` : `작년 ${R.m}월`, u.yoy == null ? miss() : `<span class="amt">${fmt(u.yoy)}원</span> <span class="muted">자료 ${u.yoyDays}일</span>`], [u.cut ? '작년 같은 날짜 대비' : '작년 대비', u.yoyCh == null ? miss() : chg(u.yoyCh)]], esc(u.b.name))}`).join('');
   const dayRows = R.off ? R.days.map(d => [md(d), R.off.dayMap[d] != null ? `<span class="amt">${fmt(R.off.dayMap[d])}원</span>` : (R.today && d === R.today) ? '<span class="blank">오늘 (집계 중)</span>' : (R.today && d > R.today) ? '<span class="blank">아직</span>' : miss()]) : [[ '오프라인', miss() ]];
   const weekRows = R.weeks.length ? R.weeks.map(g => [`${mdc(g.a)}~${mdc(g.b)}`, g.n ? `<span class="amt">${fmt(g.s)}원</span>` : miss()]) : [['주별', miss()]];
   const prodRows = R.products.length ? R.products.slice(0, 8).map(([n, x], i) => [`${i + 1}. ${esc(n.replace(/^에바30주년팝업_/, ''))}`, `<span class="amt">${fmt(x.s)}원</span> <span class="muted">${fmt(x.q)}개${x.ip ? ' · ' + esc(x.ip) : ''}</span>`]) : [['상품', miss('토스포스 상품 매출 없음')]];
@@ -6897,7 +6909,7 @@ function mcloseView() {
     const net = R.settle.reduce((t, r) => t + (+r.net || 0), 0), sales = R.settle.filter(r => r.kind !== 'deduct').reduce((t, r) => t + (+r.sales || 0), 0);
     setRows.push(['판매 금액 합계', `<span class="amt">${fmt(sales)}원</span>`]); setRows.push(['순수익 합계', `<span class="amt">${fmt(net)}원</span>`]);
   }
-  const controls = `<button class="chip${on('this')}" data-cym="this">이번달</button><button class="chip${on('prev')}" data-cym="prev">지난달</button><button class="btn" data-cstep="-1">이전 달</button><button class="btn" data-cstep="1" ${ym >= cap ? 'disabled' : ''}>다음 달</button><button class="btn pri" id="closePrint">인쇄 / PDF 저장</button>`;
+  const controls = `<button class="chip${on('this')}" data-cym="this">이번 달</button><button class="chip${on('prev')}" data-cym="prev">지난 달</button><button class="btn" data-cstep="-1">이전 달</button><button class="btn" data-cstep="1" ${ym >= cap ? 'disabled' : ''}>다음 달</button><button class="btn pri" id="closePrint">인쇄 / PDF 저장</button>`;
   return `${head('월말 마감 보고서', '끝난 달이 기본 · 대표만 · 없는 숫자는 비워 둡니다', controls)}
   <article class="mrep">
     <header class="crep-hd"><div class="brand">온인터내셔널</div><h1>${R.y}년 ${R.m}월 월말 마감 보고서</h1><p>${fd(R.a)} ~ ${fd(R.b)} · ${R.dim}일 · 출력 ${esc(kst(new Date().toISOString()))}${S.user ? ' · ' + esc(whoText(S.user.name, userCo(S.user))) : ''}</p></header>
@@ -6907,7 +6919,7 @@ function mcloseView() {
       box('사업부 매출', `${kv(salesRows, '사업부 매출')}${R.kuji ? `<p class="src">참고 · 토스포스 쿠지 IP ${fmt(R.kuji.s)}원 (${fmt(R.kuji.q)}개). 오프라인 합계에 포함되어 있어 위에 다시 더하지 않습니다.</p>` : `<p class="src">토스포스 상품 IP 이름에 “쿠지”가 없습니다. 쿠지사업 별도 자료도 없습니다.</p>`}`, closeShareBars(R), 'pack'),
       box('원가 · 인건비 · 임대료 · 이익', `<p class="src">이익 = 매출 − 매출×원가율 − 인건비 − 임대료 − 그 달 팝업 시공 확정 금액(부가세 별도). 원가율·인건비·임대료 중 하나라도 비어 있으면 이익은 비웁니다. 월 시공비 차감은 정산 순수익에만 있고 여기서 다시 빼지 않습니다.</p>${kv(costRows, '원가 · 인건비 · 임대료 · 이익')}${R.units.some(u => u.popup && S.settleRules && S.settleRules.construction != null) ? `<p class="src">이 달에는 정산 요율의 월 시공비 ${fmt(S.settleRules.construction)}원과 팝업 시공비가 둘 다 있습니다. 이익에서는 팝업 확정 금액만 뺍니다.</p>` : ''}`, closeProfitChart(R) + closeGoalChart(R), 'pack'),
       box('팝업 비용', R.popups.length ? R.popups.map(p => `<p class="src">${esc(p.ip)} · ${esc(p.place || '')} · ${esc(p.vendor || '')} · 견적 ${esc(p.quoteDate || '')} · 반영 ${esc(p.month)}. 확정 ${fmt(p.confirmed)}원, 부가세 ${fmt(p.vat)}원, 포함 ${fmt(p.gross)}원. 합계 ${fmt(p.sum)}원과의 차액 ${fmt(p.gap)}원${p.gapNote ? ' · ' + esc(p.gapNote) : ''}.</p>`).join('') + kv(R.popups.flatMap(p => (p.lines || []).map(l => [esc(l.name), `<span class="amt">${fmt(l.amount)}원</span> <span class="muted">${fmt(l.qty)}개${l.note ? ' · ' + esc(l.note) : ''}</span>`])).concat([['확정 공급가', `<span class="amt">${fmt(R.popups.reduce((t, p) => t + (+p.confirmed || 0), 0))}원</span>`]]), '팝업 비용') : `<p class="src">이 달 반영으로 저장된 팝업 시공비가 없습니다.</p>${kv([['팝업 시공', miss()]], '팝업 비용')}`, closePopupChart(R), 'pack'),
-      box('지난달 · 작년 같은 달', cmp, closeCmpChart(R), 'pack'),
+      box('지난 달 · 작년 같은 달', cmp, closeCmpChart(R), 'pack'),
       `<section class="split multi"><h2>일별 · 주별 추이</h2>
         <div class="pane"><div class="txt"><h3 class="accent">오프라인 토스포스 · 일별</h3>${R.off && R.off.mach != null ? `<p class="src">자판기·기계 ${fmt(R.off.mach)}원은 일별 표에 넣지 않았습니다.</p>` : ''}${kv(dayRows, '오프라인 일별')}</div><aside class="cht">${closeDailyChart(R)}</aside></div>
         <div class="pane beside"><div class="txt"><h3 class="accent">주별 (월~일, 그 달 안)</h3>${kv(weekRows, '주별')}</div><aside class="cht">${closeWeekChart(R)}</aside></div>
@@ -7057,7 +7069,7 @@ function storeTitle(id) {
 }
 function readColLabel(k) {
   const names = {
-    products: '상품', popupProducts: '팝업상품', schedules: '일정', uplogs: '올린 기록',
+    products: '상품', popupProducts: '팝업 상품', schedules: '일정', uplogs: '올린 기록',
     users: '계정', staff: '직원 명단', settle: '정산', places: '보관 장소', popups: '팝업',
     inbounds: '입고', 'importMaps(get)': '파일 양식', 'config/zip(get)': '비밀번호',
     'config/app(get)': '앱 설정', 'config/notice': '공지', 'config/app': '앱 설정',
@@ -8581,12 +8593,13 @@ start();
     const z=parseFloat(getComputedStyle(root).zoom)||1;
     const top=document.querySelector('.top');
     if(!top){ root.style.removeProperty('--hz'); root.style.removeProperty('--tap'); return; }
-    if(innerWidth>900){ root.style.removeProperty('--hz'); if(z<1) root.style.setProperty('--tap', (44/z).toFixed(2)+'px'); else root.style.removeProperty('--tap'); return; }
+    if(innerWidth>900){ root.style.removeProperty('--back-min'); root.style.removeProperty('--hz'); if(z<1) root.style.setProperty('--tap', (44/z).toFixed(2)+'px'); else root.style.removeProperty('--tap'); return; }
     const hz = z>1 ? 1/z : 1;
     root.style.setProperty('--hz', hz.toFixed(4));
     const eff=z*hz;
     root.style.setProperty('--tap', (44/eff).toFixed(2)+'px');
     root.style.setProperty('--back-height', (44/eff).toFixed(2)+'px');
+    root.style.setProperty('--back-min', z<1?(44/z).toFixed(2)+'px':'44px');
   }
   window.__fitTop=fitTop;
   addEventListener('resize', fitTop);
