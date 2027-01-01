@@ -105,6 +105,16 @@ service cloud.firestore {
       allow write: if perm('move') || perm('approve');
     }
 
+    function validStaffLoss() {
+      let d = request.resource.data;
+      return d.get('source', '') == 'staff' && d.get('uid', '') == request.auth.uid
+        && d.keys().hasOnly(['id', 'store', 'scope', 'scopeName', 'kind', 'date', 'at', 'by', 'type', 'from', 'regularDay',
+          'rows', 'counted', 'scopeTotal', 'lossQty', 'excessQty', 'lossAmt', 'costAmt', 'unlinked', 'final', 'batch', 'source', 'uid'])
+        && d.keys().hasAll(['scope', 'scopeName', 'kind', 'date', 'at', 'by', 'type', 'from', 'rows', 'counted',
+          'lossQty', 'excessQty', 'lossAmt', 'costAmt', 'final', 'unlinked'])
+        && d.date is string && d.kind in ['collab', 'regular'] && d.rows is list;
+    }
+
     // 매장 재고 (q = 상품별 수량)
     match /stores/{st} {
       allow read: if store(st);
@@ -119,12 +129,18 @@ service cloud.firestore {
       // 실사 로스: 금액이 포함되므로 매출 권한자만 읽음
       match /losses/{id} {
         allow read: if isOwner() || (store(st) && !stockFloor() && perm('sales'));
-        allow create: if (isOwner() || (store(st) && perm('count')))
-          && request.resource.data.store == st && request.resource.data.id == id;
-        allow update: if (isOwner() || (store(st) && !stockFloor() && perm('sales') && (perm('count') || perm('move'))))
-          && request.resource.data.store == st && request.resource.data.id == id
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-          && request.resource.data.status == 'reverted';
+        allow create: if request.resource.data.store == st && request.resource.data.id == id
+          && (isOwner() || (store(st) && (perm('count')
+            || (st == 'suwon' && stockFloor() && perm('move') && validStaffLoss()))));
+        allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status == 'reverted'
+          && (isOwner() || (store(st) && (
+            (!stockFloor() && perm('sales') && (perm('count') || perm('move'))
+              && request.resource.data.store == st && request.resource.data.id == id)
+            // 직원은 본인이 직원 화면에서 남긴 로스만 취소 상태로 바꿀 수 있음
+            || (resource.data.get('source', '') == 'staff' && resource.data.get('uid', '') == request.auth.uid
+              && (perm('count') || (st == 'suwon' && stockFloor() && perm('move'))))
+          )));
         allow delete: if false;
       }
       // 매출: 매출 권한자만

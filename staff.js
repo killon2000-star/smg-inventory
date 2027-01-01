@@ -717,6 +717,7 @@
       ${rows.length ? `<div class="pair" style="margin-top:.7rem"><button type="button" class="btn pri" id="inScanGo">창고에 한꺼번에 올리기</button><button type="button" class="btn" id="inScanClear">목록 비우기</button></div>` : ''}`;
   }
   function resultHtml(u) {
+    if (u.status === 'failed') return '<div class="warnbox"><b>저장하지 못했어요</b><br>' + esc(u.file || '파일') + ' · 연결을 확인한 뒤 현재 재고를 다시 확인해 주세요.</div>';
     if (u.note && !u.rows.length) return `<div class="warnbox"><b>확인해 보세요</b><br>· ${esc(u.note)}</div>`;
     const active = u.rows.filter(r => !r.reverted);
     let dWh = 0, moved = 0;
@@ -755,6 +756,7 @@
   function histHtml(list) {
     if (!list.length) return '<div class="empty">아직 올린 파일이 없어요.</div>';
     return list.slice(0, 30).map(u => {
+      if (u.status === 'failed') return '<div class="hrow"><div class="top1"><span class="fn">' + esc(u.file || '파일') + '</span><span class="badge b-gray">저장 실패</span></div></div>';
       const undone = u.status === 'undone';
       const problems = u.rows.filter(r => r.warn && !r.reverted);
       const dWh = u.rows.filter(r => !r.reverted).reduce((a, r) => a + (r.dWh || 0), 0);
@@ -1018,7 +1020,129 @@
     toast(spec.file + '을 받았어요. 예시 줄을 지우고 적어도 되고, 그대로 다시 올려도 돼요.');
   }
 
-  async function pushLive(moves, saves, dels) {
+  let staffPopupDocs = [];
+  let sharedCountBase = '';
+  function staffNorm(s) {
+    return String(s ?? '').normalize('NFKC').replace(/\u3000/g, ' ').toLowerCase()
+      .replace(/^에바30주년팝업_/, '').replace(/aot[\s_\-]*26[\s_\-]*/g, '').replace(/[\s\[\]()（）!_\-.,~·&]/g, '');
+  }
+  function staffCanShareCount() {
+    const me = state.me;
+    if (!me || me.limited) return false;
+    const pm = me.perms || {};
+    if (me.owner || me.email === 'killon2000@gmail.com') return true;
+    return (pm.stores || []).includes('suwon') && !!(pm.count || (['매니저', '사원'].includes(me.position) && pm.move));
+  }
+  function staffLossScope(p) {
+    let found = null;
+    if (p && p.goods !== 'regular') {
+      const name = staffNorm(p.name);
+      const matches = staffPopupDocs.filter(d =>
+        (d.items || []).some(it => staffNorm(it.name) === name || (p.barcode && barcodeFromMemo(it.memo) === String(p.barcode))) ||
+        (POP_IP[d.id] && String(p.ip || '').includes(POP_IP[d.id]))
+      );
+      const t = today();
+      found = matches.find(d => (!d.start || d.start <= t) && (!d.end || d.end >= t)) || matches[matches.length - 1] || null;
+    }
+    if (found) return { kind: 'collab', key: 'pop:' + found.id, name: String(found.name || '').replace(/\s*(The Final Season\s*)?팝업스토어\s*$/, ''), doc: found };
+    return { kind: 'regular', key: 'regular', name: '상설', doc: null };
+  }
+  function snapshotStaffCount(rows) {
+    const map = new Map();
+    for (const r of rows || []) {
+      if (!r || r.skipped || r.reverted || !r.pid) continue;
+      const d = Number(r.dWh || 0) + Number(r.dCab || 0);
+      const p = byId[r.pid] || {};
+      if (!map.has(r.pid)) map.set(r.pid, { pid: r.pid, name: p.name || r.name || r.pid, bc: p.barcode || '', delta: 0, counted: bins(r.pid).total });
+      map.get(r.pid).delta += d;
+    }
+    return [...map.values()].map(x => ({ pid: x.pid, name: x.name, bc: x.bc, book: x.counted - x.delta, counted: x.counted, delta: x.delta }));
+  }
+  function staffUploadRemaining(up) {
+    const old = up.sharedCount;
+    if (!old) return [];
+    const deltas = new Map();
+    for (const r of up.rows || []) {
+      if (!r || r.skipped || !r.pid) continue;
+      const x = deltas.get(r.pid) || { all: 0, active: 0, n: 0 };
+      const d = Number(r.dWh || 0) + Number(r.dCab || 0);
+      x.all += d;
+      if (!r.reverted) { x.active += d; x.n++; }
+      deltas.set(r.pid, x);
+    }
+    return (old.rows || []).filter(r => deltas.has(r.pid) && deltas.get(r.pid).n).map(r => {
+      const d = deltas.get(r.pid);
+      if (d.active === d.all) return Object.assign({}, r);
+      return Object.assign({}, r, { counted: r.book + d.active, delta: d.active });
+    });
+  }
+  function makeStaffCount(rows, type, finalCount, previous, updateBase) {
+    if (!state.live) return null;
+    const revert = previous && previous.lossIds ? previous.lossIds.slice() : [];
+    if (!staffCanShareCount()) {
+      if ((rows && rows.length) || revert.length) setTimeout(() => toast('실사 기준일과 로스 기록을 공유할 권한이 없습니다. 관리자에게 확인해 주세요.'), 0);
+      return null;
+    }
+    const t = today();
+    const date = sharedCountBase && sharedCountBase > t ? sharedCountBase : t;
+    const uid = firebase.auth().currentUser.uid;
+    const groups = new Map();
+    for (const x of rows || []) {
+      const p = byId[x.pid] || { id: x.pid, name: x.name, barcode: x.bc };
+      const sc = staffLossScope(p);
+      if (!groups.has(sc.key)) groups.set(sc.key, { sc, rows: [] });
+      const cat = catById[x.pid] || (p.barcode && catByBc[String(p.barcode)]) || catByName[fold(p.name)] || {};
+      const gift = !!(p.gift || p.kind === '특전');
+      const price = gift ? 0 : Number(p.price || cat.price || 0);
+      const diff = Number(x.counted) - Number(x.book);
+      const loss = diff < 0 ? -diff : 0;
+      let cost = gift ? 0 : null;
+      if (!gift && p.cost != null && p.cost !== '') cost = Number(p.cost) * loss;
+      else if (!gift && p.costRate != null) cost = price * loss * Number(p.costRate) / 100;
+      groups.get(sc.key).rows.push({ pid: x.pid, name: String(x.name || p.name || x.pid), bc: String(x.bc || ''), book: Number(x.book), counted: Number(x.counted), loss, excess: diff > 0 ? diff : 0, price, lossAmt: price * loss, costAmt: cost, gift });
+    }
+    const batch = 'staff_' + nid();
+    const at = new Date().toISOString();
+    const dow = new Date(t + 'T00:00:00+09:00').getDay();
+    const losses = [...groups.values()].map(({ sc, rows: rr }) => ({
+      id: 'L' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10),
+      store: 'suwon', scope: sc.key, scopeName: sc.name, kind: sc.kind,
+      date: t, at, by: who(), type, from: sharedCountBase || '첫 입고',
+      regularDay: sc.kind === 'collab' && [1, 3, 5].includes(dow),
+      rows: rr, counted: rr.length,
+      scopeTotal: allProducts().filter(p => staffLossScope(p).key === sc.key).length,
+      lossQty: rr.reduce((a, r) => a + r.loss, 0), excessQty: rr.reduce((a, r) => a + r.excess, 0),
+      lossAmt: rr.reduce((a, r) => a + r.lossAmt, 0),
+      costAmt: rr.some(r => r.costAmt != null) ? rr.reduce((a, r) => a + Number(r.costAmt || 0), 0) : null,
+      unlinked: { n: 0, q: 0 }, final: sc.kind === 'collab' && !!finalCount, batch, source: 'staff', uid
+    }));
+    return { base: updateBase && losses.length ? date : '', losses, revert };
+  }
+  function staffCountMeta(count, rows, finalCount) {
+    return { lossIds: count.losses.map(x => x.id), rows, finalCount: !!finalCount };
+  }
+  function changeStaffUploadCount(up, updateBase, redo) {
+    if (!state.live) return null;
+    reindex();
+    let rows, finalCount = !!up.finalCount;
+    if (redo) {
+      if (!up.sharedCount) return null;
+      rows = snapshotStaffCount(up.rows);
+      finalCount = !!up.sharedCount.finalCount;
+    } else {
+      if (!up.sharedCount) return null;
+      rows = staffUploadRemaining(up);
+      finalCount = !!up.sharedCount.finalCount;
+    }
+    const count = makeStaffCount(rows, '실재고 입력', finalCount, up.sharedCount, updateBase);
+    if (count) {
+      const originals = redo ? rows : up.sharedCount.rows;
+      up.sharedCount = staffCountMeta(count, originals, finalCount);
+    }
+    return count;
+  }
+
+  async function pushLive(moves, saves, dels, count) {
     if (!state.live || !window.firebase) return;
     const db = firebase.firestore();
     const inc = firebase.firestore.FieldValue.increment;
@@ -1040,10 +1164,22 @@
     const args = [];
     Object.keys(q).forEach(pid => { if (q[pid]) args.push(new FieldPath('q', pid), inc(q[pid])); });
     Object.keys(c).forEach(pid => { if (c[pid]) args.push(new FieldPath('cab', pid), inc(c[pid])); });
+    if (count && count.base) args.push(new FieldPath('countBase'), count.base);
     if (args.length) {
       await commit();
-      batch.update.apply(batch, [store].concat(args));
+      if (count && count.base && args.length === 2) batch.set(store, { countBase: count.base }, { merge: true });
+      else batch.update.apply(batch, [store].concat(args));
       n++;
+    }
+    if (count) {
+      for (const id of count.revert || []) {
+        batch.update(store.collection('losses').doc(id), { status: 'reverted' });
+        n++;
+      }
+      for (const rec of count.losses || []) {
+        batch.set(store.collection('losses').doc(rec.id), rec);
+        n++;
+      }
     }
     for (const p of saves || []) {
       const row = {
@@ -1066,9 +1202,12 @@
   }
   function encodeId(id) { return encodeURIComponent(String(id)).replace(/\./g, '%2E'); }
 
-  async function finish(moves, saves, dels) {
+  async function finish(moves, saves, dels, count) {
     reindex();
-    try { await pushLive(moves, saves, dels); }
+    try {
+      await pushLive(moves, saves, dels, count);
+      if (state.live && count && count.base && count.base > sharedCountBase) sharedCountBase = count.base;
+    }
     catch (e) {
       (moves || []).forEach(m => {
         const cab = +m.cab || 0;
@@ -1137,11 +1276,42 @@
           (d.columns ? '<label>수량으로 읽은 열<select data-staffcol>' + d.columns.map(c => '<option value="' + c.i + '"' + (c.i === d.col ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('') + '</select></label>' : '') +
           (o.ambiguous && !d.block ? '<label class="check"><input type="checkbox" data-staffcheck="col"' + (colOk ? ' checked' : '') + '><span>선택한 수량 열이 맞습니다.</span></label>' : '') +
           (d.duplicate && !d.block ? '<div class="sgn" id="staffDuplicate"><b>이미 반영한 파일입니다</b><p>같은 파일을 다시 반영하면 재고가 한 번 더 바뀔 수 있습니다.</p><label class="check"><input type="checkbox" data-staffcheck="dup"' + (dupOk ? ' checked' : '') + '><span>중복을 확인했습니다. 한 번 더 반영합니다.</span></label></div>' : '') +
+          (o.finalChoice && !d.block ? '<label class="check"><input type="checkbox" style="margin-top:.4rem;flex-shrink:0" id="staffFinalCount" data-stafffinal' + (o.finalChoice.checked ? ' checked' : '') + '><span style="word-break:keep-all">팝업 종료 실사로 확정<small style="display:block">평소 실사는 체크하지 않아도 됩니다.</small></span></label>' : '') +
           ((d.warns || []).length ? '<div class="sgn"><b>확인이 필요한 내용</b><ul>' + d.warns.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +
           (rows.length ? '<div class="sgr sgh"><span>상품</span><span>현재</span><span>반영 후</span></div>' + rows.slice(0, 200).map(r => '<div class="sgr"><span>' + esc(r.name) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span><b>' + esc(r.before) + '</b><b>' + esc(r.after) + '</b></div>').join('') : '') +
           (rows.length > 200 ? '<p>앞의 200줄만 표시합니다. 전체 ' + rows.length + '줄이 반영됩니다.</p>' : '') +
           '</div><div class="sgf' + (d.block ? ' one' : '') + '"><button type="button" data-staffcancel>' + (d.block ? '돌아가기' : '취소') + '</button>' +
           (d.block ? '' : '<button type="button" class="go" data-staffok' + ((d.duplicate && !dupOk) || !colOk ? ' disabled' : '') + '>' + esc(d.ok || '확인 후 반영') + '</button>') + '</div>';
+        fitDialogButtons();
+      }
+      function fitDialogButtons() {
+        root.querySelectorAll('.sgf button').forEach(btn => {
+          const text = btn.textContent || '';
+          const cs = getComputedStyle(btn);
+          const avail = btn.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          const base = parseFloat(cs.fontSize);
+          const cv = document.createElement('canvas').getContext('2d');
+          const width = size => {
+            cv.font = cs.fontWeight + ' ' + size + 'px ' + cs.fontFamily;
+            return cv.measureText(text).width;
+          };
+          if (avail <= 0 || width(base) <= avail) return;
+          let size = base;
+          while (size > base * 0.85 && width(size) > avail) size -= 0.5;
+          if (width(size) <= avail) {
+            btn.style.fontSize = (size / parseFloat(getComputedStyle(document.documentElement).fontSize)) + 'rem';
+            return;
+          }
+          const at = text.indexOf(' · ');
+          if (at >= 0) {
+            // 문구는 그대로 두고 작업 종류와 동작을 두 줄로 나눈다.
+            btn.setAttribute('aria-label', text);
+            btn.innerHTML = '<span><span style="display:block">' + esc(text.slice(0, at)) + '</span><span style="display:block">' + esc(text.slice(at + 3)) + '</span></span>';
+            btn.style.lineHeight = '1.25';
+          } else {
+            btn.style.wordBreak = 'keep-all';
+          }
+        });
       }
       root.addEventListener('click', e => {
         e.stopPropagation();
@@ -1149,6 +1319,7 @@
         else if (e.target.closest('[data-staffok]') && !e.target.closest('[data-staffok]').disabled) close(true);
       });
       root.addEventListener('change', e => {
+        if (e.target.matches('[data-stafffinal]') && o.finalChoice) { o.finalChoice.checked = e.target.checked; return; }
         if (e.target.matches('[data-staffcol]') && o.onColumn) { o.onColumn(Number(e.target.value)); dupOk = false; colOk = !o.ambiguous; draw(); }
         if (e.target.matches('[data-staffcheck]')) {
           if (e.target.dataset.staffcheck === 'dup') dupOk = e.target.checked; else colOk = e.target.checked;
@@ -1247,7 +1418,10 @@
     };
     markPlan();
     try {
+      const relevant = up.mode === 'onhand' ? (initial.items || []).map(x => findMatch(x).p).filter(Boolean).map(p => staffLossScope(p)).filter(x => x.kind === 'collab') : [];
+      const finalChoice = relevant.length ? { checked: up.finalCount != null ? !!up.finalCount : relevant.every(x => x.doc && x.doc.end && today() >= x.doc.end) } : null;
       const ok = await staffDialog({
+        finalChoice,
         ambiguous: (parsed.readWarns || []).some(w => /열 이름이 달라|머리글이 없어/.test(w)),
         compute: () => staffData(up, parsed, recheck),
         onColumn: c => {
@@ -1258,6 +1432,7 @@
           markPlan();
         }
       });
+      if (ok && finalChoice) up.finalCount = !!finalChoice.checked;
       return ok ? parsed : null;
     } finally { staffPreviewOpen = false; }
   }
@@ -1281,8 +1456,21 @@
       const applied = applyItems(up, chosen.items);
       if (mode === 'onhand') state.editLoss = '';
       uploads.unshift(up);
-      await finish(applied.moves, applied.saves, []);
-      toast('저장했어요.');
+      let count = null;
+      if (mode === 'onhand' && state.live) {
+        reindex();
+        const rows = snapshotStaffCount(up.rows);
+        count = makeStaffCount(rows, '실재고 입력', up.finalCount, null, true);
+        if (count) up.sharedCount = staffCountMeta(count, rows, up.finalCount);
+      }
+      const saved = await finish(applied.moves, applied.saves, [], count);
+      if (saved === false) {
+        up.status = 'failed';
+        delete up.sharedCount;
+        persist();
+        render();
+      }
+      toast(saved === false ? '저장하지 못했어요. 다시 확인해 주세요.' : '저장했어요.');
     } catch (e) {
       up.note = (e && e.message) || '파일을 열지 못했어요. xlsx 또는 csv로 올려 주세요.';
       uploads.unshift(up);
@@ -1370,7 +1558,8 @@
     }
     moveLog.splice(i, 1);
     const mv = moveFromDelta(l.pid, -l.dWh, -l.dCab, '되돌리기', l.dir);
-    finish(mv ? [mv] : [], saves, dels);
+    const count = state.live && l.sharedCount ? makeStaffCount([], '실재고 입력', false, l.sharedCount, false) : null;
+    finish(mv ? [mv] : [], saves, dels, count);
     toast('되돌렸어요');
   }
   function openEditor(pid) {
@@ -1457,7 +1646,13 @@
     closeSheet();
     const lossText = mv ? staffLossText([{ pid, dWh, dCab }]) : '';
     state.editLoss = '';
-    Promise.resolve(finish(mv ? [mv] : [], saved ? [saved] : [], [])).then(ok => {
+    let count = null;
+    if (state.live && (dWh !== 0 || dCab !== 0)) {
+      const rows = snapshotStaffCount([{ pid, name: saved ? saved.name : prev.name, dWh, dCab }]);
+      count = makeStaffCount(rows, '실재고 입력', false, null, true);
+      if (count) moveLog[0].sharedCount = staffCountMeta(count, rows, false);
+    }
+    Promise.resolve(finish(mv ? [mv] : [], saved ? [saved] : [], [], count)).then(ok => {
       if (ok === false) { state.editLoss = ''; render(); return; }
       state.editLoss = lossText;
       render();
@@ -1496,13 +1691,14 @@
     }
     up.status = 'undone';
     reindex();
-    finish(moves, [], up.rows.filter(r => r.created).map(r => r.pid));
+    finish(moves, [], up.rows.filter(r => r.created).map(r => r.pid), up.mode === 'onhand' ? changeStaffUploadCount(up, false, false) : null);
     toast('이 파일을 취소하고 수량을 되돌렸어요');
   }
   function redoUpload(id) {
     const up = uploads.find(u => u.id === id);
     if (!up) return;
     const moves = [], saves = [];
+    if (up.status === 'failed') return;
     up.rows.forEach(r => {
       const mv = redoRow(r);
       if (mv) moves.push(mv);
@@ -1510,7 +1706,7 @@
     });
     up.status = 'saved';
     reindex();
-    finish(moves, saves, []);
+    finish(moves, saves, [], up.mode === 'onhand' ? changeStaffUploadCount(up, true, true) : null);
     toast('다시 적용했어요');
   }
   function undoWarns(id) {
@@ -1526,7 +1722,7 @@
     }
     if (up.rows.length && up.rows.every(r => r.reverted)) up.status = 'undone';
     reindex();
-    finish(moves, [], dels);
+    finish(moves, [], dels, up.mode === 'onhand' ? changeStaffUploadCount(up, false, false) : null);
     toast('문제 줄만 지웠어요');
   }
   async function staffUploadAction(fn, id, effect) {
@@ -1567,7 +1763,14 @@
     up.readWarns = parsed.readWarns || [];
     up.status = 'saved';
     const applied = applyItems(up, parsed.items);
-    finish(moves.concat(applied.moves), applied.saves, dels);
+    let count = null;
+    if (state.live && up.mode === 'onhand') {
+      reindex();
+      const rows = snapshotStaffCount(up.rows);
+      count = makeStaffCount(rows, '실재고 입력', up.finalCount, up.sharedCount, true);
+      if (count) up.sharedCount = staffCountMeta(count, rows, up.finalCount);
+    }
+    finish(moves.concat(applied.moves), applied.saves, dels, count);
     toast('고른 열로 다시 읽었어요');
   }
 
@@ -1827,6 +2030,7 @@
             img: x.img || '', opt: x.opt || '',
             options: Array.isArray(x.options) ? x.options.map(o => ({ name: (o && o.name) || '' })) : (x.opt ? [{ name: x.opt }] : []),
             memo: x.memo || '', price: x.price == null ? null : x.price, kind: x.kind || '', gift: !!x.gift,
+            goods: x.goods || '',
             barcodeMeta: x.barcodeMeta || null
           };
         });
@@ -1834,6 +2038,7 @@
       }, () => toast('상품 목록을 가져오지 못했어요.'));
       db.collection('stores').doc('suwon').onSnapshot(d => {
         const x = d.exists ? d.data() : {};
+        sharedCountBase = x.countBase || sharedCountBase || '';
         const q = x.q || {}, cab = x.cab || {};
         const ids = new Set(Object.keys(q).concat(Object.keys(cab)));
         whMap = {}; shelfMap = {};
@@ -1912,6 +2117,7 @@
     try {
       const res = await fetch('data/popup-products.json');
       const data = await res.json();
+      staffPopupDocs = data.popups || [];
       base = buildCatalog(data);
     } catch (e) {
       base = [];

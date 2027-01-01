@@ -2308,7 +2308,7 @@ body.sched-on #app #page .ph .pha > .chip{
 #stockGuard label.sg-check:has(#sgFinalCount)>span{font-weight:700!important;color:var(--ink);word-break:keep-all}
 #stockGuard label.sg-check small{margin-top:4px;line-height:1.5}
 </style>
-</head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
+</head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.webp?v=168-light3" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
 <script>
 (function(){
@@ -2453,12 +2453,32 @@ body.sched-on #app #page .ph .pha > .chip{
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="config.js"></script>
-<link rel="stylesheet" href="barcode.css?v=168">
-<script defer src="barcode.js?v=168"></script>
-<script defer src="firebase.js?v=168-light2"></script>
-<script>(function(){try{window.__startData={};window.__startData.pop=fetch('data/popup-products.json');window.__startData.pop.catch(function(){});if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&/(?:^|[?&])demo=1(?:&|$)/.test(location.search)){window.__startData.demo=fetch('demo-data.json');window.__startData.demo.catch(function(){});}}catch(e){}})();</script>
-<script defer src="app.js?v=168-light2"></script>
-<script defer src="ibsched.js?v=168-light2"></script>
-<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+<link rel="stylesheet" href="barcode.css?v=168-light3">
+<script defer src="lite/barcode.js?v=168-light3"></script>
+<script defer src="lite/firebase.js?v=168-light3"></script>
+<script>(function(){
+window.SMGDemoData=async function(){
+ if(typeof DecompressionStream==='function'){
+  try{
+   var r=await fetch('demo-data.json.gz?v=168-light3');
+   if(r.ok){
+    var buf=await r.arrayBuffer(),b=new Uint8Array(buf);
+    if(b[0]===31&&b[1]===139){
+     var stream=new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+     return await new Response(stream).json();
+    }
+    return JSON.parse(new TextDecoder().decode(buf));
+   }
+  }catch(e){}
+ }
+ var plain=await fetch('demo-data.json');
+ if(!plain.ok)throw new Error('연습 자료를 불러오지 못했습니다.');
+ return await plain.json();
+};
+try{window.__startData={};window.__startData.pop=fetch('data/popup-products.json?v=168-light3');window.__startData.pop.catch(function(){});if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&/(?:^|[?&])demo=1(?:&|$)/.test(location.search)){window.__startData.demo=window.SMGDemoData();window.__startData.demo.catch(function(){});}}catch(e){}
+})();</script>
+<script defer src="lite/app.js?v=168-light3"></script>
+<script defer src="lite/ibsched.js?v=168-light3"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});</script>
 
 </body></html>

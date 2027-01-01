@@ -479,6 +479,14 @@ window.SMG_FIREBASE = function (S, X) {
       return db.runTransaction(async tx => {
         const existing = await tx.get(anchor);
         if (existing.exists) return [];
+        // 미리보기 후 다른 기기에서 실사했어도 이전 날짜 판매를 다시 빼지 않는다.
+        const currentStore = await tx.get(storeRef);
+        const baseDay = currentStore.exists ? (currentStore.data().countBase || '') : '';
+        if (baseDay) {
+          const shared = (S.sharedStockBase ||= {});
+          if (!shared[st] || baseDay > shared[st]) shared[st] = baseDay;
+        }
+        if (baseDay && date < baseDay) return [];
         const q = {}, cab = {};
         let hasCab = false;
         for (const m of list) {
@@ -493,7 +501,15 @@ window.SMG_FIREBASE = function (S, X) {
         return list;
       });
     },
+    async getStockBase(st) {
+      const snap = await cg('stores:' + st, db.collection('stores').doc(st).get({ source: 'server' }));
+      const date = snap.exists ? (snap.data().countBase || '') : '';
+      (S.sharedStockBase ||= {})[st] = date;
+      return date;
+    },
     async saveStockBase(st, date) {
+      const prev = (S.sharedStockBase || {})[st] || '';
+      if (prev && prev > date) date = prev;
       await db.collection('stores').doc(st).set({ countBase: date }, { merge: true });
       (S.sharedStockBase ||= {})[st] = date;
     },

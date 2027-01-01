@@ -13,8 +13,8 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest-staff.json">
 <script>(function(){var m=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');function apply(){var v;try{v=localStorage.getItem('smg-theme')}catch(e){}if(v!=='light'&&v!=='dark')v=m&&m.matches?'dark':'light';document.documentElement.dataset.theme=v;var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=v==='dark'?'#111113':'#FFFFFF';}apply();if(m&&m.addEventListener)m.addEventListener('change',apply);addEventListener('storage',function(e){if(e.key==='smg-theme'||e.key===null)apply()});})();</script>
-<link rel="stylesheet" href="staff.css?v=168">
-<link rel="stylesheet" href="barcode.css">
+<link rel="stylesheet" href="staff.css?v=168-light3">
+<link rel="stylesheet" href="barcode.css?v=168-light3">
 <style>
 .menu-card{display:flex;flex-direction:column;gap:.7rem}
 .menu-card h2{margin:0;font-size:1.05rem}
@@ -200,10 +200,10 @@
 </div>
 <input type="file" id="filePick" accept=".xlsx,.xls,.csv,text/csv" hidden>
 <div id="toast" class="toast" hidden role="status"></div>
-<script src="staff-xlsx.js?v=168-light2"></script>
-<script src="barcode.js"></script>
-<script src="staff.js?v=168-light2"></script>
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+<script src="lite/staff-xlsx.js?v=168-light3"></script>
+<script src="lite/barcode.js?v=168-light3"></script>
+<script src="lite/staff.js?v=168-light3"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});</script>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
 <script>
 (function(){

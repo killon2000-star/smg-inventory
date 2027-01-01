@@ -139,7 +139,7 @@ try { const n = JSON.parse(localStorage.getItem('smg-nav') || 'null'); if (n && 
 /* ───────── 데이터 계층 ───────── */
 const DemoBackend = {
   async load() {
-    const pre = DemoBackend.prefetch; DemoBackend.prefetch = null; const r = await (pre || fetch('demo-data.json')); const d = await r.json();
+    const pre = DemoBackend.prefetch; DemoBackend.prefetch = null; const d = await (pre || window.SMGDemoData());
     S.asof = d.asof;
     S.products = d.products;
     S.stock = { suwon: d.stock.suwon, boxcafe: {}, museum: {}, omake: {}, limission: {}, gukdae: {} };
@@ -834,7 +834,7 @@ function render() {
   const sv = S.view === 'biz' && S.ui.bizF && S.ui.bizF !== 'all' && S.ui.bizF !== 'offline' ? (BIZ.find(b => b.id === S.ui.bizF) || {}).name || '사업부' : S.stores.length === 1 ? (S.stores[0] === 'suwon' ? '오프라인 매장 · 수원 SMG STORE' : storeName(S.stores[0])) : `${S.stores.length}개 매장 함께 보기`;
   app.innerHTML = `
   <header class="top">
-    <button class="logo-btn" id="logoHome" aria-label="첫 화면으로"><img src="oninter_logo.png" alt="" width="40" height="40"><span class="wm">온인터내셔널</span></button>
+    <button class="logo-btn" id="logoHome" aria-label="첫 화면으로"><img src="oninter_logo.webp?v=168-light3" alt="" width="40" height="40"><span class="wm">온인터내셔널</span></button>
     <button class="store-btn" id="storeBtn" aria-haspopup="true" aria-expanded="${S.ui.storeMenu}">
       <span class="nm">${esc(sv)}</span><span class="car"></span>
     </button>
@@ -1923,7 +1923,7 @@ function lockNow(reason) {
   if (typeof FB !== 'undefined' && FB && FB.signOut) FB.signOut().catch(() => {});
 }
 function lockScreen() {
-  return `<div style="padding:16px"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>접근 해지</b></div><div class="card"><h2>접근이 해지되었습니다</h2><p style="margin:0">${esc(S.ui.lockReason || '등록이 해지되어 재고를 볼 수 없습니다.')}</p></div>${S.mode === 'live' ? '<button class="btn" id="logout2">다른 계정으로 로그인</button>' : '<button class="btn" id="lockDemo">미리보기로 돌아가기</button>'}</div></div>`;
+  return `<div style="padding:16px"><div class="login"><div class="brand"><img src="oninter_logo.webp?v=168-light3" alt="" width="72" height="72"><b>접근 해지</b></div><div class="card"><h2>접근이 해지되었습니다</h2><p style="margin:0">${esc(S.ui.lockReason || '등록이 해지되어 재고를 볼 수 없습니다.')}</p></div>${S.mode === 'live' ? '<button class="btn" id="logout2">다른 계정으로 로그인</button>' : '<button class="btn" id="lockDemo">미리보기로 돌아가기</button>'}</div></div>`;
 }
 async function staffAdd() {
   const email = normEmail((document.getElementById('stEmail') || {}).value);
@@ -7295,6 +7295,7 @@ async function readPos(f, store) { await needX();
     if (!days.length) throw new Error('결제 합계에 날짜 줄이 없습니다.');
     // 매장별·날짜별로 차감 기록이 없는 날만 재고에서 뺌
     const deducted = await readPosDeductedDays(store, days.map(d => d.date));
+    if (S.mode === 'live' && DB.getStockBase) await DB.getStockBase(store);
     const lastPos = lastPosSaleDate(store);
     const baseDay = stockBaseLoad()[store] || '';
     let newDays = [...new Set(days.map(d => d.date))].filter(d => !deducted.has(d)).sort();
@@ -7338,8 +7339,10 @@ async function savePosRaw() {
     if (pv.deduct && pv.match.length) {
       for (const d of posDeductedDays(st)) deducted.add(d);
       const byDay = new Map();
+      const latestBase = stockBaseLoad()[st] || '';
       for (const m of pv.match) {
         if (!selected.has(m.date) || deducted.has(m.date)) continue;
+        if (latestBase && m.date < latestBase) continue;
         if (!byDay.has(m.date)) byDay.set(m.date, new Map());
         const day = byDay.get(m.date);
         day.set(m.pid, (day.get(m.pid) || 0) + m.q);
@@ -8239,7 +8242,7 @@ function loginView() {
   const f = S.ui.apply ||= { name: '', company: '', other: '', places: [], position: '', phone: '', memo: '' };
   const sent = S.ui.applied;
   return `<div style="padding:16px"><div class="login">
-    <div class="brand"><img src="oninter_logo.png" alt="온인터내셔널 로고" width="72" height="72"><span class="wm big">온인터내셔널</span><b style="font-size:15px">매장·매출 관리</b><span style="font-size:13px;color:#E5F3F0">오프라인 매장 · 온키호테 · 쿠지사업 운영 · 블로그 운영</span></div>
+    <div class="brand"><img src="oninter_logo.webp?v=168-light3" alt="온인터내셔널 로고" width="72" height="72"><span class="wm big">온인터내셔널</span><b style="font-size:15px">매장·매출 관리</b><span style="font-size:13px;color:#E5F3F0">오프라인 매장 · 온키호테 · 쿠지사업 운영 · 블로그 운영</span></div>
     ${S.ui.authUser && S.ui.authUser.blocked ? `<div class="card"><h2>재고를 볼 수 없습니다</h2><p style="margin:0">${S.ui.authUser.blocked === 'revoked' ? '접근이 해지된 계정입니다.' : '등록되지 않은 구글 계정입니다. 대표·본부장이 등록한 이메일만 재고를 봅니다.'}</p></div><button class="btn" id="logout2">다른 계정으로 로그인</button>` : ''}
     ${S.mode === 'demo' ? '<div class="note">미리보기: 직원이 처음 들어오면 보는 화면입니다. 실제로는 등록된 구글 계정만 들어옵니다.</div>' : ''}
     ${inAppNotice()}
@@ -9700,8 +9703,8 @@ async function popReloadSheet() {
 async function start() {
   try {
     const early = window.__startData || {}; window.__startData = null;
-    if ((!FB || wantDemo()) && DB === DemoBackend) { DemoBackend.prefetch = early.demo || fetch('demo-data.json'); DemoBackend.prefetch.catch(() => {}); }
-    try { S.popSeed = (await (await (early.pop || fetch('data/popup-products.json'))).json()).popups || []; } catch (e) { S.popSeed = []; }
+    if ((!FB || wantDemo()) && DB === DemoBackend) { DemoBackend.prefetch = early.demo || window.SMGDemoData(); DemoBackend.prefetch.catch(() => {}); }
+    try { S.popSeed = (await (await (early.pop || fetch('data/popup-products.json?v=168-light3'))).json()).popups || []; } catch (e) { S.popSeed = []; }
     try { S.popLive = JSON.parse(localStorage.getItem('smg-popup-live-v137') || '[]'); } catch (e) { S.popLive = []; }
     loadUpBatches();
     if (FB && !wantDemo()) { S.mode = 'live'; DB = FB.backend; await FB.start(); }
@@ -11412,7 +11415,42 @@ function recordLoss(st, before) {
 }
 function lossRecords(sc, st) {
   sc = sc || scopeInfo(); st = st || S.stores[0];
-  return lossLoad().filter(x => x.store === st && x.status !== 'reverted' && (sc.kind === 'regular' ? x.kind === 'regular' && (!sc.ip || x.scope === sc.key || x.scope === 'regular') : x.scope === sc.key));
+  const list = lossLoad().filter(x => x.store === st && x.status !== 'reverted');
+  if (!list.some(x => x.source === 'staff')) {
+    return list.filter(x => sc.kind === 'regular' ? x.kind === 'regular' && (!sc.ip || x.scope === sc.key || x.scope === 'regular') : x.scope === sc.key);
+  }
+  const ids = scopePids(sc);
+  const out = [];
+  for (const x of list) {
+    if (x.source !== 'staff') {
+      if (sc.kind === 'regular' ? x.kind === 'regular' && (!sc.ip || x.scope === sc.key || x.scope === 'regular') : x.scope === sc.key) out.push(x);
+      continue;
+    }
+    // 직원 화면에서 기록한 실사도 현재 상품 구분에 맞춰 관리자 로스에 표시
+    const rows = (x.rows || []).filter(r => S.P[r.pid] ? ids.has(r.pid) :
+      (sc.kind === 'regular' ? x.kind === 'regular' : x.scope === sc.key)).map(r => {
+        const p = S.P[r.pid];
+        if (!p) return r;
+        const a = lossAmountOf(p, Number(r.loss || 0));
+        const y = Object.assign({}, r);
+        if (!y.price && !y.gift && a.price) { y.price = a.price; y.lossAmt = a.amt; }
+        if (y.costAmt == null && a.cost != null) y.costAmt = a.cost;
+        return y;
+      });
+    if (!rows.length) continue;
+    out.push(Object.assign({}, x, {
+      scope: sc.key, scopeName: sc.name, kind: sc.kind, rows, counted: rows.length,
+      lossQty: rows.reduce((a, r) => a + Number(r.loss || 0), 0),
+      excessQty: rows.reduce((a, r) => a + Number(r.excess || 0), 0),
+      lossAmt: rows.reduce((a, r) => a + Number(r.lossAmt || 0), 0),
+      costAmt: rows.some(r => r.costAmt != null) ? rows.reduce((a, r) => a + Number(r.costAmt || 0), 0) : null,
+      final: sc.kind === 'collab' && !!x.final
+    }));
+  }
+  return out.map((x, i) => {
+    if (x.source === 'staff' || (i > 0 && out[i - 1].source === 'staff')) return Object.assign({}, x, { from: i > 0 ? out[i - 1].date : '첫 입고' });
+    return x;
+  });
 }
 function missedRegularDays(doc, recs) {
   if (!doc || !doc.start) return [];

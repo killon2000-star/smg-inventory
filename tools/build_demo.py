@@ -50,4 +50,8 @@ for pid,dd in sold.items():
 # 기타 내역 예시(에바): 파손 폐기 2, 매장 이동은 없음 → 기대 숫자 유지 위해 폐기 없이 0개짜리 대신 다른 IP에 예시
 mv('2026-10-20','SMG-00001','폐기',-1,'파손') if 'SMG-00001' in stock else None
 json.dump(dict(asof='2026-10-28',products=prods,stock={'suwon':stock},moves=moves,incoming=[],sales={'suwon':sales},settle=[],settleRules=None),open('/workspace/smg-inventory-v2/demo-data.json','w'),ensure_ascii=False)
+import gzip, pathlib
+_demo = pathlib.Path('/workspace/smg-inventory-v2/demo-data.json')
+_raw = json.dumps(json.loads(_demo.read_text()), ensure_ascii=False, separators=(',', ':')).encode()
+pathlib.Path(str(_demo) + '.gz').write_bytes(gzip.compress(_raw, compresslevel=9, mtime=0))
 E9=[s for s in eva]; print('eva in',sum(int(eva[s]['입고']) for s in eva),'sold',-sum(m['qty'] for m in moves if m['pid'] in eva and m['type']=='판매'),'stock',sum(stock[s] for s in eva),'days',len(days),'moves',len(moves))
