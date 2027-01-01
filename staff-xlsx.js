@@ -101,7 +101,12 @@
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
   }
   function xmlDec(s) {
-    return String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    return String(s ?? '').replace(/&(lt|gt|quot|apos|amp|#x[0-9a-fA-F]+|#[0-9]+);/g, (all, k) => {
+      const named = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+      if (Object.prototype.hasOwnProperty.call(named, k)) return named[k];
+      const n = k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
+      return n > 0 && n <= 0x10FFFF && !(n >= 0xD800 && n <= 0xDFFF) ? String.fromCodePoint(n) : all;
+    });
   }
   function colName(i) {
     let n = i + 1, s = '';

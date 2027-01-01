@@ -43,7 +43,7 @@
     time: ['입고시간', '입고 시간', '시간', '도착시간'],
     vendor: ['매입거래처', '매입 거래처', '거래처', '매입처', '공급처', '업체'],
     kind: ['상품종류', '상품 종류', '종류', '구분'],
-    ip: ['ip', 'IP', '작품'],
+    ip: ['ip', 'IP', '작품', '팝업명'],
     barcode: ['바코드', 'barcode'],
     name: ['상품명(한글)', '상품명 (한글)', '상품명', '품명', '제품명'],
     qty: ['입고수량', '입고 수량', '예정수량', '수량'],
@@ -267,6 +267,10 @@
           const v = headMatch(lab, keys);
           if (v > sc) { sc = v; kind = k; }
         }
+        const shared = window.SMGApp || {};
+        if (shared.isPlanQtyAlias && shared.isPlanQtyAlias(lab)) { kind = 'qty'; sc = 110; }
+        else if (shared.isActualQtyAlias && shared.isActualQtyAlias(lab)) { kind = 'recvQty'; sc = 110; }
+        else if (/^(dp|dp수량)$/.test(nz(lab))) { kind = ''; sc = 0; }
         // 입고일 vs 입고예정일: prefer more specific
         if (kind === 'recvDate' && headMatch(lab, HEAD.date) >= headMatch(lab, HEAD.recvDate) && /예정/.test(lab)) kind = 'date';
         if (kind && sc >= 2 && (map[kind] == null || sc > (map['_' + kind] || 0))) {
@@ -303,12 +307,25 @@
     const warns = [];
     const header = ibsFindHeader(rows);
     if (!header) return { rows: [], warns: ['머리글을 찾지 못했습니다. 열 이름이 달라도 일정·거래처·상품명·수량이 있으면 읽습니다.'], meta: ibsScanMeta(rows), sheetName };
-    const map = header.map;
+    const map = { ...header.map };
+    const shared = window.SMGApp || {};
+    if (shared.qtyCandidateColumns && (map.qty == null || map.recvQty == null) && (map.name != null || map.barcode != null)) {
+      const hs = (rows[header.row] || []).map(cellStr);
+      const used = new Set(Object.keys(map).filter(k => !k.startsWith('_')).map(k => map[k]));
+      const cs = shared.qtyCandidateColumns(hs, rows, header.row + 1, null).filter(c => !used.has(c.c) && shared.unknownQtyColumn(hs[c.c] || ''));
+      if (map.qty == null && map.recvQty == null) {
+        if (cs.length >= 2) [map.qty, map.recvQty] = shared.orderInferredPair(cs[0], cs[1], rows, header.row + 1);
+        else if (cs.length === 1) map.qty = cs[0].c;
+      } else if (map.qty == null && cs.length) map.qty = cs[0].c;
+      else if (map.recvQty == null && cs.length) map.recvQty = cs[0].c;
+      if (cs.length && map._inferred == null) warns.push('열 이름이 애매한 숫자 열을 수량으로 읽었습니다. 수량을 확인해 주세요.');
+    }
     const meta = ibsScanMeta(rows);
     const out = [];
     for (let r = header.row + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       if (!row.some(v => v != null && String(v).trim() !== '')) continue;
+      if (row.some(v => /^(합계|총계|소계|총합)(\([^)]*\))?$|^total$/i.test(String(v ?? '').replace(/\s/g, '')))) continue;
       const name = cellStr(row[map.name]);
       const dateCell = map.date != null ? ibsCell(ws, r, map.date, rows) : { v: '', w: '' };
       const date = map.date != null ? asDate(dateCell.v, dateCell.w) : '';
@@ -352,6 +369,7 @@
       if (!date) w.push('입고 예정일이 없습니다');
       const isGift = /특전/.test(kind) || /특전/.test(name) || rec.gift != null;
       if (qty == null && !isGift) w.push('입고 수량이 없습니다');
+      if ((qty != null && qty < 0) || (rec.recvQty != null && rec.recvQty < 0)) w.push('마이너스 수량이 있습니다');
       if (rec.sale != null && rec.dp != null && qty != null && rec.sale + rec.dp !== qty) w.push('판매+DP(' + (rec.sale + rec.dp) + ')와 입고 수량(' + qty + ')이 다릅니다');
       if (!name) w.push('상품명이 없습니다');
       if (w.length) rec.warn = w.join(' · ');
@@ -380,6 +398,22 @@
     const ws = wb.Sheets[pick.name];
     const rows = ibsSheetRows(ws);
     const parsed = ibsParseSheet(rows, pick.name, ws);
+    const h = ibsFindHeader(rows);
+    if (h) {
+      const hs = (rows[h.row] || []).map(cellStr);
+      const width = rows.reduce((n, r) => Math.max(n, (r || []).length), hs.length);
+      const cols = [];
+      for (let c = 0; c < width; c++) {
+        const label = hs[c] || '';
+        if (c === h.map.name || c === h.map.barcode || /전화|주소|담당|수령담당|판매가|가격|금액/.test(label)) continue;
+        const vals = rows.slice(h.row + 1, h.row + 101).map(r => cellStr((r || [])[c])).filter(Boolean);
+        if (c === h.map.qty || c === h.map.recvQty || (vals.length && vals.filter(v => /^-?[\d,]+(\.\d+)?개?$/.test(v)).length / vals.length >= .6)) cols.push({ i: c, label: (c + 1) + '번째 열' + (label ? ' · ' + label : '') });
+      }
+      parsed.qtyCol = h.map.qty == null ? -1 : h.map.qty;
+      parsed.recvCol = h.map.recvQty == null ? -1 : h.map.recvQty;
+      parsed.columns = cols;
+      Object.defineProperty(parsed, '_rows', { value: rows, enumerable: false });
+    }
     parsed.warns = (pick.warns || []).concat(parsed.warns || []);
     parsed.file = file.name || '';
     parsed.sheetName = pick.name;
@@ -519,12 +553,23 @@
       const doc = ibsDoc(st);
       const prevSame = (doc.batches || []).filter(b => b.file === parsed.file && b.status !== 'reverted');
       if (prevSame.length) parsed.warns = ['같은 이름의 파일을 이미 올렸습니다. 막지는 않습니다. 같은 구분의 지금 일정이 이 파일로 바뀌고, 다른 구분은 그대로입니다.'].concat(parsed.warns || []);
-      const goods = (S.ui && S.ui.ibSchedGoods) || '';
+      let goods = (S.ui && S.ui.ibSchedGoods) || '';
+      if (!goods) {
+        const text = [parsed.file, parsed.sheetName, (parsed.meta || {}).title].join(' ');
+        goods = /상설/.test(text) ? 'regular' : /콜라보|팝업/.test(text) || (parsed.rows || []).some(r => r.ip) ? 'collab' : 'regular';
+        parsed.warns.push((goods === 'collab' ? '콜라보' : '상설') + ' 상품으로 골랐습니다. 위에서 바꿀 수 있습니다.');
+      }
       parsed.goods = goods;
+      Object.defineProperty(parsed, '_source', { value: { rows: parsed._rows }, writable: true, enumerable: false });
+      const all = parsed.rows || [];
+      const sig = JSON.stringify(all.map(r => [r.barcode, r.name, r.date, r.qty, r.recvQty]));
+      parsed.sig = ibsSignature(sig);
+      const same = (doc.batches || []).some(b => b.status !== 'reverted' && b.sig && b.sig === parsed.sig);
+      if (same && !prevSame.length) parsed.warns.unshift('같은 내용의 일정이 이미 등록되어 있습니다. 저장하면 같은 구분의 일정을 이 파일로 바꿉니다.');
       S.ui.ibSchedPrev = parsed;
       S.ui.ibSchedDay = null;
       S.ui.ibSchedAlsoIb = false;
-      const oldSame = goods ? ibsRowsOfGoods(doc.rows || [], goods) : [];
+      const oldSame = parsed.goods ? ibsRowsOfGoods(doc.rows || [], parsed.goods) : [];
       S.ui.ibSchedDiff = ibsDiff(oldSame, parsed.rows || []);
       S.ui.ibSchedConfirm = true;
       render();
@@ -572,8 +617,8 @@
       const plan = r.qty != null ? r.qty : 0;
       const key = String(r.barcode || '') + '\t' + String(r.name || '') + '\t' + String(r.ip || '');
       const prevI = seen.get(key);
-      if (prevI) { prevI.plan += plan || 0; return; }
-      const it = { key: 'c:' + key, pid: '', idCode: '', name: r.displayName || r.name || '', opt: '', bc: r.barcode || '', code: r.barcode || '', plan: plan || 0, actual: null, note: r.note || '' };
+      if (prevI) { prevI.plan += plan || 0; if (r.recvQty != null) prevI.actual = (prevI.actual || 0) + Number(r.recvQty); return; }
+      const it = { key: 'c:' + key, pid: '', idCode: '', name: r.displayName || r.name || '', opt: '', bc: r.barcode || '', code: r.barcode || '', plan: plan || 0, actual: r.recvQty == null ? null : Number(r.recvQty), note: r.note || '', ip: r.ip || '', ...(/특전/.test(r.kind || '') ? { goodsKind: '특전', price: 0 } : {}) };
       seen.set(key, it);
       items.push(it);
     });
@@ -597,7 +642,7 @@
       fromSched: upId || ''
     };
     S.inbounds = S.inbounds || [];
-    S.inbounds.push(ib);
+    if (!S.inbounds.some(x => x.id === ib.id)) S.inbounds.push(ib);
     const _db = getDB();
     if (_db && _db.saveInbound) {
       try { await _db.saveInbound(JSON.parse(JSON.stringify(ib))); }
@@ -605,9 +650,63 @@
     }
     toast('입고 예정에도 ' + items.length + '종을 넣었습니다.');
   }
+  function ibsSignature(text) {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  }
+  function ibsBlockReason(prev) {
+    const rows = (prev && prev.rows) || [];
+    if (!rows.length) return '올릴 입고 일정이 없습니다. 파일이 비어 있거나 상품을 읽지 못했습니다.';
+    if (!rows.some(r => Number(r.qty) > 0 || Number(r.recvQty) > 0)) return '입고 수량이 모두 비어 있거나 0입니다. 수량 열을 확인하거나 다른 파일을 올려 주세요.';
+    return '';
+  }
+  function ibsColumnHtml(prev) {
+    if (!prev.columns) return '';
+    const sel = (key, label, value) => '<div class="ibmap-field"><label for="ibs-' + key + '">' + label + '</label><select class="inp" id="ibs-' + key + '" data-ibs-column="' + key + '"><option value="-1"' + (value < 0 ? ' selected' : '') + '>사용 안 함</option>' +
+      prev.columns.map(c => '<option value="' + c.i + '"' + (c.i === value ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('') + '</select></div>';
+    const rows = prev.rows || [];
+    const block = ibsBlockReason(prev);
+    return '<section class="ibmap sg-inline"><div class="ibmap-grid">' + sel('qty','예정으로 읽은 열',prev.qtyCol) + sel('recvQty','실입고로 읽은 열',prev.recvCol) + '</div><p class="ibmap-help" style="margin:.6em 0 0">예정 ' + fmtN(rows.reduce((a,r)=>a+Number(r.qty||0),0)) + '개 · 실입고 ' + fmtN(rows.reduce((a,r)=>a+Number(r.recvQty||0),0)) + '개. 일정을 저장해도 매장 재고는 바뀌지 않습니다.</p></section>' +
+      (block ? '<div class="ibnotice check"><p>' + esc(block) + '</p></div>' : '');
+  }
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (!t || !t.matches || !t.matches('[data-ibs-column]')) return;
+    const prev = S.ui.ibSchedPrev;
+    const rows = prev && prev._source && prev._source.rows;
+    if (!rows) return;
+    const key = t.dataset.ibsColumn === 'qty' ? 'qtyCol' : 'recvCol';
+    const other = key === 'qtyCol' ? 'recvCol' : 'qtyCol';
+    const v = Number(t.value);
+    if (v >= 0 && prev[other] === v) prev[other] = prev[key];
+    prev[key] = v;
+    for (const r of prev.rows || []) {
+      const src = rows[r.srcLine - 1] || [];
+      r.qty = prev.qtyCol >= 0 ? parseQty(src[prev.qtyCol]) : null;
+      r.recvQty = prev.recvCol >= 0 ? parseQty(src[prev.recvCol]) : null;
+      const w = String(r.warn || '').split(' · ').filter(x => x && x !== '입고 수량이 없습니다' && x !== '마이너스 수량이 있습니다');
+      if (r.qty == null && !/특전/.test(r.kind || '')) w.push('입고 수량이 없습니다');
+      if ((r.qty != null && r.qty < 0) || (r.recvQty != null && r.recvQty < 0)) w.push('마이너스 수량이 있습니다');
+      r.warn = w.join(' · ');
+    }
+    prev.sig = ibsSignature(JSON.stringify((prev.rows || []).map(r => [r.barcode, r.name, r.date, r.qty, r.recvQty])));
+    const doc = ibsDoc();
+    S.ui.ibSchedDiff = ibsDiff(prev.goods ? ibsRowsOfGoods(doc.rows || [], prev.goods) : [], prev.rows || []);
+    render();
+  });
+
+  let ibsApplying = false;
   async function ibsApplyPrev() {
+    if (ibsApplying) return;
+    ibsApplying = true;
+    try { await ibsApplyPrevRaw(); } finally { ibsApplying = false; }
+  }
+  async function ibsApplyPrevRaw() {
     const prev = S.ui.ibSchedPrev;
     if (!prev) return;
+    const block = ibsBlockReason(prev);
+    if (block) { toast(block); return; }
     const goods = (prev.goods || (S.ui && S.ui.ibSchedGoods) || '');
     if (goods !== 'collab' && goods !== 'regular') {
       toast('콜라보·상설 중 어떤 건지 골라 주세요. 막지는 않습니다. 고르면 그대로 올립니다.');
@@ -633,6 +732,7 @@
       kind: KIND,
       goods,
       file: prev.file || '',
+      sig: prev.sig || '',
       rows: incoming.length,
       warns,
       effects: [{ type: 'ibsched', store: st, goods, before, after: { rows: nextRows, title, dock, notice, file: prev.file }, warn: warns.length > 0, key: 'goods:' + goods }],
@@ -982,6 +1082,7 @@
         <div class="ibs-cfile">${esc(prev.file || '')}${prev.sheetName ? ' · ‘' + esc(prev.sheetName) + '’ 탭' : ''} · ${fmtN((prev.rows || []).length)}품목</div>
         ${ibsKindSwitch(goods)}
         <p class="ibs-clead">${lead}</p>
+        ${ibsColumnHtml(prev)}
         <div class="ibs-cstats">
           <div class="ibs-cstat add"><div class="n">${fmtN(d.added)}</div><div class="l">추가</div></div>
           <div class="ibs-cstat chg"><div class="n">${fmtN(d.changed)}</div><div class="l">변경</div></div>
@@ -993,7 +1094,7 @@
       </div>
       <div class="ibs-cfoot">
         <button type="button" class="btn" id="ibsConfCancel">취소</button>
-        <button type="button" class="btn pri" id="ibsConfApply">${applyLab}</button>
+        <button type="button" class="btn pri" id="ibsConfApply" ${ibsBlockReason(prev) ? 'disabled' : ''}>${applyLab}</button>
       </div>
     </div>`;
   }

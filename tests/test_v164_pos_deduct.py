@@ -96,6 +96,16 @@ def main():
             rec('부팅', '미리보기 로그인됨', True)
             rec('버전', '앱이 v168', page.evaluate("() => (document.querySelector('script[src*=\"app.js\"]') || {}).src || ''").find('v=168') >= 0)
 
+            # v168: 저장 전 확인창에서 저장을 확인한다.
+            page.evaluate("""() => {
+              new MutationObserver(() => {
+                const ok = document.querySelector('#stockGuard [data-sgok]');
+                if (ok && !ok.disabled && !ok.dataset.testClicked) {
+                  ok.dataset.testClicked = '1';
+                  setTimeout(() => ok.click(), 0);
+                }
+              }).observe(document.body, { childList: true, subtree: true });
+            }""")
             setup = page.evaluate(SETUP, list(FIX.read_bytes()))
             rec('미리보기', '하루 파일 3종을 읽고 차감 대상이 됨',
                 not setup.get('err') and setup.get('matchN') == 3 and setup.get('matchQ') == 6 and setup.get('deduct') is True,

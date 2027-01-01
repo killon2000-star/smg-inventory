@@ -208,7 +208,7 @@ const userCo = u => !u ? '' : (u.company === '기타(직접 입력)' ? (u.compan
 // 이름이 바뀐 사람(예: 영어 이름 → 실명)도 지금 이름·직급으로 보여 줌
 const akaUser = (by, co) => [S.user, ...(S.users || [])].filter(Boolean).find(x => (x.name === by || (x.aka || []).includes(by)) && (!co || userCo(x) === co));
 const whoText = (by, co) => { if (!by) return ''; const u = akaUser(by, co); return u ? `${u.name}${u.position ? ' ' + u.position : ''} (${userCo(u) || co || ''})` : `${by}${co ? ` (${co})` : ''}`; };
-function stampMoves(list, file) { for (const m of list) { if (!m.co) m.co = userCo(S.user); if (S.user && !m.uid) m.uid = S.user.uid; if (m.by === '자동(POS)') m.upBy = S.user ? S.user.name : ''; if (file && !m.file) m.file = file; } return list; }
+function stampMoves(list, file) { if (typeof sgActive !== 'undefined' && sgActive && list.length && !list.some(m => m.sg)) list[0].sg = { id: sgActive.id, op: sgActive.op, scope: sgActive.scope, sig: sgActive.sig, file: sgActive.file, manual: !!sgActive.manual }; for (const m of list) { if (!m.co) m.co = userCo(S.user); if (S.user && !m.uid) m.uid = S.user.uid; if (m.by === '자동(POS)') m.upBy = S.user ? S.user.name : ''; if (file && !m.file) m.file = file; } return list; }
 
 /* ───────── 색인 ───────── */
 function indexProducts() {
@@ -233,7 +233,8 @@ function findProduct(code) {
 function stockOf(store, pid) { return (S.stock[store] || {})[pid] || 0; }
 const SHELF_STORE = 'suwon';
 const SHELF_IPS = ['에반게리온', '진격의 거인'];   // 수원 창고·매대 시범. 여기만 더하면 다음 IP도 같은 화면을 쓴다
-function onShelf(p) { return !!(p && SHELF_IPS.includes(p.ip)); }
+function onShelf(p) { return !!(p && (SHELF_IPS.includes(p.ip) || p.shelfManaged || (S.cab && Object.prototype.hasOwnProperty.call(S.cab, p.id)))); }
+function sgEnableShelf(p) { if (p && !onShelf(p)) { p.shelfManaged = true; if (DB.saveProduct) DB.saveProduct(p); } }
 function shelfOf(st, pid) { return st === SHELF_STORE ? +((S.cab || {})[pid] || 0) : 0; }
 function roomOf(st, pid) { return stockOf(st, pid) - shelfOf(st, pid); }
 function stampList(list) {
@@ -487,7 +488,6 @@ function scanFlash(code) {
     S.ui.scanHit = p.id; S.ui.scanBad = false; S.ui.scanMsg = `${p.name} 실입고 ${fmt(row.actual)}`; beep(true); render(); return;
   }
   if (view === 'pull') {
-    if (!onShelf(p)) { S.ui.scanBad = true; S.ui.scanMsg = `${p.name}은 매대 시범 상품이 아닙니다`; S.ui.scanHit = ''; beep(false); render(); return; }
     const pull = S.ui.pull ||= { q: '', pid: '', qty: '' };
     const next = (pull.pid === p.id ? (parseInt(pull.qty, 10) || 0) : 0) + 1;
     pull.pid = p.id; pull.qty = String(next);
@@ -1476,7 +1476,11 @@ function wantDemo() {
 }
 function canRegQty() { return !stockFloor() && (typeof popAdmin === 'function' ? (popAdmin() || can('move') || can('count') || isOwner()) : true); }
 function isOnhand() { return S.ui.cntKind === 'onhand'; }
-function actPair(planId, stockId) {
+function actPair(planId, stockId, direct) {
+  if (direct) return '<div class="actpair acttriple" role="group" aria-label="등록 방법">' +
+    '<div class="actcell"><button type="button" class="btn pri" id="' + planId + '" data-actgo="plan">입고 예정 등록</button><small>들어올 예정을 적어 둡니다</small></div>' +
+    '<div class="actcell"><button type="button" class="btn pri" id="' + stockId + '" data-actgo="stock">실재고 입력</button><small>현재 재고를 입력한 수량으로 덮어씁니다</small></div>' +
+    '<div class="actcell"><button type="button" class="btn pri" id="ibDirectGo" data-ibdirect>실입고 파일로 바로 입고</button><small>실제 들어온 수량을 재고에 더합니다</small></div></div>';
   return `<div class="actpair" role="group" aria-label="등록 방법"><button type="button" class="btn pri" id="${planId}" data-actgo="plan">입고 예정 등록</button><button type="button" class="btn pri" id="${stockId}" data-actgo="stock">실재고 입력</button></div>`;
 }
 function openPlanReg(from) {
@@ -1576,14 +1580,27 @@ function upBatchCard(menus) {
     return `<div class="uprow${done ? ' muted' : ''}"><b>${esc(u.file || '직접 입력')}</b><div class="code">${esc(fmtWhen(u.at))}${u.by ? ' · ' + esc(u.by) : ''} · ${upBatchSize(u)}${nWarn ? ' · 경고 ' + nWarn : ''}${done ? ' · 취소됨' : ''}</div>${done ? '' : `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn" data-uprows="${esc(u.id)}">문제 행만 삭제</button><button type="button" class="btn danger" data-upundo="${esc(u.id)}">이 파일 등록 취소</button></div>`}</div>`;
   }).join('')}</div>`;
 }
+function sgSameProduct(p, bc, name) {
+  if (!p) return false;
+  const old = String(p.barcode || '').trim();
+  if (bc && old && old !== bc) return false;
+  if (bc && !old) return norm(p.name) === norm(name || '');
+  return true;
+}
 function ensureProduct(r) {
   const bc = foldText(r.bc || r.barcode || r.code || '').replace(/\s/g, '');
   const sku = String(r.sku || '').trim();
   const name = String(r.name || '').trim() || '이름 없음';
   let p = bc && typeof productByBarcode === 'function' ? productByBarcode(bc) : null;
-  if (!p && r.pid && S.P[r.pid]) p = S.P[r.pid];
-  if (!p && sku) { const hits = findProduct(sku) || []; if (hits.length) p = hits[0]; }
-  if (!p && name && name !== '이름 없음') { const hits = nameHits(name); if (hits.length === 1) p = hits[0]; }
+  if (!p && r.pid && S.P[r.pid] && sgSameProduct(S.P[r.pid], bc, name)) p = S.P[r.pid];
+  if (!p && sku && sku !== name) {
+    const hits = (findProduct(sku) || []).filter(x => sgSameProduct(x, bc, name) && (!x.barcode || !bc || x.barcode === bc));
+    if (hits.length === 1) p = hits[0];
+  }
+  if (!p && name && name !== '이름 없음') {
+    const hits = ((S.byName && S.byName[norm(name)]) || []).filter(x => sgSameProduct(x, bc, name) && (!r.ip || !x.ip || x.ip === r.ip));
+    if (hits.length === 1) p = hits[0];
+  }
   if (p) return { prod: p, created: false };
   const id = bc || ('n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
   const ip = typeof fileIp === 'function' ? fileIp(r.ip, name) : { ip: r.ip || '', cat: r.cat || '' };
@@ -1597,12 +1614,20 @@ async function applyUpEffectReverse(e) {
   if (e.type === 'ibsched') { if (typeof ibsApplyReverse === 'function') ibsApplyReverse(e); return; }
   if (e.type === 'stock') {
     const st = e.store || S.stores[0];
-    const cur = stockOf(st, e.pid);
-    const target = e.before;
-    const diff = (target == null ? 0 : +target) - cur;
-    if (diff !== 0 && e.pid) {
-      const m = { id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: today(), store: st, type: typeof COUNT_TYPE !== 'undefined' ? COUNT_TYPE : '재고 조정', pid: e.pid, qty: diff, cab: 0, memo: `업로드 취소${e.file ? ' · ' + e.file : ''}`, by: (S.user || {}).name || '', at: new Date().toISOString() };
-      stampList([m]); await DB.saveMoves(stampMoves([m], e.file || '')); S.moves.push(m); applyStock(m);
+    const d = sgStockUndoDelta(e);
+    if ((d.qty !== 0 || d.cab !== 0) && e.pid) {
+      const m = { id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: today(), store: st, type: typeof COUNT_TYPE !== 'undefined' ? COUNT_TYPE : '재고 조정', pid: e.pid, qty: d.qty, cab: d.cab, memo: '업로드 취소' + (e.file ? ' · ' + e.file : ''), by: (S.user || {}).name || '', at: new Date().toISOString() };
+      if (e.moveId) m.voidOf = e.moveId;
+      stampList([m]); await sgSaveReverse(m);
+    }
+  } else if (e.type === 'popupItem') {
+    const p = popById(e.popupId);
+    if (p) {
+      const copy = JSON.parse(JSON.stringify(p));
+      const i = (copy.items || []).findIndex(x => x.id === e.itemId);
+      if (e.before) { if (i >= 0) copy.items[i] = JSON.parse(JSON.stringify(e.before)); else (copy.items ||= []).push(JSON.parse(JSON.stringify(e.before))); }
+      else if (i >= 0) copy.items.splice(i, 1);
+      await persistPopup(copy);
     }
   } else if (e.type === 'popup') {
     const p = popById(e.popupId); const it = p && (p.items || []).find(x => x.id === e.itemId);
@@ -1610,12 +1635,17 @@ async function applyUpEffectReverse(e) {
   } else if (e.type === 'inboundItem') {
     const ib = S.inbounds.find(x => x.id === e.inboundId);
     if (ib) {
+      if (ib.status === 'received' && e.op === 'add') {
+        const it = (ib.items || []).find(x => x.key === e.itemKey);
+        if (it) for (const m of sgInboundMoves(ib, it)) await sgSaveReverse(sgReverseMove(m));
+      }
       if (e.op === 'add') ib.items = (ib.items || []).filter(x => x.key !== e.itemKey);
       else if (e.field) { const it = (ib.items || []).find(x => x.key === e.itemKey || (e.pid && x.pid === e.pid)); if (it) it[e.field] = e.before; }
       if (DB.saveInbound) await DB.saveInbound(ib);
     }
   } else if (e.type === 'inbound') {
     const ib = S.inbounds.find(x => x.id === e.inboundId);
+    if (ib && ib.status === 'received') for (const m of sgInboundMoves(ib)) await sgSaveReverse(sgReverseMove(m));
     if (ib && ib.status !== 'received' && DB.deleteInbound) await DB.deleteInbound(ib.id);
     else if (ib && DB.deleteInbound) await DB.deleteInbound(ib.id);
     S.inbounds = S.inbounds.filter(x => x.id !== e.inboundId);
@@ -1624,10 +1654,7 @@ async function applyUpEffectReverse(e) {
   } else if (e.type === 'move') {
     const m = S.moves.find(x => x.id === e.moveId);
     if (m && (m.type === '매장 이동' || m.type === '매장 이동(받음)')) await cancelStoreMove(m.id, '업로드 취소');
-    else if (m) {
-      const inv = { ...m, id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), qty: -(m.qty || 0), cab: -(m.cab || 0), memo: (m.memo || '') + ' · 업로드 취소', at: new Date().toISOString() };
-      stampList([inv]); await DB.saveMoves(stampMoves([inv], e.file || '')); S.moves.push(inv); applyStock(inv);
-    }
+    else if (m && !m.voided && !S.moves.some(x => x.voidOf === m.id)) await sgSaveReverse(sgReverseMove(m));
   } else if (e.type === 'salesDay') {
     const st = e.store, date = e.date, ym = date.slice(0, 7), dd = date.slice(8);
     if (e.before) {
@@ -1639,6 +1666,9 @@ async function applyUpEffectReverse(e) {
       if (mon && mon.days) delete mon.days[dd];
     }
   } else if (e.type === 'product' && e.op === 'add' && e.pid) {
+    const remaining = Object.values(S.stock || {}).some(st => st && Number(st[e.pid] || 0) !== 0);
+    const usedElsewhere = (S.inbounds || []).some(ib => (ib.items || []).some(x => x.pid === e.pid));
+    if (remaining || usedElsewhere) { e.reverted = true; e.kept = true; return; }
     S.products = S.products.filter(p => p.id !== e.pid);
     const st = e.store || S.stores[0]; if (S.stock[st]) delete S.stock[st][e.pid];
     indexProducts(); if (DB.deleteProduct) await DB.deleteProduct(e.pid);
@@ -1646,12 +1676,26 @@ async function applyUpEffectReverse(e) {
   e.reverted = true;
 }
 async function revertUpBatch(id, onlyKeys) {
+  if (sgUndoBusy.has(id)) { toast('이 등록을 되돌리는 중입니다.'); return; }
+  sgUndoBusy.add(id);
+  try { return await revertUpBatchRaw(id, onlyKeys); }
+  finally { sgUndoBusy.delete(id); }
+}
+async function revertUpBatchRaw(id, onlyKeys) {
   loadUpBatches();
   const b = (S.upBatches || []).find(x => x.id === id);
   if (!b || b.status === 'reverted') return;
   const effects = (b.effects || []).filter(e => !e.reverted && (!onlyKeys || (onlyKeys === 'warns' ? e.warn : onlyKeys.includes(e.key))));
   for (const e of effects.slice().reverse()) await applyUpEffectReverse(e);
-  if (!(b.effects || []).some(e => !e.reverted)) b.status = 'reverted';
+  if (!(b.effects || []).some(e => !e.reverted)) {
+    b.status = 'reverted';
+    if (S.ui.cntUndo && S.ui.cntUndo.batch === b.id) { S.ui.cntUndo = null; try { localStorage.removeItem('smg-count-undo'); } catch (e) {} }
+    let hs = [];
+    try { hs = JSON.parse(localStorage.getItem(sgKey()) || '[]'); } catch (e) { hs = []; }
+    hs = Array.isArray(hs) ? hs.map(h => h.batch === b.id ? { ...h, cancelled: true } : h) : [];
+    sgMemory = sgMemory.map(h => h.batch === b.id && h.mode === S.mode ? { ...h, cancelled: true } : h);
+    try { localStorage.setItem(sgKey(), JSON.stringify(hs)); } catch (e) {}
+  }
   persistUpBatches(); persistDemoState();
   await logUp({ button: b.menu, file: b.file, action: onlyKeys === 'warns' ? '문제 행 삭제' : (onlyKeys ? '행 삭제' : '파일 등록 취소'), note: `${effects.length}건 되돌림` });
   toast(onlyKeys === 'warns' ? `문제 행 ${effects.length}건을 지웠습니다` : (onlyKeys ? '선택한 행을 지웠습니다' : `${b.file || '등록'}을 취소하고 값을 되돌렸습니다`));
@@ -1670,6 +1714,11 @@ function clipMoveMsg(clipped) {
   return (clipped || []).map(c => `${c.place} 재고 ${fmt(c.have)}개라 ${fmt(c.n)}개만 이동했습니다(요청 ${fmt(c.ask)}개)${c.name ? ' · ' + c.name : ''}`).join(' / ');
 }
 function rememberFile(key, x, mode) {
+  if (x && x.rows && ['cnt', 'ship', 'pull', 'mv', 'ibAct', 'reg'].includes(key)) {
+    const out = sgRemember(key, x, mode);
+    S.ui.colPicks[key].inline = true;
+    return out;
+  }
   S.ui.colPicks = S.ui.colPicks || {};
   const prev = S.ui.colPicks[key] || {};
   S.ui.colPicks[key] = { open: !!(prev.open || (x && x.needPick)), rows: (x && x.rows) || prev.rows || [], src: (x && x.src) || prev.src || '', mode: mode || prev.mode || 'plan', prod: prev.prod, qty: prev.qty, sheets: (x && x.sheets) || prev.sheets };
@@ -1696,6 +1745,14 @@ function sheetColInfo(rows) {
 }
 function colPickHtml(key) {
   const pick = (S.ui.colPicks || {})[key];
+  if (!(pick && pick.open)) {
+    const inline = sgColPickHtml(key);
+    if (inline != null) return inline;
+  }
+  return legacyColPickHtml(key);
+}
+function legacyColPickHtml(key) {
+  const pick = (S.ui.colPicks || {})[key];
   if (!pick || !(pick.rows || []).length) return '';
   if (!pick.open) return `<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px"><button type="button" class="btn" data-colopen="${key}">열 직접 고르기</button></div>`;
   const info = sheetColInfo(pick.rows);
@@ -1712,6 +1769,11 @@ function colPickHtml(key) {
 function applyColPick(key) {
   const pick = (S.ui.colPicks || {})[key];
   if (!pick) return;
+  if (pick.inline && pick.prod == null) {
+    const parsed = countParseRows(pick.rows, { mode: pick.mode === 'onhand' ? 'count' : pick.mode, context: sgContext(key) });
+    if (!parsed.err && parsed.prod != null && parsed.prod >= 0) pick.prod = parsed.prod;
+  }
+  if (pick.inline && pick.prod != null && pick.qty == null && pick.current != null && pick.current >= 0) pick.qty = pick.current;
   if (pick.prod == null || pick.qty == null) { toast('상품 칸과 수량 칸을 골라 주세요'); return; }
   const parsed = countParseRows(pick.rows, { mode: pick.mode || 'plan', prod: pick.prod, qty: pick.qty });
   if (parsed.err) {
@@ -1730,12 +1792,14 @@ function applyColPick(key) {
   else if (key === 'ibAct') { const ib = S.inbounds.find(x => x.id === S.ui.ib); if (ib) ibActLoaded(ib, { rows: pick.rows, src }); }
   else if (key === 'pull') pullFromRows(pick.rows, src, { prod: pick.prod, qty: pick.qty });
   else if (key === 'ship') shipFromRows(pick.rows, src, { prod: pick.prod, qty: pick.qty });
-  else if (key === 'mv') { moveFromRows(pick.rows, src, { prod: pick.prod, qty: pick.qty }); }
+  else if (key === 'mv') { sgReplaceMove(pick.rows, src, { prod: pick.prod, qty: pick.qty }); }
+  else if (key === 'reg') regularTake({ rows: pick.rows, src, pick: { prod: pick.prod, qty: pick.qty } }, src);
   render();
 }
 async function invertMove(m, reason) {
-  if (!m || m.voided) return;
+  if (!m || m.voided || S.moves.some(x => x.voidOf === m.id)) return;
   const inv = { ...m, id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), qty: -(m.qty || 0), cab: -(m.cab || 0), memo: ((m.memo || '') + ' · ' + (reason || '취소')).trim(), at: new Date().toISOString(), voidOf: m.id };
+  delete inv.sg;
   stampList([inv]); await DB.saveMoves(stampMoves([inv], reason || '')); S.moves.push(inv); applyStock(inv); m.voided = true;
 }
 async function cancelStoreMove(moveId, reason) {
@@ -1799,6 +1863,7 @@ function addManualRow(kind) {
   const row = { name: name || '이름 없음', bc, qty: isNaN(qty) ? 0 : qty, plan: isNaN(qty) ? 0 : qty, warn, why: !name && !bc ? '이름·바코드가 비어 있습니다' : (raw === '' ? '수량이 비어 있어 0으로 넣습니다' : '') };
   if (kind === 'plan') {
     const f = S.ui.ibForm ||= { store: S.stores[0], date: today(), title: '', ip: '', from: '', parsed: [], src: '직접 입력', err: '' };
+    row.manualRow = true;
     f.parsed = [...(f.parsed || []), row]; f.src = f.src || '직접 입력';
     if (warn) f.err = row.why;
     render(); return;
@@ -1949,8 +2014,9 @@ async function collabTake(x, fileName) {
     if (!(plan > 0) && r.plan == null && r.qty == null) continue;
     const key = collabKeyOf(r);
     const prev = map.get(key);
-    if (prev) prev.plan += plan || 0;
-    else map.set(key, { key: 'c:' + key, pid: r.pid || r.idCode || '', idCode: r.idCode || '', name: r.name || '', opt: r.opt || '', bc: r.bc || '', code: r.idCode || r.bc || '', plan: plan || 0, actual: null, note: r.note || '' });
+    const actual = r.countCol && r.qty != null ? r.qty : null;
+    if (prev) { prev.plan += plan || 0; if (actual != null) prev.actual = (prev.actual || 0) + actual; }
+    else map.set(key, { key: 'c:' + key, pid: r.pid || r.idCode || '', idCode: r.idCode || '', name: r.name || '', opt: r.opt || '', bc: r.bc || '', code: r.idCode || r.bc || '', plan: plan || 0, actual, note: r.note || '' });
   }
   const ib = { id: 'IB-' + today().replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), store: (S.stores && S.stores[0]) || 'suwon', date: today(), kind: 'collab', goods: 'collab', title: String(fileName || '콜라보').replace(/\.(xlsx|xls|csv).*$/i, ''), status: 'planned', items: [...map.values()], extra: [], by: (S.actor || S.user || {}).name || '', src: fileName, readLine: line, warns: parsed.warns || [], parseRev: typeof IB_PARSE === 'undefined' ? 1 : IB_PARSE, at: new Date().toISOString() };
   if (!ib.items.length) { toast('입고 예정 줄을 찾지 못했습니다. ' + line); return; }
@@ -1961,7 +2027,7 @@ async function collabTake(x, fileName) {
   render();
 }
 function regularTake(x, fileName) {
-  const parsed = countParseRows(x.rows, { mode: 'plan', rawName: true });
+  const parsed = countParseRows(x.rows, { mode: 'plan', rawName: true, ...((x && x.pick) || {}) });
   if (parsed.err) { toast(parsed.err); return; }
   const matched = [], need = [];
   for (const r of parsed.items || []) {
@@ -1972,16 +2038,28 @@ function regularTake(x, fileName) {
     else if (hit.multi) need.push({ name: r.name || '', bc: r.bc || '', qty, why: '같은 바코드 상품이 둘 이상입니다' });
     else matched.push({ pid: hit.id, name: hit.name, bc: hit.barcode || '', qty, fileName: r.name || '' });
   }
-  S.ui.regPrev = { src: fileName, matched, need, line: x.readLine || readLineText(x.name, parsed.planLabel, parsed.qtyLabel) };
+  rememberFile('reg', { rows: x.rows, src: fileName }, 'plan');
+  if (x.pick && x.pick.qty != null) { S.ui.colPicks.reg.qty = x.pick.qty; S.ui.colPicks.reg.current = x.pick.qty; S.ui.colPicks.reg.ambiguous = false; }
+  const regularCol = parsed.countCol ? parsed.qty : parsed.planCol;
+  const regularHead = findHeader(clipBigo(x.rows));
+  const regularLabel = regularHead && regularCol >= 0 ? regularHead.labels[regularCol] : '';
+  S.ui.regPrev = { src: fileName, matched, need, planOnly: !!regularLabel && planRank(regularLabel) > 0 && actualRank(regularLabel) === 0 && !/^입고수량$/.test(normHead(regularLabel)), line: readLineText(x.name || '', parsed.planLabel, parsed.qtyLabel) };
   S.ui.stockMode = 'regular'; S.ui.ib = null;
   render();
 }
-async function regularConfirm() {
+async function regularConfirmRaw() {
   const p = S.ui.regPrev; if (!p) return;
   const at = new Date().toISOString();
   const who = (S.actor || S.user || {}).name || '';
   const moves = p.matched.filter(m => m.qty > 0 && S.P[m.pid]).map((m, i) => ({ id: 'rg' + Date.now().toString(36) + i, date: today(), store: 'suwon', type: '입고', pid: m.pid, qty: m.qty, memo: `상설 상품 · ${p.src || ''}`, by: who, at }));
   if (moves.length) { stampList(moves); await DB.saveMoves(stampMoves(moves, p.src || '')); for (const m of moves) { S.moves.push(m); applyStock(m); } }
+  if (moves.length) recordUpBatch({
+    menu: '입고 확인', kind: '상설 상품', file: p.src || '직접 입력', rows: moves.length, warns: [],
+    effects: [
+      ...p.matched.filter(m => m.created).map(m => ({ type: 'product', key: 'p:' + m.pid, pid: m.pid, op: 'add', store: 'suwon', label: m.name, file: p.src })),
+      ...moves.map(m => ({ type: 'move', key: 'm:' + m.id, moveId: m.id, pid: m.pid, label: (S.P[m.pid] || {}).name, file: p.src }))
+    ]
+  });
   await logUp({ button: '상설 상품', file: p.src || '', action: '확정', note: `반영 ${moves.length} · 확인 필요 ${p.need.length}` });
   S.ui.regPrev = null;
   toast(`상설 입고 ${moves.length}종을 반영했습니다. 상품명은 바꾸지 않았습니다.`);
@@ -2031,18 +2109,21 @@ function stockInTop() {
   const mode = S.ui.stockMode || 'collab';
   const card = (id, title, sub, on) => `<section class="modecard${on ? ' on' : ''}"><button type="button" class="dirbtn ${id === 'collab' ? 'dir-out' : 'dir-back'}${on ? ' on' : ''}" data-stockmode="${id}"><b>${title}</b><small>${sub}</small></button><div class="actpair xlpair"><button type="button" class="btn pri xlbig" data-stockup="${id}">엑셀 올리기</button><button type="button" class="btn xlbig" data-sample="${id === 'collab' ? 'collab' : 'regular'}">샘플 양식 받기</button></div><button type="button" class="btn" data-stockdl="${id}">${id === 'collab' ? '현재 입고 목록으로 받기' : '현재 재고 내려받기'}</button></section>`;
   const detail = S.ui.ib && S.ui.ib !== 'new';
-  const pair = detail ? '' : `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo')}</div>${upBatchCard(['입고 확인', '입고 예정 등록', '실재고 입력'])}`;
-  return pair + `<div class="modepair">${card('collab', '콜라보 상품', '입고 예정 · 실입고', mode === 'collab')}${card('regular', '상설 상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
+  const pair = detail ? '' : `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo',true)}</div>${upBatchCard(['입고 확인', '입고 예정 등록', '실재고 입력'])}`;
+  const unified = !detail ? '<div class="card uni-start"><button type="button" class="btn pri xlbig" id="ibUnifiedGo" data-uniupload>입고 파일 올리기</button><p class="ibmap-help">예정 수량과 실입고 수량을 파일에서 함께 읽습니다. 확인한 뒤 확정하면 선택한 매장의 재고에 실입고 수량을 더합니다.</p></div>' : '';
+  return unified + pair + `<div class="modepair">${card('collab', '콜라보 상품', '입고 예정 · 실입고', mode === 'collab')}${card('regular', '상설 상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
 }
 function regularPanel() {
   const p = S.ui.regPrev;
   if (!p) return `${head('상설 상품', '상품명 또는 바코드가 정확히 같을 때만 맞춥니다')}<p class="src">자유 양식 엑셀을 올리면 맞는 줄과 확인 필요 줄로 나뉩니다. 앞글자를 떼거나 비슷한 이름으로 맞추지 않고, 상품명도 바꾸지 않습니다.</p>`;
   const row = m => `<div class="ibrow"><div class="nm">${esc(m.name)}<div class="code">${esc(m.bc || m.pid)}</div></div><div><span class="iblbl">수량</span><b>${fmt(m.qty)}</b></div><div class="note"><span class="iblbl">파일 이름</span><span>${esc(m.fileName || '')}</span></div></div>`;
-  return `${head('상설 상품', goodsBadge('regular') + ' ' + esc(p.line || p.src || ''), '<button class="btn pri" data-act="regConfirm">입고 확정</button>')}
+  return `${head('상설 상품', goodsBadge('regular') + ' ' + esc(p.line || p.src || ''), '<button class="btn pri" data-act="regConfirm">입고 · 재고에 더하기</button>')}
   <p class="src">맞는 줄 ${p.matched.length} · 확인 필요 ${p.need.length}. 확인 필요는 재고에 넣지 않습니다.</p>
+  ${colPickHtml('reg')}
+  <p class="ibsum-note">확정하면 수원 재고에 더합니다. 처음 보는 상품은 새 상품으로 등록합니다.</p>
   <div class="ibsheet">${p.matched.map(row).join('') || '<p class="src">정확히 맞는 줄이 없습니다.</p>'}</div>
   ${p.need.length ? `<h3>확인 필요</h3><div class="glist">${p.need.map(r => `<div class="grow bad"><b>${esc(r.name || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${r.qty == null ? '수량 없음' : fmt(r.qty)} · ${esc(r.why)}</div></div>`).join('')}</div>` : ''}
-  <div class="cntregbar"><p class="cntwhy">반영 ${p.matched.filter(m => m.qty > 0).length}종</p><button class="btn pri" data-act="regConfirm">입고 확정</button></div>`;
+  <div class="cntregbar"><p class="cntwhy">반영 ${p.matched.filter(m => m.qty > 0).length}종</p><button class="btn pri" data-act="regConfirm">입고 · 재고에 더하기</button></div>`;
 }
 function staffRegView() {
   const pos = S.ui.stPos === '사원' ? '사원' : '매니저';
@@ -2788,6 +2869,7 @@ function offlineAnalysis(stores, last, cr) {
   const soldN = new Set(Object.keys(prodWindow(stores, addDays(last, -59), last).P).map(norm));
   let deadAmt = 0, deadQ = 0, deadN = 0, overAmt = 0; const over = [];
   for (const p of S.products) { const t = stk(p); if (t <= 0) continue; const amt = t * priceOf(p);
+    if (sgSkipDead(p)) continue;
     if (!soldN.has(norm(p.name))) { deadAmt += amt; deadQ += t; deadN++; continue; }
     const x = now.P[p.name] || Object.entries(now.P).find(([n]) => norm(n) === norm(p.name))?.[1]; const v = x ? x.q / 28 : 0;
     if (v > 0 && t / v > 90) { overAmt += amt; over.push({ n: p.name, t, d: t / v, amt }); } }
@@ -3107,21 +3189,35 @@ function topSold(stores, a, b, pa, pb) {
     ${L.slice(0, 30).map(r => `<tr class="click" data-pid="${esc(r.pid)}"><td class="nm">${esc(r.p.name)}</td><td class="hide-s nowrap">${esc(r.p.ip)}</td><td class="n"><b>${fmt(r.q)}</b></td><td class="n muted">${fmt(r.pq)}</td><td class="n">${r.p.price ? fmt(r.p.price * r.q) : '-'}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 /* ───────── 상품·재고 ───────── */
+function sgNewUploadedProduct(p) {
+  if (!p || !p.fromUpload || !p.createdAt) return false;
+  const at = Date.parse(p.createdAt);
+  return Number.isFinite(at) && Date.now() - at < 60 * 86400000;
+}
+function sgSkipDead(p) { return !!p && (sgNewUploadedProduct(p) || p.gift === true || p.kind === '특전'); }
 function deadNote(st) { if (stockFloor()) return '';
   const V60 = velocity(saleSt(st), 60); if (!V60.stores.length) return '<div class="muted" style="font-size:12.5px">재고 일수·악성재고는 토스포스 판매 차감 기록이 있는 매장만 계산합니다 (지금 선택한 매장엔 기록 없음).</div>';
-  let amt = 0, n = 0, q = 0; for (const p of S.products) { if (V60.v[p.id]) continue; for (const s of V60.stores) { const x = stockOf(s, p.id); if (x > 0) { amt += x * priceOf(p); q += x; n++; } } }
+  let amt = 0, n = 0, q = 0; for (const p of S.products) { if (V60.v[p.id] || sgSkipDead(p)) continue; for (const s of V60.stores) { const x = stockOf(s, p.id); if (x > 0) { amt += x * priceOf(p); q += x; n++; } } }
   return `<button class="deadbar" data-pf="dead"><span>악성재고 <small>60일간 안 팔린 재고 · ${V60.stores.map(shortName).join(', ')}</small></span><b>${fmt(amt)}<small>원</small></b><span class="muted">${fmt(n)}종 ${fmt(q)}개 ›</span></button>`;
 }
+function sgInboundProductMap(st) {
+  const map = new Map();
+  const list = (S.inbounds || []).filter(ib => ib && st.includes(ib.store)).slice().sort((a, b) => String(a.at || a.date || '').localeCompare(String(b.at || b.date || '')));
+  for (const ib of list) for (const x of ib.items || []) if (x.pid) map.set(x.pid, { missing: ib.status === 'received' ? !!x.notReceived : false, planned: ib.status !== 'received' });
+  return map;
+}
+function sgInboundProductIds(st) { return new Set(sgInboundProductMap(st).keys()); }
 function productRows() {
   const q = norm(S.ui.q), st = S.stores, V = velocity(saleSt(st)), V60 = velocity(saleSt(st), 60);
+  const inboundProducts = sgInboundProductMap(st);
   let rows = S.products.map(p => {
     const per = st.map(s => stockOf(s, p.id)); const t = per.reduce((a, b) => a + b, 0);
-    const has = st.some(s => (S.stock[s] || {})[p.id] != null);
-    const sold = V.v[p.id] || 0, days = stockDays(t, sold, V.days), dead = t > 0 && !V60.v[p.id] && st.some(s => stockOf(s, p.id) > 0 && V60.stores.includes(s));
+    const has = st.some(s => (S.stock[s] || {})[p.id] != null) || inboundProducts.has(p.id);
+    const sold = V.v[p.id] || 0, days = stockDays(t, sold, V.days), dead = t > 0 && !sgSkipDead(p) && !V60.v[p.id] && st.some(s => stockOf(s, p.id) > 0 && V60.stores.includes(s));
     return { p, per, t, has, sold, days, dead };
   }).filter(r => r.has || S.ui.f === 'allp');
   if (q) rows = rows.filter(r => norm(r.p.name).includes(q) || (r.p.barcode || '').includes(S.ui.q.trim()) || norm(r.p.sku).includes(q) || norm(r.p.ip).includes(q));
-  if (st.length === 1 && st[0] === SHELF_STORE && !S.ui.shelfAll) rows = rows.filter(r => onShelf(r.p));
+  if (st.length === 1 && st[0] === SHELF_STORE && S.ui.shelfOnly) rows = rows.filter(r => onShelf(r.p));
   if (S.ui.ip) rows = rows.filter(r => r.p.ip === S.ui.ip);
   if (S.ui.f === 'out') rows = rows.filter(r => r.t === 0);
   if (S.ui.f === 'neg') rows = rows.filter(r => r.t < 0 || r.per.some(x => x < 0));
@@ -3136,10 +3232,14 @@ function productRows() {
 }
 function productsView() {
   const rows = productRows(); const st = S.stores; const multi = st.length > 1;
-  const ips = [...new Set(S.products.filter(p => st.some(s => (S.stock[s] || {})[p.id] != null)).map(p => p.ip))].sort((a, b) => a.localeCompare(b, 'ko'));
-  const shown = rows.slice(0, 300);
+  const ips = [...new Set(S.products.filter(p => st.some(s => (S.stock[s] || {})[p.id] != null) || sgInboundProductIds(st).has(p.id)).map(p => p.ip))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const inboundInfo = sgInboundProductMap(st);
+  const latestInbound = !S.ui.q && !S.ui.ip && (!S.ui.f || S.ui.f === 'all') ? (S.inbounds || []).filter(ib => ib.status === 'received' && st.includes(ib.store) && ib.kind === 'unified').slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0] : null;
+  const latestPids = new Set(latestInbound ? latestInbound.items.map(x => x.pid) : []);
+  const displayRows = latestPids.size ? [...rows.filter(r => latestPids.has(r.p.id)), ...rows.filter(r => !latestPids.has(r.p.id))] : rows;
+  const shown = displayRows.slice(0, 300);
   const oneSuwon = st.length === 1 && st[0] === SHELF_STORE;
-  const pilot = oneSuwon && !S.ui.shelfAll;
+  const pilot = oneSuwon && !!S.ui.shelfOnly;
   const cls = n => n < 0 ? 'qty-neg' : n === 0 ? 'qty-zero' : '';
   const splitCells = (p, total) => {
     if (!onShelf(p)) return `<td class="n bin-wide">—</td><td class="n bin-wide">—</td><td class="n big ${cls(total)}" style="font-size:16px">${fmt(total)}</td>`;
@@ -3160,7 +3260,7 @@ function productsView() {
   ${upBatchCard(['현재 수량', '입고 예정 등록', '실재고 입력', '실사'])}
   ${oneSuwon ? dirPair() : ''}${freshTable(st, { sales: false })}
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
-    ${pilot ? `<p class="src">지금은 ${esc(SHELF_IPS.join(' · '))}만 창고와 매대로 나눕니다. 실재고 = 창고 + 매대.</p><button class="btn" type="button" id="shelfAll">다른 IP 보기</button>` : (oneSuwon ? '<button class="btn" type="button" id="shelfAll">에반게리온 · 진격의 거인만</button>' : '')}
+    ${pilot ? `<p class="src">${esc(SHELF_IPS.join(' · '))} 상품만 보고 있습니다. 실재고 = 창고 + 매대.</p><button class="btn" type="button" id="shelfAll">전체 상품 보기</button>` : (oneSuwon ? '<button class="btn product-filter-btn" type="button" id="shelfAll">에반게리온 · 진격의 거인만</button>' : '')}
     <div class="pqrow"><div class="search">${ic('search')}<input class="inp" id="pq" type="search" placeholder="상품명, 바코드, 품번, IP" value="${esc(S.ui.q)}" autocomplete="off"></div>
       <button type="button" class="btn" id="pqScan" aria-label="바코드 찍기">📷</button>
       ${pilot ? '' : `<select class="inp" id="pip" style="width:auto;min-width:160px" aria-label="IP"><option value="">IP 전체</option>${ips.map(i => `<option ${S.ui.ip === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select>`}</div>
@@ -3169,8 +3269,8 @@ function productsView() {
   </div>
   <div class="card" style="padding:8px 12px">
     ${rows.length ? `<div class="tw"><table><thead><tr><th>상품명</th><th class="hide-s">IP</th><th class="hide-s">바코드·품번</th>${multi ? st.map(s => `<th class="n">${sdot(s)}${esc(shortName(s))}</th>`).join('') : ''}${heads}<th class="n" title="재고 ÷ 최근 28일 하루 평균 판매">재고 일수</th><th class="hide-s">상태</th></tr></thead><tbody>
-      ${shown.map(r => `<tr class="click" data-pid="${esc(r.p.id)}"><td class="nm">${esc(r.p.name)}</td><td class="hide-s nowrap">${esc(r.p.ip)}</td><td class="code hide-s">${esc(r.p.barcode || r.p.sku)}</td>
-        ${stockCells(r)}<td class="n nowrap ${r.t > 0 && r.days <= 7 ? 'qty-neg' : r.dead ? 'muted' : ''}">${r.t <= 0 ? '–' : r.dead ? '<span class="pill p-warn">60일 무판매</span>' : daysTxt(r.days)}</td><td class="hide-s">${statusPill(r.t)}</td></tr>`).join('')}
+      ${shown.map(r => `<tr class="click" data-pid="${esc(r.p.id)}"><td class="nm">${esc(r.p.name)}${r.p.kind === '특전' ? '<small class="product-tag">특전 · 0원</small>' : ''}${(inboundInfo.get(r.p.id) || {}).missing && r.t <= 0 ? '<small class="product-tag">미입고</small>' : ''}</td><td class="hide-s nowrap">${esc(r.p.ip)}</td><td class="code hide-s">${esc(r.p.barcode || r.p.sku)}</td>
+        ${stockCells(r)}<td class="n nowrap ${r.t > 0 && r.days <= 7 ? 'qty-neg' : r.dead ? 'muted' : ''}">${r.t <= 0 ? '–' : r.dead ? '<span class="pill p-warn">60일 무판매</span>' : !r.sold && sgSkipDead(r.p) ? (r.p.kind === '특전' ? '특전' : '<span class="pill p-mute">새 상품</span>') : daysTxt(r.days)}</td><td class="hide-s">${statusPill(r.t)}</td></tr>`).join('')}
     </tbody></table></div>${rows.length > 300 ? `<p class="muted" style="font-size:13px">앞 300종만 보여 줍니다. 검색으로 좁혀 주세요.</p>` : ''}` : '<div class="empty">찾는 상품이 없습니다</div>'}
   </div>`;
 }
@@ -3205,7 +3305,7 @@ function posPriceMap() {
   const M = {}; for (const [k2, [q, sm]] of Object.entries(A)) if (q > 0 && sm > 0) M[k2] = Math.round(sm / q / 100) * 100;
   posPriceMap._k = k; posPriceMap._m = M; return M;
 }
-const priceOf = p => p.price || posPriceMap()[norm(p.name)] || 0;
+const priceOf = p => (p.gift || p.kind === '특전') ? 0 : p.price || posPriceMap()[norm(p.name)] || 0;
 /* ───────── 재고 흐름표: 입고·판매·기타 → 남은 재고 (대표 지시 2026-11-02: 하이큐 10/31 재고표 양식으로 출력) ───────── */
 function flowRows(o) {
   const from = o.from || o.date.slice(0, 8) + '01', to = o.date, A = {};
@@ -3727,23 +3827,23 @@ function pullView() {
   const p = S.ui.pull ||= { q: '', pid: '', qty: '', lines: [], miss: [], dir: 'toShelf' };
   const back = p.dir === 'toRoom';
   const q = norm(p.q || '');
-  const pool = S.products.filter(x => onShelf(x));
+  const pool = S.products.slice().sort((a, b) => Number(onShelf(b)) - Number(onShelf(a)));
   const hits = (q ? pool.filter(x => norm(x.name).includes(q) || (x.barcode || '').includes(String(p.q).trim()) || norm(x.sku || '').includes(q)) : pool).slice(0, 8);
-  const sel = p.pid && onShelf(S.P[p.pid]) ? S.P[p.pid] : null;
+  const sel = p.pid && S.P[p.pid] ? S.P[p.pid] : null;
   const lines = p.lines || [];
-  const ready = lines.length || sel;
-  return `${head(back ? '창고로 되돌리기' : '매대로 꺼내기', back ? '매대 → 창고' : '창고 → 매대', ready ? '<button class="btn pri" data-act="pullOk">확인</button>' : '<button class="btn" id="pullBack">상품 목록</button>')}
+  const ready = lines.length || (p.miss || []).length || sel;
+  return `${head(back ? '창고로 되돌리기' : '매대로 꺼내기', back ? '매대 → 창고' : '창고 → 매대', ready ? '<button class="btn pri" data-act="pullOk">위치 옮기기</button>' : '<button class="btn" id="pullBack">상품 목록</button>')}
   ${dirPair()}
   <div class="card pullbox">
     ${excelZone('pullFile', (S.ui.pull || {}).dir === 'toRoom' ? 'pullBack' : 'pull')}
     ${colPickHtml('pull')}
     ${upBatchCard(['매대'])}
     ${S.ui.shelfWarn ? warnNote(esc(S.ui.shelfWarn)) : ''}
-    <p class="src">${back ? '팔리지 않은 매대 수량을 창고로 되돌립니다. 지금 매대에 있는 수량보다 많이 되돌릴 수 없습니다. 실재고는 그대로입니다.' : '창고에 있는 수량을 매대로 꺼냅니다. 창고에 있는 수량보다 많이 꺼낼 수 없습니다. 실재고는 변하지 않습니다.'}</p>
+    <p class="src">${back ? '팔리지 않은 매대 수량을 창고로 되돌립니다. 지금 매대에 있는 수량보다 많으면 경고가 표시됩니다. 실재고는 그대로입니다.' : '창고에 있는 수량을 매대로 꺼냅니다. 창고에 있는 수량보다 많으면 경고가 표시됩니다. 실재고는 변하지 않습니다.'}</p>
     <button type="button" class="btn" id="pullDl">${back ? '되돌리기' : '꺼내기'} 입력용 엑셀 내려받기</button>
     ${p.note ? `<p class="cntwhy">${esc(p.note)}</p>` : ''}
     ${lines.length ? `<div class="glist">${lines.map(l => { const g = S.P[l.pid] || {}; const have = back ? shelfOf('suwon', l.pid) : roomOf('suwon', l.pid); return `<div class="grow${S.ui.scanHit === l.pid ? ' scanflash' : ''}${l.qty > have ? ' bad' : ''}"><b>${esc(g.name || l.name)}</b><div class="code">${esc(g.barcode || '')} · ${back ? '매대' : '창고'} ${fmt(have)}</div><div class="gnums"><label>수량 <input class="inp qty" data-pullq="${esc(l.pid)}" value="${l.qty}" inputmode="numeric" aria-label="${back ? '되돌릴' : '꺼낼'} 수량"></label></div></div>`; }).join('')}</div>` : ''}
-    ${(p.miss || []).length ? `<h3>맞추지 못한 줄</h3><div class="glist">${p.miss.map(r => `<div class="grow"><b>${esc(r.name || r.bc || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${fmt(r.qty)}</div></div>`).join('')}</div>` : ''}
+    ${(p.miss || []).length ? `<h3>처음 보는 상품 · 확정하면 새 상품으로 등록</h3><div class="glist">${p.miss.map(r => `<div class="grow"><b>${esc(r.name || r.bc || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${fmt(r.qty)}</div></div>`).join('')}</div>` : ''}
     ${pasteZone('pullPaste')}
     ${gunBox()}
     <label class="lb" for="pullQ">또는 상품을 직접 고르기</label>
@@ -3753,44 +3853,42 @@ function pullView() {
       <label class="lb" for="pullQty">${back ? '되돌릴 수량' : '꺼낼 수량'}</label>
       <input class="inp" id="pullQty" inputmode="numeric" value="${esc(p.qty || '')}" placeholder="수량" aria-label="꺼낼 수량">` : ''}
   </div>
-  ${ready ? `<div class="cntregbar"><p class="cntwhy">${lines.length ? lines.length + '종' : '1종'}</p><button class="btn pri" data-act="pullOk">확인</button></div>` : ''}`;
+  ${ready ? `<div class="cntregbar"><p class="cntwhy">${lines.length ? lines.length + '종' : '1종'}</p><button class="btn pri" data-act="pullOk">위치 옮기기</button></div>` : ''}`;
 }
 function pullFromRows(rows, src, pick) {
   const parsed = countParseRows(rows, { mode: 'move', ...(pick || {}) });
   const p = S.ui.pull ||= { q: '', pid: '', qty: '', lines: [], miss: [] };
-  if (parsed.err) { p.note = parsed.err; render(); return; }
+  if (parsed.err) { p.lines = []; p.miss = []; p.src = src; p.note = parsed.err; render(); return; }
   const lines = [], miss = [];
   for (const r of parsed.items || []) {
     const qty = r.qty != null ? r.qty : r.plan;
     if (qty == null) continue;
-    if (!r.pid || !onShelf(S.P[r.pid])) { miss.push({ name: r.name, bc: r.bc || r.idCode || '', qty }); continue; }
+    if (!r.pid || !S.P[r.pid]) { miss.push({ name: r.name, bc: r.bc || '', sku: r.sku || r.idCode || '', ip: r.ip || '', qty }); continue; }
     const ex = lines.find(l => l.pid === r.pid);
     if (ex) ex.qty += qty; else lines.push({ pid: r.pid, qty, name: S.P[r.pid].name });
   }
   p.lines = lines; p.miss = miss; p.src = src; p.note = `${src}: ${lines.length}종` + (miss.length ? ` · 맞추지 못한 ${miss.length}줄` : '');
+  const blankRows = (parsed.items || []).filter(r => r.qty == null && r.plan == null).length;
+  if (blankRows) p.note += ' · 수량이 비었거나 숫자가 아닌 ' + blankRows + '줄 제외';
   render();
 }
-async function pullSave() {
+async function pullSaveRaw() {
   const p = S.ui.pull; if (!p) return;
-  const batch = (p.lines || []).map(l => ({ pid: l.pid, qty: Math.abs(+l.qty || 0) }));
+  const batch = (p.lines || []).map(l => ({ pid: l.pid, qty: sgNum(l.qty) }));
   if (!batch.length && p.pid) {
     const raw = (document.getElementById('pullQty') || {}).value;
-    batch.push({ pid: p.pid, qty: Math.abs(parseInt(String(raw || p.qty || '').replace(/[^\d-]/g, ''), 10) || 0) });
+    batch.push({ pid: p.pid, qty: sgNum(raw ?? p.qty) });
   }
   const list = []; const clipped = [];
   const at = new Date().toISOString();
   const back = p.dir === 'toRoom';
-  const place = back ? '매대' : '창고';
   for (const l of batch) {
     const prod = S.P[l.pid];
-    if (!onShelf(prod) || !(l.qty > 0)) continue;
-    const have = Math.max(0, back ? shelfOf('suwon', l.pid) : roomOf('suwon', l.pid));
-    const n = Math.min(l.qty, have);
-    if (n < l.qty) clipped.push({ name: prod.name, have, ask: l.qty, n, place });
-    if (!n) continue;
-    list.push({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: today(), store: 'suwon', type: '매대', pid: l.pid, qty: 0, cab: back ? -n : n, memo: back ? '매대 → 창고' : '창고 → 매대', by: S.user.name, at });
+    if (!prod || !sgValidDelta(l.qty)) continue;
+    sgEnableShelf(prod);
+    list.push({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: today(), store: 'suwon', type: '매대', pid: l.pid, qty: 0, cab: back ? -l.qty : l.qty, memo: back ? '매대 → 창고' : '창고 → 매대', by: S.user.name, at });
   }
-  if (!list.length) { const msg = clipped.length ? clipMoveMsg(clipped) : (back ? '매대에 되돌릴 수량이 없습니다' : '창고에 꺼낼 수량이 없습니다'); toast(msg); p.note = msg; S.ui.shelfWarn = msg; render(); return; }
+  if (!list.length) { const msg = '옮길 수량이 없습니다. 1개 이상의 수량을 넣어 주세요.'; toast(msg); p.note = msg; render(); return; }
   await DB.saveMoves(stampMoves(list, p.note || ''));
   for (const m of list) { S.moves.push(m); applyStock(m); }
   const effects = list.map(mv => ({ type: 'move', key: 'm:' + mv.id, moveId: mv.id, pid: mv.pid, label: (S.P[mv.pid] || {}).name, file: p.note || '직접 입력' }));
@@ -3808,7 +3906,7 @@ function shipoutView() {
   const s = S.ui.ship ||= { dest: '', custom: '', lines: [], miss: [], note: '' };
   const dests = [['gukdae', '물류창고'], ['museum', '홍대'], ['custom', '외부 팝업 현장']];
   const lines = s.lines || [];
-  return `${head('수량 정리 후 출고', '수원에서 내보냅니다', lines.length ? '<button class="btn pri" data-act="shipOk">출고 확정</button>' : '')}
+  return `${head('수량 정리 후 출고', '수원에서 내보냅니다', (lines.length || (s.miss || []).length) ? '<button class="btn pri" data-act="shipOk">출고 · 재고에서 빼기</button>' : '')}
   <div class="card pullbox">
     ${excelZone('shipFile', 'ship')}
     ${colPickHtml('ship')}
@@ -3819,28 +3917,30 @@ function shipoutView() {
     ${s.dest === 'custom' ? `<label class="lb" for="shipCustom">현장 이름</label><input class="inp" id="shipCustom" value="${esc(s.custom || '')}" placeholder="외부 팝업 현장" aria-label="현장 이름">` : ''}
     ${s.note ? `<p class="cntwhy">${esc(s.note)}</p>` : ''}
     ${lines.length ? `<div class="glist">${lines.map(l => { const g = S.P[l.pid] || {}; return `<div class="grow${S.ui.scanHit === l.pid ? ' scanflash' : ''}"><b>${esc(g.name || l.name)}</b><div class="code">${esc(g.barcode || '')} · 창고 ${fmt(roomOf('suwon', l.pid))} · 매대 ${fmt(shelfOf('suwon', l.pid))}</div><div class="gnums"><label>수량 <input class="inp qty" data-shipq="${esc(l.pid)}" value="${l.qty}" inputmode="numeric" aria-label="출고 수량"></label></div></div>`; }).join('')}</div>` : '<p class="src">엑셀을 올리면 출고할 상품이 여기 쌓입니다.</p>'}
-    ${(s.miss || []).length ? `<h3>맞추지 못한 줄</h3><div class="glist">${s.miss.map(r => `<div class="grow"><b>${esc(r.name || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${fmt(r.qty)}</div></div>`).join('')}</div>` : ''}
+    ${(s.miss || []).length ? `<h3>처음 보는 상품 · 확정하면 새 상품으로 등록</h3><div class="glist">${s.miss.map(r => `<div class="grow"><b>${esc(r.name || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${fmt(r.qty)}</div></div>`).join('')}</div>` : ''}
     ${pasteZone('shipPaste')}
     ${gunBox()}
   </div>
-  ${lines.length ? `<div class="cntregbar"><p class="cntwhy">${lines.length}종 · ${s.dest === 'gukdae' ? '물류창고' : s.dest === 'museum' ? '홍대' : s.dest === 'custom' ? '외부 팝업 현장' : '받는 곳'}</p><button class="btn pri" data-act="shipOk">출고 확정</button></div>` : ''}`;
+  ${(lines.length || (s.miss || []).length) ? `<div class="cntregbar"><p class="cntwhy">${lines.length}종 · ${s.dest === 'gukdae' ? '물류창고' : s.dest === 'museum' ? '홍대' : s.dest === 'custom' ? '외부 팝업 현장' : '받는 곳'}</p><button class="btn pri" data-act="shipOk">출고 · 재고에서 빼기</button></div>` : ''}`;
 }
 function shipFromRows(rows, src, pick) {
   const parsed = countParseRows(rows, { mode: 'move', ...(pick || {}) });
   const s = S.ui.ship ||= { dest: '', custom: '', lines: [], miss: [], note: '' };
-  if (parsed.err) { s.note = parsed.err; render(); return; }
+  if (parsed.err) { s.lines = []; s.miss = []; s.src = src; s.note = parsed.err; render(); return; }
   const lines = [], miss = [];
   for (const r of parsed.items || []) {
     const qty = r.qty != null ? r.qty : r.plan;
     if (qty == null) continue;
-    if (!r.pid) { miss.push({ name: r.name, bc: r.bc || r.idCode || '', qty }); continue; }
+    if (!r.pid || !S.P[r.pid]) { miss.push({ name: r.name, bc: r.bc || '', sku: r.sku || r.idCode || '', ip: r.ip || '', qty }); continue; }
     const ex = lines.find(l => l.pid === r.pid);
     if (ex) ex.qty += qty; else lines.push({ pid: r.pid, qty, name: S.P[r.pid].name });
   }
   s.lines = lines; s.miss = miss; s.src = src; s.note = `${src}: ${lines.length}종` + (miss.length ? ` · 맞추지 못한 ${miss.length}줄` : '');
+  const blankRows = (parsed.items || []).filter(r => r.qty == null && r.plan == null).length;
+  if (blankRows) s.note += ' · 수량이 비었거나 숫자가 아닌 ' + blankRows + '줄 제외';
   render();
 }
-async function shipSave() {
+async function shipSaveRaw() {
   const s = S.ui.ship; if (!s || !(s.lines || []).length) { toast('출고할 상품을 넣어 주세요'); return; } if (!s.dest) { confirmDrawer('받는 곳 없이 출고', '<p style="margin:0">받는 곳이 비어 있습니다. 그래도 출고 기록을 남길까요?</p>', '이대로 출고', () => { s.dest = s.dest || 'custom'; s.placeName = s.placeName || '받는 곳 미입력'; shipSave(); }); return; }
   const custom = ((document.getElementById('shipCustom') || {}).value || s.custom || '').trim();
   if (s.dest === 'custom' && !custom) { toast('팝업 현장 이름을 적어 주세요'); return; }
@@ -3891,9 +3991,574 @@ function inboundView() {
   if (ib) { ibDropStale(ib); return ibDetailView(ib); }
   return `${head('입고 확인', '입고 예정과 실재고를 따로, 어떤 순서로든 등록합니다')}
   <div class="card">${gunBox()}</div>
+  <div class="card"><button type="button" class="btn ibstart" data-ibattachstart>확정된 입고에 예정 붙이기</button><p class="ibmap-help">실입고를 먼저 확정했다면 나중에 받은 예정 파일을 올려 차이를 비교합니다. 재고는 바뀌지 않습니다.</p></div>
   <div class="card"><h2>입고 일정</h2><p class="src">날짜별 입고 예정과 화물·택배 시간을 크게 봅니다. 엑셀의 물류 일정 탭을 올리면 됩니다. 올리기 전에 콜라보 상품인지 상설 상품인지 고릅니다.</p><button type="button" class="btn pri ibs-go" id="ibsGo">입고 일정 보기</button></div>
-  <div class="glist">${list.map(x => `<div class="grow" style="display:flex;gap:8px;align-items:stretch"><button type="button" class="grow" data-ib="${esc(x.id)}"><b>${goodsBadge(x)} ${esc(x.title)}</b><div class="code">${esc(storeName(x.store))} · ${x.items.length}종 · ${x.status === 'received' ? '입고 완료' : '실입고 입력'}</div></button><button type="button" class="btn danger" data-ibdel="${esc(x.id)}">삭제</button></div>`).join('') || '<p class="src">아직 입고 예정이 없습니다. 실재고는 바로 입력할 수 있습니다.</p>'}</div>`;
+  <div class="glist">${list.map(x => `<div class="grow" style="display:flex;gap:8px;align-items:stretch"><button type="button" class="grow" data-ib="${esc(x.id)}"><b>${goodsBadge(x)} ${esc(x.title)}</b><div class="code">${esc(storeName(x.store))} · ${x.items.length}종 · ${x.status === 'received' ? '입고 완료' : '실입고 입력'}${x.noPlan ? ' · 예정 없음' : ''}</div></button><button type="button" class="btn danger" data-ibdel="${esc(x.id)}">삭제</button></div>`).join('') || '<p class="src">아직 입고 예정이 없습니다. 실재고는 바로 입력할 수 있습니다.</p>'}</div>`;
 }
+function ibQtyColName(rows, c, header) {
+  const h = header === undefined ? findHeader(clipBigo(rows || [])) : header;
+  const label = h ? cleanLabel(h.labels[c] || '') : '';
+  return colLetter(c) + '열' + (label ? ' · ' + label : '');
+}
+function ibAvailableQtyCols(rows, selected) {
+  const info = sheetColInfo(rows);
+  const list = clipBigo(rows);
+  const h = findHeader(list);
+  const max = list.reduce((n, r) => Math.max(n, (r || []).length), h ? h.labels.length : 0);
+  return info.cols.filter(c => {
+    if (c.i >= max) return false;
+    const label = h ? h.labels[c.i] : '';
+    const vs = list.slice(h ? h.end + 1 : 0, (h ? h.end + 1 : 0) + 120).map(r => String((r || [])[c.i] ?? '').trim()).filter(Boolean);
+    if (isPrivateHead(label) && !actualRank(label)) return false;
+    if (vs.length && vs.filter(isPhoneCell).length / vs.length >= .3) return false;
+    if ((selected || []).includes(c.i)) return true;
+    return vs.length > 0 && vs.filter(v => !isBarcodeCell(v) && !isDateCell(v) && countNum(v) != null).length / vs.length >= .5;
+  });
+}
+function ibQtyMappingHtml(f) {
+  const m = f && f.qtyMap;
+  if (!m) return '';
+  const ambiguous = m.ambiguous && !m.confirmed;
+  const h = findHeader(clipBigo(m.rows));
+  const cols = ibAvailableQtyCols(m.rows, [m.plan, m.actual]);
+  const select = (role, title) => {
+    const c = m[role];
+    const items = (f.parsed || []).filter(r => !r.manualRow);
+    const total = items.reduce((a, r) => a + Number((role === 'plan' ? r.qty : r.actual) || 0), 0);
+    return '<div class="ibmap-field"><label for="ibmap-' + role + '">' + title + '</label>' +
+      '<select class="inp" id="ibmap-' + role + '" data-ibmap="' + role + '"><option value="-1"' + (c < 0 ? ' selected' : '') + '>사용 안 함</option>' +
+      cols.map(o => '<option value="' + o.i + '"' + (c === o.i ? ' selected' : '') + '>' + esc(ibQtyColName(m.rows, o.i, h)) + '</option>').join('') + '</select>' +
+      '<span class="ibmap-sum">' + (c < 0 ? (role === 'actual' ? '등록 후에 올리거나 직접 적습니다' : '사용하지 않습니다') : '합계 ' + fmt(total) + '개') + '</span></div>';
+  };
+  const help = ambiguous ? '열 이름만으로 구분하기 어려워 숫자를 보고 읽었습니다. 다른 열이면 바꿔 주세요.' : m.manual ? '직접 고른 열로 다시 읽었습니다. 틀린 열이 있으면 바꿀 수 있습니다.' : '틀린 열이 있으면 아래 선택 상자에서 바꿀 수 있습니다.';
+  return '<section class="ibmap' + (ambiguous ? ' check' : '') + '" id="ibQtyMapping" aria-label="수량 열 확인">' +
+    '<h3>' + (ambiguous ? '수량 열을 확인해 주세요' : '파일에서 읽은 수량 열') + '</h3>' +
+    '<p class="ibmap-help">' + help + '</p>' +
+    '<div class="ibmap-grid">' + select('plan', '예정으로 읽은 열') + select('actual', '실입고로 읽은 열') + '</div>' +
+    '<div class="ibmap-grid ibmap-actions">' +
+      '<button type="button" class="btn" data-ibmapact="swap"' + (m.plan < 0 && m.actual < 0 ? ' disabled' : '') + '>두 열 서로 바꾸기</button>' +
+      '<button type="button" class="btn ' + (m.confirmed ? 'pri' : '') + '" data-ibmapact="ok" aria-pressed="' + (m.confirmed ? 'true' : 'false') + '">' + (m.confirmed ? '확인한 열입니다' : '이 열이 맞습니다') + '</button>' +
+    '</div></section>';
+}
+function ibChangeQtyMapping(plan, actual) {
+  const f = S.ui.ibForm;
+  if (!f || !f.qtyMap) return;
+  const old = f.qtyMap;
+  const manual = (f.parsed || []).filter(r => r.manualRow);
+  const y = window.scrollY;
+  ibApplyCountRows(old.rows, old.src, { pick: { prod: old.prod, exact: { plan, actual } } });
+  f.qtyMap = { ...f.qtyMap, rows: old.rows, src: old.src, plan, actual, prod: old.prod, ambiguous: old.ambiguous, manual: true, confirmed: false };
+  f.parsed = [...(f.parsed || []), ...manual];
+  if (f.parsed.length) f.err = '';
+  render(); window.scrollTo(0, y);
+}
+function ibNoActual(ib) {
+  const total = [...((ib && ib.items) || []), ...((ib && ib.extra) || [])].reduce((a, x) => a + (Number(x.actual) > 0 ? Number(x.actual) : 0), 0);
+  return !(total > 0);
+}
+const IB_NO_ACTUAL = '실입고 수량이 없습니다. 실입고 파일을 올리거나 수량을 적어 주세요';
+function ibConfirmButtons(ib, top) {
+  const blocked = ibNoActual(ib);
+  const cls = top ? ' phone-hide' : '';
+  return '<button type="button" class="btn pri' + cls + '" data-act="ibConfirm" data-ibconfirm ' + (blocked ? 'disabled hidden' : '') + '>입고 확정</button>' +
+    '<button type="button" class="btn pri' + cls + '" data-ibupload ' + (blocked ? '' : 'disabled hidden') + '>실입고 올리기</button>';
+}
+function ibActualNotice(ib) {
+  if (ibNoActual(ib)) return '<div class="ibnotice check" role="status"><p>' + IB_NO_ACTUAL + '</p><div class="ibmap-grid"><button type="button" class="btn" data-ibupload>실입고 올리기</button><button type="button" class="btn" data-ibwrite>수량 직접 적기</button></div></div>';
+  const partial = (ib.items || []).filter(x => x.actual != null && Number(x.actual) === 0).length;
+  const blank = (ib.items || []).filter(x => x.actual == null).length;
+  if (partial || blank) return '<div class="ibnotice" role="status"><p>' + [blank ? '수량을 안 적은 상품 ' + blank + '종' : '', partial ? '실입고가 0개인 상품 ' + partial + '종' : ''].filter(Boolean).join(', ') + '은 0개로 처리됩니다. 나머지 상품은 그대로 확정할 수 있습니다.</p></div>';
+  return '';
+}
+function ibSyncConfirm(ib) {
+  if (!ib || ib.status === 'received') return;
+  const blocked = ibNoActual(ib);
+  document.querySelectorAll('[data-ibconfirm]').forEach(el => { el.disabled = blocked; el.hidden = blocked; });
+  document.querySelectorAll('[data-ibupload].pri').forEach(el => { el.disabled = !blocked; el.hidden = !blocked; });
+  const box = document.getElementById('ibActualNotice');
+  if (box) box.innerHTML = ibActualNotice(ib);
+}
+function ibFileBase(src) { return String(src || '').split(' › ')[0].trim(); }
+function ibFileTitle(src) { return ibFileBase(src).replace(/\.(xlsx|xls|csv)$/i, ''); }
+function ibContentKey(items, direct) {
+  return (items || []).map(x => String(x.bc || x.code || x.pid || norm(x.name || '')) + ':' + String(direct ? (x.actual == null ? '' : x.actual) : (x.actual != null ? x.actual : '') + '/' + (x.plan || 0))).sort().join('|');
+}
+async function ibFileHash(file) {
+  try {
+    if (!(window.crypto && crypto.subtle)) return '';
+    const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) { return ''; }
+}
+function ibDuplicates(ib) {
+  if (!ib) return [];
+  const name = ibFileBase(ib.src);
+  const key = ib.contentKey || '';
+  const active = (ib.items || []).filter(x => Number(x.actual) > 0);
+  const signature = arr => (arr || []).filter(x => Number(x.actual) > 0).map(x => String(x.pid || x.bc || x.code || norm(x.name || '')) + ':' + Number(x.actual)).sort().join('|');
+  const sig = signature(active);
+  return (S.inbounds || []).filter(o => {
+    if (o.id === ib.id || o.store !== ib.store || !(o.items || []).length) return false;
+    if (ib.fileHash && o.fileHash && ib.fileHash === o.fileHash) return true;
+    if (key && o.contentKey && key === o.contentKey) return true;
+    if (name && !['직접 입력', '붙여넣기'].includes(name) && ibFileBase(o.src) === name) return true;
+    if (sig && signature(o.items) === sig) return true;
+    return false;
+  });
+}
+function ibDuplicateHtml(ib) {
+  const dup = ibDuplicates(ib);
+  if (!dup.length) return '';
+  const received = dup.filter(o => o.status === 'received');
+  return '<div class="ibnotice check" id="ibDuplicate" role="alert"><p><b>중복 입고 주의</b></p><p>' +
+    (received.length ? '같은 파일이나 같은 내용을 이미 입고했습니다. 다시 확정하면 재고에 한 번 더 더해집니다.' : '같은 파일이나 같은 내용으로 등록된 입고가 있습니다. 기존 입고와 겹치지 않는지 확인해 주세요.') +
+    '</p><ul>' + dup.slice(0, 3).map(o => '<li>' + esc(o.title) + ' · ' + esc(String(o.date || '').replace(/-/g, '.')) + ' · ' + o.items.length + '종 · ' + (o.status === 'received' ? '입고 완료' : '확정 전') + '</li>').join('') + '</ul></div>';
+}
+function ibDirectInfo(f) {
+  const d = S.ui.ibDirect;
+  return d;
+}
+async function ibDirectFile(file) {
+  if (!file) return;
+  try {
+    const hash = await ibFileHash(file);
+    const x = await stockReadFile(file, 'actual');
+    // 입고 예정 방식으로 두 열을 함께 읽고, 실입고로 확인된 열만 바로 입고에 쓴다.
+    let parsed = countParseRows(x.rows, { mode: 'plan' });
+    if (parsed.err) { toast(parsed.err); return; }
+    let plan = parsed.planCol == null ? -1 : parsed.planCol;
+    let actual = parsed.countCol && parsed.qty >= 0 ? parsed.qty : -1;
+    let ambiguous = !!parsed.ambiguous;
+    if (actual < 0 && parsed.actualOnly >= 0) { actual = parsed.actualOnly; plan = parsed.actualOnly; }
+    else if (actual < 0 && plan >= 0) {
+      const h = findHeader(clipBigo(x.rows));
+      const label = normHead((h && h.labels[plan]) || '');
+      if (['수량', '입고수량', '개수', '갯수', '입고', 'qty', 'ea'].includes(label) || parsed.inferred && plan >= 0) {
+        actual = plan;
+        ambiguous = true;
+      }
+    }
+    const store = (S.stores && S.stores[0]) || 'suwon';
+    // 파일의 매장 열에 권한이 있는 매장이 하나만 있으면 그 매장을 쓴다.
+    const h = findHeader(clipBigo(x.rows));
+    if (h) {
+      const sc = h.labels.findIndex(v => /^(매장|매장명|입고매장)$/.test(normHead(v)));
+      if (sc >= 0) {
+        const names = [...new Set(x.rows.slice(h.end + 1).map(r => String((r || [])[sc] ?? '').trim()).filter(Boolean))];
+        if (names.length === 1) {
+          const found = myStores().filter(s => norm(storeName(s)) === norm(names[0]) || norm(shortName(s)) === norm(names[0]) || s === names[0]);
+          if (found.length === 1) return ibCreateDirect(x, file, hash, found[0], plan, actual, ambiguous);
+        }
+      }
+    }
+    return ibCreateDirect(x, file, hash, store, plan, actual, ambiguous);
+  } catch (e) { toast(e.message || String(e)); }
+}
+function ibDirectItems(rows, actual) {
+  const parsed = countParseRows(rows, { mode: 'plan', exact: { plan: actual, actual } });
+  if (parsed.err) return { err: parsed.err, items: [], unmatched: [] };
+  const map = new Map();
+  const unmatched = [];
+  for (const r of parsed.items || []) {
+    if (r.qty == null && r.plan == null) {
+      unmatched.push({ name: r.name || '이름 없음', bc: r.bc || '', kind: 'empty' });
+      continue;
+    }
+    let p = r.bc ? productByBarcode(r.bc) : null;
+    if (!p && r.pid && S.P[r.pid]) p = S.P[r.pid];
+    if (!p && r.sku) { const hits = findProduct(r.sku) || []; if (hits.length === 1) p = hits[0]; }
+    if (!p && r.name) { const hits = nameHits(r.name); if (hits.length === 1) p = hits[0]; }
+    const q = r.qty != null ? r.qty : null;
+    const key = p ? 'p:' + p.id : itemKey(r) || ('n:' + (r.name || '') + ':' + (r.bc || ''));
+    const ip = fileIp(r.ip, r.name);
+    if (!p) unmatched.push({ name: r.name || '이름 없음', bc: r.bc || '', kind: 'new' });
+    const prev = map.get(key);
+    if (prev) {
+      prev.plan += q || 0;
+      if (q != null) prev.actual = (prev.actual || 0) + q;
+    } else map.set(key, { key, pid: p ? p.id : '', name: p ? p.name : (r.name || '이름 없음'), code: r.bc || r.sku || (p && (p.barcode || p.sku)) || '', bc: r.bc || (p && p.barcode) || '', sku: r.sku || '', plan: q || 0, actual: q, price: r.goodsKind === '특전' ? 0 : (r.price == null ? null : r.price), ...(r.goodsKind ? { goodsKind: r.goodsKind } : {}), ip: ip.ip || '', cat: ip.cat || '', vendor: r.vendor || '', note: r.note || '', warn: false, unmatched: !p });
+  }
+  return { items: [...map.values()], unmatched, warns: parsed.warns || [] };
+}
+async function ibCreateDirect(x, file, hash, store, plan, actual, ambiguous) {
+  const got = ibDirectItems(x.rows, actual);
+  if (got.err) { toast(got.err); return; }
+  const ib = {
+    id: 'IB-' + today().replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+    store, date: today(), title: ibFileTitle(x.src) || file.name, ip: (got.items.map(i => i.ip).find(Boolean) || ''), from: '',
+    status: 'planned', direct: true, noPlan: true, items: got.items, extra: [], by: (S.user || {}).name || '', co: userCo(S.user),
+    src: x.src, readLine: '실입고 파일로 바로 입고 · ' + (actual >= 0 ? ibQtyColName(x.rows, actual) : '실입고 열 없음'),
+    warns: got.warns || [], parseRev: IB_PARSE, at: new Date().toISOString(), fileHash: hash || ''
+  };
+  ib.contentKey = ibContentKey(ib.items, true);
+  S.ui.ibDirect = { id: ib.id, rows: x.rows, actual, plan, ambiguous: !!ambiguous, unmatched: got.unmatched, busy: false };
+  S.view = 'inbound'; S.ui.stockMode = 'collab'; S.ui.ib = ib.id; S.ui.ibMsg = null;
+  if (DB.saveInbound) await DB.saveInbound(ib);
+  S.inbounds.push(ib);
+  recordUpBatch({ menu: '입고 확인', kind: '실입고 파일로 바로 입고', file: x.src, rows: ib.items.length, warns: ib.warns, effects: [{ type: 'inbound', key: 'ib:' + ib.id, inboundId: ib.id, label: ib.title, file: x.src }], inboundId: ib.id, createdPids: [] });
+  persistDemoState();
+  ibOpenConfirm(ib);
+}
+async function ibChangeDirect(c) {
+  const d = S.ui.ibDirect; if (!d) return;
+  const ib = S.inbounds.find(x => x.id === d.id); if (!ib || ib.status === 'received') return;
+  const got = ibDirectItems(d.rows, c);
+  if (got.err) { toast(got.err); return; }
+  d.actual = c; d.unmatched = got.unmatched; d.ambiguous = false;
+  ib.items = got.items;
+  ib.readLine = '실입고 파일로 바로 입고 · ' + (c >= 0 ? ibQtyColName(d.rows, c) : '실입고 열 없음');
+  ib.contentKey = ibContentKey(ib.items, true);
+  if (DB.saveInbound) await DB.saveInbound(ib);
+  ibOpenConfirm(ib);
+}
+function ibOpenConfirm(ib) {
+  if (!ib || ib.status === 'received') return;
+  const d = S.ui.ibDirect && S.ui.ibDirect.id === ib.id ? S.ui.ibDirect : null;
+  const blocked = ibNoActual(ib);
+  if (blocked && !d) {
+    toast(IB_NO_ACTUAL);
+    return;
+  }
+  const items = ib.items || [];
+  const act = [...items, ...(ib.extra || [])].reduce((a, x) => a + (Number(x.actual) > 0 ? Number(x.actual) : 0), 0);
+  const plan = items.reduce((a, x) => a + (Number(x.plan) || 0), 0);
+  const left = items.filter(x => x.actual == null);
+  const zero = items.filter(x => x.actual != null && Number(x.actual) === 0);
+  const allLines = [...items, ...(ib.extra || []).map(x => ({ ...x, plan: 0, notInPlan: true }))];
+  const balances = new Map();
+  let unmatched = '<h3 class="ibsum-h">상품별 재고 변화</h3><div class="sg-table"><div class="sg-tr sg-th"><span>상품</span><span>현재 재고</span><span>반영 후</span></div>' +
+    allLines.slice(0, 300).map(x => {
+      const p = (x.bc && productByBarcode(String(x.bc))) || (x.pid && S.P[x.pid]) || null;
+      const key = p ? p.id : String(x.bc || x.name || '');
+      const before = balances.has(key) ? balances.get(key) : p ? stockOf(ib.store, p.id) : 0;
+      const add = Number(x.actual) > 0 ? Number(x.actual) : 0;
+      balances.set(key, before + add);
+      const sub = [p ? '' : '새 상품', x.notInPlan ? '예정에 없던 상품' : '', x.goodsKind === '특전' ? '특전 · 0원' : '', x.actual == null ? '미입고' : '실입고 ' + fmt(x.actual) + '개'].filter(Boolean).join(' · ');
+      return '<div class="sg-tr"><span class="sg-name">' + esc(x.name || '이름 없음') + '<small>' + esc(sub) + '</small></span><span class="sg-n">' + fmt(before) + '</span><span class="sg-n sg-after">' + fmt(before + add) + '</span></div>';
+    }).join('') + '</div>';
+  if (ib.direct && d) {
+    const empty = d.unmatched.filter(x => x.kind === 'empty');
+    if (empty.length) unmatched += '<p class="ibsum-note">실입고 수량이 비어 있어 포함하지 않은 상품 ' + empty.length + '종</p>';
+  }
+  let mapping = '';
+  if (d) {
+    const cols = ibAvailableQtyCols(d.rows, [d.actual]);
+    const h = findHeader(clipBigo(d.rows));
+    mapping = '<div class="ibmap-field ibdirect-map"><label for="ibDirectCol">실입고로 읽은 열</label><select class="inp" id="ibDirectCol" data-ibdirectcol><option value="-1"' + (d.actual < 0 ? ' selected' : '') + '>사용 안 함</option>' +
+      cols.map(o => '<option value="' + o.i + '"' + (d.actual === o.i ? ' selected' : '') + '>' + esc(ibQtyColName(d.rows, o.i, h)) + '</option>').join('') + '</select>' +
+      (d.ambiguous ? '<span class="ibmap-sum checktext">열 이름이 애매하거나 실입고 열이 따로 없어 숫자를 보고 골랐습니다. 맞는지 확인해 주세요.</span>' : '') + '</div>';
+    mapping += '<div class="ibmap-field ibdirect-map"><label for="ibDirectStore">입고할 매장</label><select class="inp" id="ibDirectStore" data-ibdirectstore>' +
+      myStores().map(s => '<option value="' + esc(s) + '"' + (s === ib.store ? ' selected' : '') + '>' + esc(storeName(s)) + '</option>').join('') + '</select></div>';
+  }
+  const body = '<div id="ibConfirmSummary"><p class="ibsum-title">' + esc(ib.title) + '</p>' +
+    '<div class="ibsum-grid"><div><span>상품</span><b>' + items.length + '종</b></div><div><span>예정 수량</span><b>' + (ib.noPlan ? '예정 없음' : fmt(plan) + '개') + '</b></div><div><span>실입고 수량</span><b>' + fmt(act) + '개</b></div></div>' +
+    ibDuplicateHtml(ib) + (ibDuplicates(ib).length ? '<label class="sg-check"><input type="checkbox" id="ibLegacyDup"><span>중복을 확인했습니다. 별개의 입고로 다시 등록합니다.</span></label>' : '') + mapping +
+    '<p class="ibsum-note">' + esc(storeName(ib.store)) + ' ' + (ib.store === 'suwon' ? '창고' : '재고') + '에 실입고 <b>' + fmt(act) + '개</b>를 더합니다. 확정한 뒤에는 수량을 고칠 수 없습니다.</p>' +
+    (left.length && !blocked ? '<p class="ibsum-note">수량을 안 적은 ' + left.length + '종은 재고에 더하지 않고 미입고로 표시합니다.</p>' : '') +
+    (zero.length && !blocked ? '<p class="ibsum-note">실입고가 0개인 상품이 ' + zero.length + '종 있습니다.</p>' : '') +
+    unmatched + (blocked ? '<div class="ibnotice check"><p>' + IB_NO_ACTUAL + '</p></div>' : '') + '</div>';
+  const dup = ibDuplicates(ib).length > 0;
+  S.ui.confirm = () => ibConfirm(ib);
+  S.ui.drawer = () => '<div class="hd"><h3>입고 확정</h3><button class="x" data-close aria-label="닫기">×</button></div><div class="card">' + body + '</div>' +
+    '<div class="ibmap-grid ibconfirm-actions"><button type="button" class="btn" data-close>취소</button>' +
+    (blocked ? '<button type="button" class="btn pri" data-ibdirectclose>수량 입력하기</button>' : '<button type="button" class="btn ' + (dup ? 'danger' : 'pri') + '" id="confirmOk"' + (dup ? ' disabled data-iblegacydup' : '') + '>' + (dup ? '확인했고 다시 입고' : '입고 확정') + '</button>') + '</div>';
+  render();
+}
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (!el || !el.matches) return;
+  if (el.matches('[data-ibmap]')) {
+    const f = S.ui.ibForm; if (!f || !f.qtyMap) return;
+    const m = f.qtyMap, role = el.dataset.ibmap, other = role === 'plan' ? 'actual' : 'plan';
+    const next = { plan: m.plan, actual: m.actual };
+    const v = Number(el.value);
+    if (v >= 0 && v === next[other]) next[other] = next[role];
+    next[role] = v;
+    ibChangeQtyMapping(next.plan, next.actual);
+    const again = document.getElementById('ibmap-' + role);
+    if (again) again.focus({ preventScroll: true });
+  } else if (el.matches('[data-ibdirectcol]')) {
+    await ibChangeDirect(Number(el.value));
+  } else if (el.matches('[data-ibdirectstore]')) {
+    const d = S.ui.ibDirect; const ib = d && S.inbounds.find(x => x.id === d.id);
+    if (!ib || ib.status === 'received' || !myStores().includes(el.value)) return;
+    ib.store = el.value;
+    if (DB.saveInbound) await DB.saveInbound(ib);
+    ibOpenConfirm(ib);
+  }
+});
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-ibmapact],[data-ibupload],[data-ibwrite],[data-ibdirect],[data-ibdirectclose]');
+  if (!t || t.disabled) return;
+  e.stopPropagation();
+  if (t.dataset.ibmapact) {
+    const f = S.ui.ibForm; if (!f || !f.qtyMap) return;
+    const m = f.qtyMap;
+    if (t.dataset.ibmapact === 'swap') ibChangeQtyMapping(m.actual, m.plan);
+    else {
+      const y = window.scrollY;
+      m.confirmed = true;
+      render(); window.scrollTo(0, y);
+    }
+    return;
+  }
+  if (t.hasAttribute('data-ibdirect')) {
+    if (!can('move') && !isOwner()) { toast('입고할 권한이 없습니다.'); return; }
+    pickFile('.xlsx,.xls,.csv', ibDirectFile);
+    return;
+  }
+  if (t.hasAttribute('data-ibdirectclose')) {
+    S.ui.drawer = null; S.ui.confirm = null; render(); return;
+  }
+  if (t.hasAttribute('data-ibupload')) {
+    const b = document.getElementById('ibActFile');
+    if (b) b.click();
+    return;
+  }
+  if (t.hasAttribute('data-ibwrite')) {
+    const input = document.querySelector('[data-ibq]');
+    if (input) { input.scrollIntoView({ block: 'center' }); input.focus({ preventScroll: true }); }
+  }
+}, true);
+
+function ibHasNoPlanFile(f) {
+  const m = f && f.qtyMap;
+  if (!m) return false;
+  if (m.plan < 0) return true;
+  if (!m.manual && m.plan === m.actual) return true;
+  return false;
+}
+function ibItemMatch(x, r) {
+  if (x.pid && r.pid && x.pid === r.pid) return true;
+  const a = String(x.bc || ''), b = String(r.bc || '');
+  if (a && b) return a === b;
+  if (b && String(x.code || '') === b) return true;
+  if (a && String(r.code || '') === a) return true;
+  const p = r.bc ? productByBarcode(r.bc) : null;
+  if (p && x.pid === p.id) return true;
+  if (x.name && r.name && norm(x.name) === norm(r.name)) return true;
+  const xp = x.pid && S.P[x.pid];
+  return !!(xp && r.name && norm(xp.name) === norm(r.name));
+}
+function ibPlanPanel(ib) {
+  const rows = ib.items || [];
+  const act = rows.reduce((a, x) => a + Number(x.actual || 0), 0);
+  const extras = ib.planOnly || [];
+  const plan = rows.reduce((a, x) => a + Number(x.plan || 0), 0) + extras.reduce((a, x) => a + Number(x.plan || 0), 0);
+  let title, desc;
+  if (ib.noPlan) {
+    title = '예정 없음';
+    desc = '실입고 ' + rows.length + '종 · ' + fmt(act) + '개. 예정 수량을 나중에 받으면 이 입고에 붙일 수 있습니다.';
+  } else if (ib.planAttached) {
+    const n = rows.filter(x => x.actual != null && Number(x.actual) !== Number(x.plan || 0)).length + extras.length;
+    title = '예정 연결 완료';
+    desc = '예정 ' + fmt(plan) + '개 · 실입고 ' + fmt(act) + '개 · 차이 ' + (act - plan > 0 ? '+' : '') + fmt(act - plan) + '개 · 다른 상품 ' + n + '종';
+  } else return '';
+  return '<section class="ibmap" id="ibPlanPanel"><h3><span class="ibbadge">' + title + '</span></h3><p class="ibmap-help">' + desc + '</p>' +
+    (ib.planAttached ? '<p class="ibmap-help">붙인 파일: ' + esc(ib.planAttached.src) + ' · 예정을 붙여도 재고는 바뀌지 않습니다.</p>' : '') +
+    (extras.length ? '<p class="ibmap-help">예정 파일에만 있는 상품 ' + extras.length + '종 (재고에 더하지 않음)</p><ul class="ibsum-list">' + extras.map(x => '<li><span>' + esc(x.name) + '</span><b>예정 ' + fmt(x.plan) + '개 · 실입고 0개</b></li>').join('') + '</ul>' : '') +
+    '<div class="ibmap-grid ibmap-actions"><button type="button" class="btn" data-ibattach="' + esc(ib.id) + '">예정 파일 올리기</button><button type="button" class="btn" data-ibattachmanual="' + esc(ib.id) + '">예정 수량 직접 적기</button></div></section>';
+}
+function ibAttachCandidates(rows) {
+  return (S.inbounds || []).filter(ib => (S.stores || []).includes(ib.store) && (ib.items || []).length).map(ib => {
+    const overlap = (ib.items || []).filter(x => rows.some(r => ibItemMatch(x, r))).length;
+    return { ib, overlap };
+  }).filter(x => x.overlap > 0).sort((a, b) => {
+    const rank = x => (x.ib.noPlan ? 4 : 0) + (x.ib.status === 'received' ? 2 : 0);
+    return (rank(b) - rank(a)) || (b.overlap - a.overlap) || String(b.ib.at || '').localeCompare(String(a.ib.at || ''));
+  });
+}
+function ibAttachParse() {
+  const a = S.ui.ibAttach;
+  if (!a) return [];
+  if (a.manual) return a.manual;
+  const parsed = countParseRows(a.rows, { mode: 'plan', exact: { plan: a.col, actual: -1 } });
+  return (parsed.items || []).filter(r => r.plan != null).map(r => ({ name: r.name, bc: r.bc, code: r.bc || r.sku || '', pid: r.pid, plan: r.plan }));
+}
+async function ibAttachFile(file, targetId) {
+  try {
+    const x = await stockReadFile(file, 'plan');
+    const parsed = countParseRows(x.rows, { mode: 'plan' });
+    if (parsed.err) { toast(parsed.err); return; }
+    let col = parsed.planCol == null ? -1 : parsed.planCol;
+    let ambiguous = !!parsed.ambiguous;
+    const h = findHeader(clipBigo(x.rows));
+    if (h) {
+      const explicit = h.labels.findIndex(v => isPlanQtyAlias(v) || normHead(v) === '예정수량');
+      if (explicit >= 0 && bodyNums(x.rows, h.end + 1, explicit)) { col = explicit; ambiguous = false; }
+    }
+    if (parsed.actualOnly >= 0) { col = -1; ambiguous = true; }
+    S.ui.ibAttach = { rows: x.rows, src: x.src, col, ambiguous, selected: targetId || '', fixed: !!targetId, busy: false };
+    const candidates = ibAttachCandidates(ibAttachParse());
+    if (!S.ui.ibAttach.selected && candidates.length) S.ui.ibAttach.selected = candidates[0].ib.id;
+    ibAttachShow();
+  } catch (e) { toast(e.message || String(e)); }
+}
+function ibAttachCompute(ib) {
+  const rows = ibAttachParse();
+  const used = new Set();
+  const plans = (ib.items || []).map(x => {
+    let sum = null;
+    rows.forEach((r, i) => {
+      if (used.has(i)) return;
+      if (ibItemMatch(x, r)) { used.add(i); sum = (sum || 0) + Number(r.plan || 0); }
+    });
+    return sum;
+  });
+  const only = rows.filter((r, i) => !used.has(i)).map(r => ({ name: r.name || '이름 없음', bc: r.bc || '', plan: Number(r.plan || 0) }));
+  return { plans, only };
+}
+function ibSigned(n) { return (n > 0 ? '+' : '') + fmt(n); }
+function ibAttachShow() {
+  if (!S.ui.ibAttach) return;
+  S.ui.drawer = () => {
+    const a = S.ui.ibAttach; if (!a) return '';
+    const rows = ibAttachParse();
+    let candidates = ibAttachCandidates(rows);
+    if (a.selected && !candidates.some(c => c.ib.id === a.selected)) {
+      const selected = S.inbounds.find(x => x.id === a.selected);
+      if (selected) candidates.unshift({ ib: selected, overlap: 0 });
+    }
+    const ib = S.inbounds.find(x => x.id === a.selected);
+    let html = '<div class="hd"><h3>예정 붙이기</h3><button class="x" data-close aria-label="닫기">×</button></div><div class="card" id="ibAttachPreview">';
+    html += '<p class="ibsum-note">고른 입고 건에 예정 수량만 붙입니다. 재고는 바뀌지 않습니다.</p>';
+    if (!a.manual) {
+      const h = findHeader(clipBigo(a.rows));
+      const cols = ibAvailableQtyCols(a.rows, a.col >= 0 ? [a.col] : []);
+      html += '<div class="ibmap-field"><label for="ibAttachCol">예정으로 읽은 열</label><select class="inp" id="ibAttachCol" data-ibattachcol><option value="-1"' + (a.col < 0 ? ' selected' : '') + '>열을 골라 주세요</option>' +
+        cols.map(c => '<option value="' + c.i + '"' + (c.i === a.col ? ' selected' : '') + '>' + esc(ibQtyColName(a.rows, c.i, h)) + '</option>').join('') + '</select></div>';
+      if (a.ambiguous) html += '<div class="ibnotice check"><p>예정 수량 열이 맞는지 확인해 주세요.</p></div>';
+    }
+    if (!a.fixed) {
+      html += '<div class="ibmap-field ibdirect-map"><label for="ibAttachTarget">예정을 붙일 입고 건</label><select class="inp" id="ibAttachTarget" data-ibattachtarget>' +
+        (candidates.length ? '' : '<option value="">겹치는 상품이 있는 입고가 없습니다</option>') +
+        candidates.map((c, i) => '<option value="' + esc(c.ib.id) + '"' + (c.ib.id === a.selected ? ' selected' : '') + '>' +
+          (i === 0 ? '추천 · ' : '') + esc(c.ib.title) + ' · ' + esc(c.ib.date || '') + ' · 겹침 ' + c.overlap + '종 · ' + (c.ib.noPlan ? '예정 없음' : '예정 있음') + ' · ' + (c.ib.status === 'received' ? '입고 완료' : '확정 전') + '</option>').join('') +
+        '</select></div>';
+    }
+    let canSave = false;
+    if (ib) {
+      const c = ibAttachCompute(ib);
+      const miss = c.plans.filter(v => v == null).length;
+      const keep = a.editing && !ib.noPlan;
+      const plan = c.plans.reduce((s, v, i) => s + (v == null ? (keep ? Number(ib.items[i].plan || 0) : 0) : v), 0) + c.only.reduce((s, x) => s + x.plan, 0);
+      const act = ib.items.reduce((s, x) => s + Number(x.actual || 0), 0);
+      canSave = rows.length > 0 && c.plans.some(v => v != null) && !a.invalid;
+      html += '<p class="ibsum-title ibdirect-map">' + esc(ib.title) + '</p><div class="ibsum-grid"><div><span>예정 수량</span><b>' + fmt(plan) + '개</b></div><div><span>실입고 수량</span><b>' + fmt(act) + '개</b></div><div><span>차이</span><b>' + ibSigned(act - plan) + '개</b></div></div>';
+      if (!ib.noPlan) html += '<div class="ibnotice"><p>이 입고 건에는 이미 예정 수량이 있습니다. 붙이면 새 예정 수량으로 바뀝니다.</p></div>';
+      if (miss && !a.editing) html += '<div class="ibnotice"><p>예정 파일에 없는 상품 ' + miss + '종은 예정 0개로 비교합니다.</p></div>';
+      if (c.only.length) html += '<div class="ibnotice"><p>이 입고 건에 없는 상품 ' + c.only.length + '종은 비교에만 표시하고 재고에 더하지 않습니다.</p></div>';
+      if (a.editing) {
+        html += '<ul class="ibsum-list ibmanual">' + ib.items.map((x, i) => '<li><label for="ibAttachManual' + i + '">' + esc(x.name) + '<small>실입고 ' + fmt(x.actual || 0) + '개</small></label><input class="inp" id="ibAttachManual' + i + '" inputmode="numeric" data-ibattachmanualq="' + i + '" value="' + esc(a.manualValues[i]) + '" aria-label="' + esc(x.name) + ' 예정 수량"></li>').join('') + '</ul>';
+      } else {
+        html += '<ul class="ibsum-list ibdirect-map">' + ib.items.slice(0, 100).map((x, i) => {
+          const p = c.plans[i];
+          const d = Number(x.actual || 0) - Number(p || 0);
+          return '<li><span>' + esc(x.name) + '<small>예정 ' + (p == null ? '파일에 없음' : fmt(p)) + ' · 실입고 ' + fmt(x.actual || 0) + '</small></span><b>' + ibSigned(d) + '</b></li>';
+        }).join('') + '</ul>';
+      }
+    } else html += '<div class="ibnotice"><p>상품이 겹치는 입고 건이 없습니다. 새 입고 예정으로 등록할 수 있습니다.</p></div>';
+    html += '</div><div class="ibmap-grid ibconfirm-actions"><button type="button" class="btn" data-close>취소</button><button type="button" class="btn pri" data-ibattachsave' + (canSave && !a.busy ? '' : ' disabled') + '>예정 붙이기</button></div>';
+    return html;
+  };
+  render();
+}
+async function ibAttachSave() {
+  const a = S.ui.ibAttach;
+  if (!a || a.busy) return;
+  const ib = S.inbounds.find(x => x.id === a.selected);
+  if (!ib) return;
+  if (!can('move') && !isOwner()) { toast('입고 정보를 고칠 권한이 없습니다.'); return; }
+  if (a.manual && a.invalid) { toast('예정 수량은 0 이상의 숫자로 적어 주세요.'); return; }
+  const c = ibAttachCompute(ib);
+  if (!c.plans.some(v => v != null)) { toast('붙일 예정 수량이 없습니다.'); return; }
+  a.busy = true;
+  const backup = JSON.parse(JSON.stringify(ib));
+  ib.planHistory = [...(ib.planHistory || []), { at: new Date().toISOString(), by: (S.user || {}).name || '', src: a.src, previousNoPlan: !!ib.noPlan, previousPlans: ib.items.map(x => Number(x.plan || 0)) }].slice(-20);
+  ib.items.forEach((x, i) => {
+    if (c.plans[i] != null) x.plan = c.plans[i];
+    else if (!(a.editing && !backup.noPlan)) x.plan = 0;
+  });
+  ib.planOnly = a.editing ? (ib.planOnly || []) : c.only;
+  ib.noPlan = false;
+  ib.planAttached = { src: a.src, at: new Date().toISOString(), by: (S.user || {}).name || '' };
+  try {
+    if (DB.saveInbound) await DB.saveInbound(ib);
+  } catch (e) {
+    Object.keys(ib).forEach(k => delete ib[k]); Object.assign(ib, backup);
+    a.busy = false; toast('예정을 저장하지 못했습니다. 다시 시도해 주세요.'); ibAttachShow(); return;
+  }
+  S.ui.ibAttach = null; S.ui.drawer = null;
+  S.ui.ibForm = null; S.view = 'inbound'; S.ui.stockMode = 'collab'; S.ui.ib = ib.id;
+  persistDemoState();
+  toast('예정을 붙였습니다. 재고는 바뀌지 않았습니다.');
+  render();
+}
+function ibMatchingLatePlans(f) {
+  if (!f || !f.qtyMap || !(f.parsed || []).length) return '';
+  const cs = ibAttachCandidates(f.parsed).filter(c => c.ib.noPlan && c.ib.store === (f.store || S.stores[0]));
+  if (!cs.length) return '';
+  return '<div class="ibnotice check" id="ibLateSuggestion"><p><b>먼저 입고하고 예정이 없는 건이 있습니다.</b></p><p>이미 들어온 상품이면 기존 입고에 예정을 붙여 주세요. 재고에 다시 더하지 않습니다.</p><div class="ibmap-grid"><button type="button" class="btn" data-ibattachcurrent>기존 입고에 예정 붙이기</button><button type="button" class="btn" data-ibattachview="' + esc(cs[0].ib.id) + '">기존 입고 보기</button></div></div>';
+}
+function ibAttachUpdateManual() {
+  const a = S.ui.ibAttach; if (!a || !a.editing) return;
+  const ib = S.inbounds.find(x => x.id === a.selected); if (!ib) return;
+  a.invalid = false;
+  a.manual = [];
+  ib.items.forEach((x, i) => {
+    const v = String(a.manualValues[i] ?? '').trim();
+    if (!v) return;
+    const n = countNum(v);
+    if (n == null || !Number.isFinite(n) || n < 0) { a.invalid = true; return; }
+    a.manual.push({ name: x.name, bc: x.bc, code: x.code, pid: x.pid, plan: n });
+  });
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-ibattach],[data-ibattachstart],[data-ibattachmanual],[data-ibattachsave],[data-ibattachcurrent],[data-ibattachview]');
+  if (!t) return;
+  e.stopPropagation();
+  if (t.disabled) return;
+  if (t.hasAttribute('data-ibattach')) {
+    const id = t.dataset.ibattach;
+    pickFile('.xlsx,.xls,.csv', f => ibAttachFile(f, id));
+  } else if (t.hasAttribute('data-ibattachstart')) pickFile('.xlsx,.xls,.csv', f => ibAttachFile(f));
+  else if (t.hasAttribute('data-ibattachmanual')) {
+    const ib = S.inbounds.find(x => x.id === t.dataset.ibattachmanual); if (!ib) return;
+    S.ui.ibAttach = { src: '직접 입력', selected: ib.id, fixed: true, editing: true, manual: [], manualValues: ib.items.map(x => ib.noPlan ? '' : String(x.plan || 0)), col: -1, rows: [] };
+    ibAttachUpdateManual();
+    ibAttachShow();
+  } else if (t.hasAttribute('data-ibattachsave')) await ibAttachSave();
+  else if (t.hasAttribute('data-ibattachcurrent')) {
+    const f = S.ui.ibForm; if (!f || !f.qtyMap) return;
+    const rows = f.parsed.map(r => ({ name: r.name, bc: r.bc, code: r.bc || r.sku || '', pid: r.pid, plan: r.qty }));
+    const cs = ibAttachCandidates(rows);
+    const first = cs.find(c => c.ib.noPlan) || cs[0];
+    S.ui.ibAttach = { src: f.src || '직접 입력', selected: first ? first.ib.id : '', fixed: false, manual: rows, manualValues: [], rows: [] };
+    ibAttachShow();
+  } else if (t.hasAttribute('data-ibattachview')) {
+    S.ui.ib = t.dataset.ibattachview; S.view = 'inbound'; render(); goTop();
+  }
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target; if (!t || !t.matches || !S.ui.ibAttach) return;
+  if (t.matches('[data-ibattachcol]')) {
+    S.ui.ibAttach.col = Number(t.value); S.ui.ibAttach.ambiguous = false;
+    const cs = ibAttachCandidates(ibAttachParse());
+    if (!S.ui.ibAttach.fixed && !cs.some(c => c.ib.id === S.ui.ibAttach.selected)) S.ui.ibAttach.selected = cs[0] ? cs[0].ib.id : '';
+    ibAttachShow();
+  } else if (t.matches('[data-ibattachtarget]')) {
+    S.ui.ibAttach.selected = t.value; ibAttachShow();
+  }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (!t || !t.matches || !t.matches('[data-ibattachmanualq]') || !S.ui.ibAttach) return;
+  S.ui.ibAttach.manualValues[Number(t.dataset.ibattachmanualq)] = t.value;
+  ibAttachUpdateManual();
+  const b = document.querySelector('[data-ibattachsave]');
+  if (b) b.disabled = !S.ui.ibAttach.manual.length || !!S.ui.ibAttach.invalid;
+});
+
 function ibNewView() {
   const f = S.ui.ibForm ||= { store: S.stores[0], date: today(), title: '', ip: '', from: '', parsed: null, src: '', err: '' };
   const P = (f.parsed || []).filter(r => (r.qty > 0) || (r.actual > 0));
@@ -3904,7 +4569,9 @@ function ibNewView() {
     <div class="sgrid">${myStores().map(s => `<button type="button" class="sbtn ${f.store === s ? 'on' : ''}" data-ibstore="${s}">${esc(shortName(s))}</button>`).join('')}</div>
     ${manualRowBox('ibMan')}
     ${f.err ? warnNote(esc(f.err)) : ''}
-    ${P.length ? `<p class="cntwhy">상품 ${P.length}종${f.readLine ? ' · ' + esc(f.readLine) : ''}</p><div class="glist">${P.map(r => ibCard(r.pid && S.P[r.pid] ? S.P[r.pid].name : r.name, r.bc || '', `<span>예정 ${fmt(r.qty)}</span>`, !r.pid)).join('')}</div>` : '<p class="src">엑셀을 올리거나 위에서 직접 입력하세요. 바코드가 없어도 등록됩니다.</p>'}
+    ${ibQtyMappingHtml(f)}${ibMatchingLatePlans(f)}
+    ${P.length ? sgLegacyPlanSummary(P, f) : ''}
+    ${P.length ? `<p class="cntwhy">상품 ${P.length}종${f.readLine ? ' · ' + esc(f.readLine) : ''}</p><div class="glist">${P.map(r => ibCard(r.pid && S.P[r.pid] ? S.P[r.pid].name : r.name, r.bc || '', `<span>예정 ${fmt(r.qty)}</span>${f.qtyMap && f.qtyMap.actual >= 0 ? '<span>실입고 ' + (r.actual == null ? '—' : fmt(r.actual)) + '</span>' : ''}`, !r.pid)).join('')}</div>` : '<p class="src">엑셀을 올리거나 위에서 직접 입력하세요. 바코드가 없어도 등록됩니다.</p>'}
     ${pasteZone('ibPaste')}
     ${upBatchCard(['입고 확인', '입고 예정 등록'])}
   </div>
@@ -3917,20 +4584,22 @@ function ibDetailView(ib) {
   const diffN = rows.filter(x => { const d = ibDiff(x); return d != null && d !== 0; }).length;
   const typed = rows.filter(x => x.actual != null).length;
   const row = (x, i) => {
-    const d = ibDiff(x);
+    const d = ib.noPlan ? null : ibDiff(x);
     const bad = d != null && d !== 0;
     const diff = d == null ? '—' : (d > 0 ? '+' : '') + fmt(d);
-    return `<div class="ibrow${bad ? ' bad' : ''}${S.ui.scanHit && (S.ui.scanHit === x.pid || S.ui.scanHit === x.bc) ? ' scanflash' : ''}" id="ibrow-${i}">
-      <div class="nm"><input class="inp" data-ibname="${i}" value="${esc(x.name || '')}" aria-label="상품명" placeholder="상품명">${x.opt != null || !done ? `<input class="inp" data-ibopt="${i}" value="${esc(x.opt || '')}" aria-label="옵션명" placeholder="옵션명" style="margin-top:4px">` : (x.opt ? ' · ' + esc(x.opt) : '')}<div class="code">${esc(x.code || x.bc || '')}</div><button type="button" class="btn danger" data-ibitemdel="${i}" style="margin-top:6px">삭제</button></div>
-      <div><span class="iblbl">예정 수량</span><b>${fmt(x.plan || 0)}</b></div>
-      <div><span class="iblbl">실입고 수량</span>${done ? `<b>${x.actual == null ? '—' : fmt(x.actual)}</b>` : `<input class="inp" inputmode="numeric" data-ibq="${i}" value="${x.actual == null ? '' : x.actual}" aria-label="${esc(x.name)} 실입고 수량" placeholder="수량">`}</div>
-      <div><span class="iblbl">차이</span><b class="ibdiff" data-ibdiff>${diff}</b>${x.pid ? planVsOnhand(x.plan, stockOf(ib.store || S.stores[0], x.pid)) : ''}</div>
-      <div class="note"><span class="iblbl">비고</span>${done ? `<span>${esc(x.note || '')}</span>` : `<input class="inp" data-ibnote="${i}" value="${esc(x.note || '')}" aria-label="${esc(x.name)} 비고" placeholder="${bad ? '차이 이유를 적어 주세요' : '비고'}">`}</div>
+    return `<div class="ibrow${bad ? ' bad' : ''}${S.ui.scanHit && (S.ui.scanHit === x.pid || S.ui.scanHit === x.bc) ? ' scanflash' : ''}" id="ibrow-${i}" data-missing="${done && x.notReceived ? 1 : 0}">
+      <div class="nm"><input class="inp" data-ibname="${i}" value="${esc(x.name || '')}" aria-label="상품명" placeholder="상품명">${x.opt != null || !done ? `<input class="inp" data-ibopt="${i}" value="${esc(x.opt || '')}" aria-label="옵션명" placeholder="옵션명" style="margin-top:4px">` : (x.opt ? ' · ' + esc(x.opt) : '')}<div class="code">${esc(x.code || x.bc || '')}${x.goodsKind === '특전' ? ' · <span class="pill p-mute">특전 · 0원</span>' : ''}</div><button type="button" class="btn danger" data-ibitemdel="${i}" style="margin-top:6px">삭제</button></div>
+      <div><span class="iblbl">예정 수량</span><b>${ib.noPlan ? '예정 없음' : fmt(x.plan || 0)}</b></div>
+      <div><span class="iblbl">실입고 수량</span>${done ? `<b>${x.notReceived || x.actual == null ? '미입고' : fmt(x.actual)}</b>` : `<input class="inp" inputmode="numeric" data-ibq="${i}" value="${x.actual == null ? '' : x.actual}" aria-label="${esc(x.name)} 실입고 수량" placeholder="수량">`}</div>
+      <div><span class="iblbl">차이</span><b class="ibdiff" data-ibdiff>${diff}</b></div>
+      <div class="note"><span class="iblbl">비고</span>${done ? `<span>${esc(x.note || '')}</span>` : `<input class="inp" data-ibnote="${i}" value="${esc(x.note || '')}" aria-label="${esc(x.name)} 비고" placeholder="${bad ? '차이 이유를 적어 주세요' : '비고'}">`}${x.pid && !ib.noPlan ? planVsOnhand(x.plan, stockOf(ib.store || S.stores[0], x.pid)) : ''}</div>
     </div>`;
   };
   const miss = ib.extra || [];
-  return `${head('입고 확인', goodsBadge(ib) + ' ' + esc(ib.title), `<button class="btn danger" data-ibdel="${esc(ib.id)}">입고 삭제</button>${done ? '<button class="btn" id="ibBack">목록</button>' : '<button class="btn pri phone-hide" data-act="ibConfirm">입고 확정</button>'}`)}
+  return `${head('입고 확인', goodsBadge(ib) + ' ' + esc(ib.title), `<button class="btn danger" data-ibdel="${esc(ib.id)}">입고 삭제</button>${done ? '<button class="btn" id="ibBack">목록</button>' : ibConfirmButtons(ib, true)}`)}
   <div class="card cntbox">
+    ${done ? '' : '<div id="ibActualNotice">' + ibActualNotice(ib) + '</div>' + ibDuplicateHtml(ib)}
+    ${ibPlanPanel(ib)}
     ${done ? '' : excelZone('ibActFile', 'actual')}${done ? '' : colPickHtml('ibAct')}
     ${done ? '' : '<button type="button" class="btn xlbig" id="ibDl">실입고 입력용 엑셀 내려받기</button>'}
     ${done && ib.result ? `<p class="cntwhy">${esc(ib.result)}</p>` : `<p class="src">올린 표의 실입고와 비고를 채운 뒤 확정합니다. 차이가 있는 줄은 붉게 표시됩니다.</p>`}
@@ -3943,14 +4612,14 @@ function ibDetailView(ib) {
     ${done ? '' : pasteZone('ibFillPaste')}
     ${done ? '' : gunBox()}
   </div>
-  ${done ? '' : `<div class="cntregbar"><p class="cntwhy">${rows.length}종 · 적은 수량 ${typed} · 차이 ${diffN}</p><button class="btn pri" data-act="ibConfirm">입고 확정</button></div>`}`;
+  ${done ? '' : `<div class="cntregbar"><p class="cntwhy">${rows.length}종 · 적은 수량 ${typed} · 차이 ${diffN}</p>${ibConfirmButtons(ib, false)}</div>`}`;
 }
 function xHasActual(r) { return r.actual != null; }
 function ibApplyActual(ib, rows, src) {
   ib.actSrc = src; ib.actBy = S.user ? S.user.name : ''; ib.actCo = userCo(S.user); ib.actAt = new Date().toISOString(); ib.actUid = S.user ? S.user.uid : '';
   const byKey = {}; ib.items.forEach((x, i) => { byKey[x.key] = i; });
   let matched = 0, extra = 0;
-  const add = {}; for (const r of rows) { if (!(r.qty >= 0) || r.qty === null) continue; const k = itemKey(r); add[k] = (add[k] || { r, q: 0 }); add[k].q += r.qty; }
+  const add = {}; for (const r of rows) { if (r.qty == null || !Number.isFinite(Number(r.qty))) continue; const k = itemKey(r); add[k] = (add[k] || { r, q: 0 }); add[k].q += r.qty; }
   for (const [k, { r, q }] of Object.entries(add)) {
     let i = -1;
     if (r.idCode) i = ib.items.findIndex(x => x.pid === r.idCode || x.key === 'p:' + r.idCode);
@@ -3971,20 +4640,34 @@ function ibDupWarn() {
   return ` · 이미 있는 예정 ${hit.map(x => x.id === 'IB-261112-AOT' ? 'IB-261112-AOT' : x.title).join(', ')}`;
 }
 function ibApplyCountRows(rows, src, extra) {
-  const f = S.ui.ibForm; const pick = (extra && extra.pick) || {}; const parsed = countParseRows(rows, { mode: 'plan', prod: pick.prod, qty: pick.qty });
-  if (parsed.err) { f.err = parsed.err; f.parsed = null; render(); return; }
+  const f = S.ui.ibForm; let pick = (extra && extra.pick) || {};
+  if (!pick.exact && pick.qty != null) {
+    const auto = countParseRows(rows, { mode: 'plan', prod: pick.prod });
+    const hh = findHeader(clipBigo(rows));
+    const label = hh ? hh.labels[pick.qty] : '';
+    const ap = auto.planCol == null ? -1 : auto.planCol;
+    const aa = auto.countCol ? auto.qty : auto.actualOnly == null ? -1 : auto.actualOnly;
+    if (actualRank(label) > 0) pick = { ...pick, exact: { plan: ap === pick.qty ? -1 : ap, actual: pick.qty } };
+    else pick = { ...pick, exact: { plan: pick.qty, actual: aa === pick.qty ? -1 : aa } };
+  }
+  const parsed = countParseRows(rows, { mode: 'plan', prod: pick.prod, qty: pick.qty, exact: pick.exact });
+  if (parsed.err) { f.err = parsed.err; f.parsed = null; f.qtyMap = null; render(); return; }
   const map = new Map();
   for (const r of parsed.items || []) {
     if (r.plan == null && r.qty == null) continue;
     const key = r.bc || norm(r.name); if (!key) continue;
-    const actual = r.countCol && r.qty != null ? r.qty : null;
-    const plan = r.plan != null ? r.plan : (actual != null ? actual : (r.qty || 0));
+    const actual = parsed.actualOnly >= 0 ? r.plan : (r.countCol && r.qty != null ? r.qty : null);
+    const plan = pick.exact && Number(pick.exact.plan) < 0 ? 0 : r.plan != null ? r.plan : (actual != null ? actual : (r.qty || 0));
     const prev = map.get(key);
     if (prev) { prev.qty += plan || 0; if (actual != null) prev.actual = (prev.actual || 0) + actual; prev.lines++; }
-    else { const ip = fileIp(r.ip, r.name); const known = productByBarcode(r.bc); map.set(key, { line: map.size + 1, name: r.name, bc: r.bc, sku: r.sku, qty: plan || 0, actual, pid: known ? known.id : '', ip: ip.ip, cat: ip.cat, vendor: r.vendor || '', price: null, lines: r.lines || 1 }); }
+    else { const ip = fileIp(r.ip, r.name); const known = productByBarcode(r.bc); map.set(key, { line: map.size + 1, name: r.name, bc: r.bc, sku: r.sku, qty: plan || 0, actual, pid: known ? known.id : '', ip: ip.ip, cat: ip.cat, vendor: r.vendor || '', price: r.goodsKind === '특전' ? 0 : (r.price == null ? null : r.price), ...(r.goodsKind ? { goodsKind: r.goodsKind } : {}), fileNote: r.note || '', lines: r.lines || 1 }); }
   }
   f.parsed = [...map.values()]; f.err = f.parsed.length ? '' : '수량 줄을 찾지 못했습니다.'; f.src = src; f.img = '';
-  f.readLine = (extra && extra.readLine) || readLineText('', parsed.planLabel, parsed.qtyLabel);
+  const mappedActual = pick.exact ? Number(pick.exact.actual) : parsed.countCol ? parsed.qty : (parsed.actualOnly == null ? -1 : parsed.actualOnly);
+  f.qtyMap = { rows, src, prod: pick.prod, plan: parsed.planCol == null ? -1 : parsed.planCol, actual: mappedActual,
+    ambiguous: !!(parsed.ambiguous || (parsed.planCol < 0 && mappedActual < 0)), confirmed: false };
+  if (!pick.exact) f.fileHash = (extra && extra.fileHash) || '';
+  f.readLine = !pick.exact && extra && extra.readLine ? extra.readLine : readLineText(String(src || '').split(' › ')[1] || '', parsed.planLabel, parsed.actualOnly >= 0 ? parsed.planLabel : parsed.qtyLabel);
   f.warns = [...new Set([...(extra && extra.warns || []), ...(parsed.warns || [])])];
   if (!f.title) f.title = String(src || '').replace(/\.(xlsx|xls|csv).*$/i, '');
   if (!f.ip) { const ip = f.parsed.map(x => x.ip).find(Boolean); if (ip) f.ip = ip; }
@@ -4020,16 +4703,22 @@ function ibActLoaded(ib, x) {
 }
 async function ibCreate() {
   const f = S.ui.ibForm; if (!f || !f.parsed) { toast('올릴 줄을 넣어 주세요. 엑셀이나 직접 입력으로 넣을 수 있습니다'); return; }
+  if (f.qtyMap && f.qtyMap.ambiguous && !f.qtyMap.confirmed) {
+    toast('예정과 실입고 열을 확인하고 [이 열이 맞습니다]를 눌러 주세요.');
+    const box = document.getElementById('ibQtyMapping');
+    if (box) box.scrollIntoView({ block: 'center' });
+    return;
+  }
   const createdPids = []; const warns = [];
   for (const r of f.parsed) {
-    const g = ensureProduct(r); r.pid = g.prod.id; if (!r.bc) r.bc = g.prod.barcode;
+    const g = ensureProduct(r); r.pid = g.prod.id; if (!r.bc) r.bc = g.prod.barcode; sgApplyInboundMeta(g.prod, r);
     if (g.created) createdPids.push(g.prod.id);
     if (r.warn || (!(r.qty > 0) && !(r.actual > 0))) warns.push((r.name || r.bc || '행') + ' · ' + (r.why || '수량 없음'));
   }
   indexProducts();
   const items = {};
-  for (const r of f.parsed) { const k = itemKey(r) || ('n:' + (r.name || '') + ':' + (r.bc || '')); const x = items[k] ||= { key: k, pid: r.pid, name: r.pid && S.P[r.pid] ? S.P[r.pid].name : (r.name || '이름 없음'), code: r.bc || r.sku || (r.pid && S.P[r.pid] ? (S.P[r.pid].barcode || S.P[r.pid].sku) : ''), bc: r.bc, sku: r.sku, plan: 0, price: r.price == null ? null : r.price, ip: r.ip || f.ip || '', cat: r.cat || '', vendor: r.vendor || '', actual: null, note: r.why || '', warn: !!r.warn }; x.plan += r.qty || 0; }
-  const ib = { id: 'IB-' + String(f.date || today()).replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), store: f.store || S.stores[0], date: f.date || today(), title: (f.title || '').trim() || f.src || '입고 예정', ip: (f.ip || '').trim(), from: (f.from || '').trim(), status: 'planned', items: Object.values(items), extra: [], by: (S.user || {}).name || '', co: userCo(S.user), src: f.src, readLine: '', warns, parseRev: IB_PARSE, at: new Date().toISOString() };
+  for (const r of f.parsed) { const k = itemKey(r) || ('n:' + (r.name || '') + ':' + (r.bc || '')); const x = items[k] ||= { key: k, pid: r.pid, name: r.pid && S.P[r.pid] ? S.P[r.pid].name : (r.name || '이름 없음'), code: r.bc || r.sku || (r.pid && S.P[r.pid] ? (S.P[r.pid].barcode || S.P[r.pid].sku) : ''), bc: r.bc, sku: r.sku, plan: 0, price: r.price == null ? null : r.price, ip: r.ip || f.ip || '', cat: r.cat || '', vendor: r.vendor || '', actual: null, note: r.why || r.fileNote || '', warn: !!r.warn, ...(r.goodsKind ? { goodsKind: r.goodsKind } : {}) }; x.plan += r.qty || 0; if (r.actual != null && r.actual !== '' && Number.isFinite(Number(r.actual))) x.actual = (x.actual || 0) + Number(r.actual); if (!x.note && r.fileNote) x.note = r.fileNote; }
+  const ib = { id: 'IB-' + String(f.date || today()).replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), store: f.store || S.stores[0], date: f.date || today(), title: (f.title || '').trim() || f.src || '입고 예정', ip: (f.ip || '').trim(), from: (f.from || '').trim(), status: 'planned', items: Object.values(items), extra: [], by: (S.user || {}).name || '', co: userCo(S.user), src: f.src, readLine: '', warns, parseRev: IB_PARSE, at: new Date().toISOString(), ...(f.fileHash ? { fileHash: f.fileHash } : {}), ...(ibHasNoPlanFile(f) ? { noPlan: true } : {}) };
   if (DB.saveInbound) await DB.saveInbound(ib);
   S.inbounds.push(ib);
   const popFx = await applyPlanToPopups(ib.items, f.src);
@@ -4137,37 +4826,71 @@ async function popDeleteItem(pid, iid) {
   toast('상품을 지웠습니다');
 }
 
+const ibConfirming = new WeakSet();
 async function ibConfirm(ib) {
-  if (!ib || ib.status === 'received') return;
-  ib.items.forEach(x => { if (x.actual == null) x.actual = 0; });
-  const lines = ib.items.map(x => ({ ...x, q: x.actual || 0 }));
-  let made = 0;
-  for (const l of lines) {
-    if (!(l.q > 0)) continue;
-    const bc = String(l.bc || l.code || '').replace(/\D/g, '');
-    let p = bc ? productByBarcode(bc) : (l.pid && S.P[l.pid] ? S.P[l.pid] : null);
-    if (p && bc && p.barcode && p.barcode !== bc && p.id !== bc) p = null;
-    if (!p && bc) {
-      const ip = fileIp(l.ip || ib.ip, l.name);
-      p = { id: bc, barcode: bc, sku: l.sku || '', name: l.name, ip: ip.ip, cat: l.cat || ip.cat || '', price: l.price == null ? null : l.price, kind: '상설', memo: [l.vendor ? `매입 거래처 ${l.vendor}` : '', ip.raw && ip.raw !== ip.ip ? ip.raw : ''].filter(Boolean).join(' · ') };
-      S.products.push(p); made++;
-      indexProducts();
-      if (DB.saveProduct) await DB.saveProduct(p);
+  if (!ib || ib.status === 'received' || ibConfirming.has(ib)) return;
+  if (ibNoActual(ib)) { toast(IB_NO_ACTUAL); return; }
+  ibConfirming.add(ib);
+  try {
+    if (ib.direct) {
+      for (const x of ib.items || []) {
+        if (!(Number(x.actual) > 0)) continue;
+        const bc = String(x.bc || x.code || '').replace(/\D/g, '');
+        if (!bc && !(x.pid && S.P[x.pid])) {
+          const g = ensureProduct(x); x.pid = g.prod.id;
+        }
+      }
     }
-    if (p) l.pid = p.id;
+    await ibConfirmApply(ib);
+  } finally { ibConfirming.delete(ib); }
+}
+async function ibConfirmApply(ib) {
+  if (!ib || ib.status === 'received') return;
+  // 예정에 없던 상품도 실제 들어온 수량을 등록한다.
+  if ((ib.extra || []).length) {
+    (ib.extra || []).forEach((x, i) => ib.items.push({ ...x, key: x.key || ('extra:' + i + ':' + (x.bc || x.code || x.name || '')), plan: 0, notInPlan: true }));
+    ib.extra = [];
+  }
+  ib.items.forEach(x => {
+    if (x.actual == null) { x.actual = 0; x.notReceived = true; }
+    else if (Number(x.actual) <= 0) { x.notReceived = true; if (Number(x.actual) < 0) { x.invalidActual = x.actual; x.actual = 0; } }
+    else delete x.notReceived;
+  });
+  const lines = ib.items.map(x => ({ ...x, q: Math.max(0, Number(x.actual) || 0) }));
+  let made = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], x = ib.items[i];
+    const bc = String(l.bc || '').trim() || String(l.code || '').trim();
+    let p = l.bc ? productByBarcode(bc) : null;
+    if (!p && l.pid && S.P[l.pid] && sgSameProduct(S.P[l.pid], String(l.bc || ''), l.name)) p = S.P[l.pid];
+    if (!p && !l.bc && bc) p = productByBarcode(bc);
+    if (!p) {
+      const ip = fileIp(l.ip || ib.ip, l.name);
+      if (bc && !S.P[bc]) {
+        p = { id: bc, barcode: bc, sku: l.sku || '', name: l.name, ip: ip.ip, cat: l.cat || ip.cat || '', price: l.price == null ? null : l.price, kind: l.goodsKind === '특전' ? '특전' : '상설', memo: [l.vendor ? '매입 거래처 ' + l.vendor : '', ip.raw && ip.raw !== ip.ip ? ip.raw : ''].filter(Boolean).join(' · ') };
+        S.products.push(p); indexProducts();
+        if (DB.saveProduct) await DB.saveProduct(p);
+      } else {
+        p = ensureProduct({ ...l, bc, name: l.name || '이름 없음' }).prod;
+      }
+      made++;
+    }
+    l.pid = p.id; x.pid = p.id;
+    sgApplyInboundMeta(p, { ...l, name: l.name, ip: l.ip || ib.ip || '' });
   }
   indexProducts();
   const at = new Date().toISOString();
-  const moves = lines.filter(l => l.pid && l.q > 0).map((l, i) => ({ id: 'ib' + Date.now().toString(36) + i, date: today(), store: ib.store, type: '입고', pid: l.pid, qty: l.q, memo: `${ib.title} · 예정 ${fmt(l.plan)} · 실입고 ${fmt(l.q)}${l.note ? ' · ' + l.note : ''}`, by: S.user.name, at }));
+  const moves = lines.filter(l => l.pid && l.q > 0).map((l, i) => ({ id: 'ib' + Date.now().toString(36) + i, date: today(), store: ib.store, type: '입고', pid: l.pid, qty: l.q, memo: ib.title + ' · ' + (ib.noPlan ? '예정 없음' : '예정 ' + fmt(l.plan)) + ' · 실입고 ' + fmt(l.q) + (l.note ? ' · ' + l.note : ''), by: S.user.name, at, inboundId: ib.id }));
   stampList(moves);
   await DB.saveMoves(stampMoves(moves, ib.actSrc || ib.src || ib.title));
   for (const m of moves) { S.moves.push(m); applyStock(m); }
-  ib.items.forEach(x => { if (x.actual == null && (x.bc || x.code)) x.actual = 0; if (!x.pid) { const l = lines.find(y => (y.bc || y.code) && (y.bc || y.code) === (x.bc || x.code)); if (l) x.pid = l.pid; } });
   ib.status = 'received'; ib.receivedAt = today(); ib.receivedBy = S.user.name; ib.receivedCo = userCo(S.user);
-  ib.result = `${moves.length}종 반영 · 새 상품 ${made}종`;
+  const missing = ib.items.filter(x => x.notReceived).length;
+  ib.result = moves.length + '종 반영 · ' + fmt(moves.reduce((a, m) => a + m.qty, 0)) + '개' + (made ? ' · 새 상품 ' + made + '종' : '') + (missing ? ' · 미입고 ' + missing + '종' : '');
   if (DB.saveInbound) await DB.saveInbound(ib);
+  persistDemoState();
   logUp({ button: ib.kind === 'collab' ? '콜라보 IP 상품' : '입고', file: ib.actSrc || ib.src || '', action: '확정', note: ib.result });
-  toast(`입고 확정: ${ib.result}`);
+  toast('입고 확정: ' + ib.result);
 }
 
 /* ───────── 입출고 등록 ───────── */
@@ -4205,7 +4928,7 @@ function entryLines(e) {
     <div class="tw"><table><thead><tr><th>상품명</th><th class="hide-s">바코드·품번</th><th class="n">현재 재고</th><th class="n">수량</th><th class="n">반영 후</th><th></th></tr></thead><tbody>
     ${e.lines.map((l, i) => { const now = stockOf(e.store, l.pid); const after = now + T.sign * (+l.qty || 0); const flag = after < 0 || l.flag; return `<tr class="${flag ? 'flag' : ''}"><td class="nm">${esc(S.P[l.pid].name)}${l.flag ? `<div style="font-size:12px;color:var(--warn)">🔸 ${esc(l.flag)}</div>` : ''}</td><td class="code hide-s">${esc(S.P[l.pid].barcode || S.P[l.pid].sku)}</td><td class="n">${fmt(now)}</td><td class="n"><input class="inp qty" type="number" inputmode="numeric" min="1" value="${l.qty}" data-lq="${i}" aria-label="수량"></td><td class="n ${after < 0 ? 'qty-neg' : ''}" style="font-weight:700">${fmt(after)}</td><td style="width:1%"><button class="btn sm" data-ld="${i}" aria-label="빼기">빼기</button></td></tr>`; }).join('')}
     </tbody></table></div>
-    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" id="eClear">모두 지우기</button><button class="btn pri" id="eSave">${esc(e.type)} ${e.lines.length}종 저장</button></div></div>`;
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" id="eClear">모두 지우기</button><button class="btn pri" id="eSave">${esc(e.type)} ${e.lines.length}종 · ${T.sign > 0 ? '재고에 더하기' : '재고에서 빼기'}</button></div></div>`;
 }
 function lineIssues(e) {
   const out = []; const T = TYPES.find(t => t.id === e.type);
@@ -4227,7 +4950,7 @@ function addLine(pid, qty = 1, flag) {
   const e = S.ui.entry; const ex = e.lines.find(l => l.pid === pid);
   if (ex) { ex.qty = (+ex.qty || 0) + qty; ex.flag = ex.flag || '같은 상품을 두 번 넣어 수량을 합쳤습니다'; } else e.lines.push({ pid, qty, flag });
 }
-async function saveEntry() {
+async function saveEntryRaw() {
   const e = S.ui.entry; const T = TYPES.find(t => t.id === e.type);
   const by = S.user.name; const at = new Date().toISOString();
   const list = [];
@@ -4261,13 +4984,13 @@ const HDR = {
   sku: ['sku', '품번', '상품코드', '코드', '품목코드', '상품번호'],
   barcode: ['바코드', 'barcode', 'ean', 'jan', '바코드번호'],
   name: ['상품명', '품명', '제품명', '상품', 'name', '품목명', '이름'],
-  qty: ['수량', '입고수량', '출고수량', '실제수량', '실제 수량', '예정수량', '예정 수량', 'qty', '입고', '수 량', '개수', '갯수', 'ea', 'EA'],
+  qty: ['수량', '입고수량', '출고수량', '실제수량', '실제 수량', '실입고수량', '실입고', '입고예정', '입고예정수량', '예정입고', '예정수량', '예정 수량', 'qty', '입고', '수 량', '개수', '갯수', 'ea', 'EA'],
   memo: ['메모', '비고', 'memo', '사유'],
   price: ['판매가', '소비자가', '단가', '가격', '상품가격', '정가', 'price'],
   ip: ['ip', '카테고리', '작품', '브랜드'],
 };
-const QTY_PLAN = ['예정수량', '출고수량', '발주수량', '수량', '입고수량', 'qty', '개수'];
-const QTY_ACTUAL = ['실제수량', '실수량', '검수수량', '확인수량', '입고수량', '수량', 'qty', '개수'];
+const QTY_PLAN = ['입고예정수량', '입고예정', '예정입고', '예정수량', '출고수량', '발주수량', '수량', '입고수량', 'qty', '개수'];
+const QTY_ACTUAL = ['실입고수량', '실입고', '실제수량', '실수량', '검수수량', '확인수량', '입고수량', '수량', 'qty', '개수'];
 function detectCols(rows, qtyPref) { return analyzeSheet(rows, qtyPref); }
 function importRows(rows, src, over) {
   const det = analyzeSheet(rows, null, over) || { r: 0, a: 0, map: {}, H: (rows[0] || []).map(String), sig: '', how: 'manual' };
@@ -4421,8 +5144,28 @@ function mapLabels(labels) {
   const prod = bc >= 0 ? bc : (idc >= 0 ? idc : name);
   return { qty: -1, prod, bc, name, sku, idc, countCol: false, planCol: -1, actCol: -1 };
 }
+// 모든 업로드 메뉴가 함께 쓰는 예정 수량 열 이름. DP만 따로 적은 열(DP, DP수량)은 제외한다.
+function isPlanQtyAlias(h) {
+  const n = normHead(h);
+  if (!n || n.length > 30) return false;
+  const t = n.replace(/dp수량포함/g, 'dp포함');
+  if (/실입고|실제|실사|실재고|dp수량|판매가|구매제한|재고|금액|가격|단가|차이|차액|비고|메모|날짜|일자|기간|시간|예정일|장소|매장|여부/.test(t)) return false;
+  if (/^(총|전체|금회|이번|초도|최종|\d+차)?(입고예정|예정입고|입고예상|예상입고|납품예정|예정납품)(수량|수|개수|갯수|합계|총계|총량|물량|dp포함|dp|디스플레이포함|개|ea|pcs)*$/.test(t)) return true;
+  if (/^예정(수량)?(dp|dp포함|디스플레이포함)(수량|개|ea)?$/.test(t) || t === '예정') return true;
+  if (/^(총|전체)?(수량|입고|입고량|입고수량|납품|납품수량|합계|총계|총수량)?(dp포함|디스플레이포함)(수량|개|ea)?$/.test(t)) return true;
+  if (/^(dp포함|디스플레이포함)(총|전체)?(수량|입고|입고량|입고수량|입고예정|입고예정수량|예정|예정수량|예정입고|예정입고수량|합계|총수량)(개|ea)?$/.test(t)) return true;
+  if (/^(planned|plannedqty|plannedquantity|expectedqty|expectedquantity|incomingplanned)$/.test(t)) return true;
+  return false;
+}
+function isActualQtyAlias(h) {
+  const n = normHead(h);
+  if (!n || n.length > 30 || /dp수량|판매가|금액|가격|단가|차이|차액|비고|메모|날짜|일자|예정일/.test(n)) return false;
+  return /^(실제입고|실제입고수량|실제입고한수량|실입고량|실제입고량|실제들어온수량|실제도착|도착수량|도착|도착개수|입고완료|입고완료수량|완료입고|받은수량|수령수량|수령개수|검수수량|입고확인수량|실제수량dp포함|actual|actualqty|actualquantity|received|receivedqty|receivedquantity)$/.test(n)
+    || /^(실입고|실제입고)(dp포함|dp|수량dp포함)(수량)?$/.test(n);
+}
 function planRank(h) {
   const n = normHead(h);
+  if (isPlanQtyAlias(h) && n.includes('dp수량포함')) return 60;
   if (!n || /실입고|dp수량|판매가|구매제한|재고/.test(n)) return 0;
   if (/판매수량/.test(n) && !/1차납품|납품/.test(n)) return 0;
   if (/1차납품|납품수량/.test(n)) return 80;
@@ -4430,6 +5173,7 @@ function planRank(h) {
   if (n === '입고수량') return 70;
   if (n === '확정수량' || n === '수원수량') return 68;
   if (n === '예정수량') return 60;
+  if (isPlanQtyAlias(h)) return /입고예정|예정입고/.test(n) ? 61 : 59;
   if (n === '발주수량') return 50;
   return 0;
 }
@@ -4437,6 +5181,7 @@ function actualRank(h) {
   const n = normHead(h);
   if (!n || /판매수량|dp수량|판매가|구매제한/.test(n)) return 0;
   if (n.includes('실입고수량')) return 100;
+  if (isActualQtyAlias(h)) return 92;
   if (/되돌릴수량|꺼낼수량|출고수량|이동수량/.test(n)) return 95;
   if (n.includes('실입고')) return 90;
   if (n.includes('실제수량확인')) return 85;
@@ -4457,7 +5202,7 @@ function genericRank(h) {
 function catalogHead(labels) {
   const ns = labels.map(normHead);
   const hasProd = ns.some(n => /상품코드|바코드|상품명/.test(n));
-  const hasQty = ns.some(n => /납품수량|예정수량|실입고|수량/.test(n));
+  const hasQty = ns.some(n => /납품수량|예정수량|실입고|수량/.test(n) || isPlanQtyAlias(n) || isActualQtyAlias(n));
   if (hasProd && hasQty) return false;
   return ns.some(n => /판매가|구매제한|토스상품명|pos등록/.test(n));
 }
@@ -4500,6 +5245,57 @@ function bodyNums(rows, start, col) {
   }
   return n;
 }
+function qtyCandidateColumns(labels, rows, start, map) {
+  const out = [];
+  const width = Math.max((labels || []).length, ...(rows || []).slice(start, start + 20).map(r => (r || []).length));
+  const bigo = (labels || []).findIndex(h => normHead(h).startsWith('비고'));
+  const end = bigo >= 0 && bigo === lastFilledLabel(labels) ? bigo : width;
+  const body = (rows || []).slice(start, start + 120).filter(r => !rowBlank(r) && !isJunkRow(r));
+  for (let c = 0; c < end; c++) {
+    if (map && [map.bc, map.name, map.sku, map.idc].includes(c)) continue;
+    const h = cleanLabel((labels || [])[c] || '');
+    const n = normHead(h);
+    const known = planRank(h) || actualRank(h);
+    if (isPrivateHead(h) && !/수령수량|수령개수/.test(n)) continue;
+    if (/^(no|번호|순번|순|연번|num|number|index|id|#)$/.test(n)) continue;
+    if (!known && /바코드|barcode|ean|jan|gtin|코드|품번|상품명|품명|제품명|팝업명|매장|시작|종료|날짜|일자|기간|시간|예정일|판매가|소비자가|정가|단가|가격|금액|공급가|원가|수익률|할인|구매제한|제한|랜덤|비고|메모|참고|차이|차액|부족|미입고|잔여|반품|판매수량|이미지|옵션|구분|토스|price|amount|date|dp수량|^dp$|디스플레이$|입수|단위|차수|순위|퍼센트|%|재고/.test(n)) continue;
+    let total = 0, good = 0, sum = 0;
+    const nums = [];
+    for (const r of body) {
+      const v = foldText(String((r || [])[c] ?? '')).trim();
+      if (!v || v === '-') continue;
+      total++;
+      if (isBarcodeCell(v) || isDateCell(v) || isTimeCell(v) || /원$/.test(v)) continue;
+      const k = countNum(v);
+      if (k != null && Number.isFinite(k) && k >= 0 && k < 1000000) { good++; sum += k; nums.push(k); }
+    }
+    if (!good || good / total < .7) continue;
+    const sequential = nums.length >= 3 && nums.every((v, i) => i === 0 || v === nums[i - 1] + 1) && nums[0] <= 1;
+    if (sequential && !known && !genericRank(h)) continue;
+    out.push({ c, sum, filled: good });
+  }
+  return out;
+}
+function unknownQtyColumn(h) {
+  const n = normHead(h);
+  if (planRank(h) || actualRank(h) || genericRank(h)) return false;
+  if (/^(창고|매대|하부장|판매|출고|이동|박스|box|카톤|박스수|연도|월|일|주차|개월)$/.test(n)) return false;
+  if (/판매|출고|이동|현재|전산|박스|카톤|부가세|vat|마진|유통|기한|생일|전화/.test(n)) return false;
+  return true;
+}
+function orderInferredPair(a, b, rows, start) {
+  let reverse = 0, forward = 0;
+  for (let i = start; i < Math.min(rows.length, start + 120); i++) {
+    const r = rows[i] || []; if (isJunkRow(r)) continue;
+    const x = countNum(r[a.c]), y = countNum(r[b.c]);
+    if (x == null || y == null) continue;
+    if (x < y) reverse++; else if (x > y) forward++;
+  }
+  if (reverse > forward && b.sum > a.sum) return [b.c, a.c];
+  // 뒤쪽 열에 빈칸이 훨씬 많고 앞쪽 열이 더 적게 채워졌다면 앞쪽이 실입고일 수 있다.
+  if (a.filled < b.filled && a.sum < b.sum && reverse >= forward) return [b.c, a.c];
+  return [a.c, b.c];
+}
 function refineQtyMap(labels, rows, start, map, mode) {
   let plan = -1, planR = 0, act = -1, actR = 0, gen = -1, genR = 0;
   labels.forEach((h, i) => {
@@ -4510,11 +5306,49 @@ function refineQtyMap(labels, rows, start, map, mode) {
     if (gr > genR) { genR = gr; gen = i; }
   });
   mode = mode || 'plan';
+  let inferred = false;
+  const hasNamedActual = labels.some(h => actualRank(h) >= 85);
+  const hasNamedPlan = labels.some(h => planRank(h) > 0);
+  const product = map && (map.bc >= 0 || map.name >= 0 || map.prod >= 0);
+  // 입고 예정 등록에서는 열 이름이 일부만 달라도 숫자로 나머지 열을 찾는다.
+  if (product && ((!hasNamedPlan && !hasNamedActual) || (mode === 'plan' && !(hasNamedPlan && hasNamedActual)))) {
+    const need = (!hasNamedPlan && !hasNamedActual) || (hasNamedPlan ? plan >= 0 && act < 0 : act >= 0 && plan < 0);
+    if (need) {
+      const candidates = qtyCandidateColumns(labels, rows, start, map);
+      const unknown = candidates.filter(x => unknownQtyColumn(labels[x.c] || ''));
+      if (unknown.length) {
+        if (!hasNamedPlan && !hasNamedActual) {
+          if (gen < 0) {
+            inferred = true;
+            if (unknown.length >= 2) [plan, act] = orderInferredPair(unknown[0], unknown[1], rows, start);
+            else if (mode === 'plan') plan = unknown[0].c;
+            else act = unknown[0].c;
+          } else if (mode === 'plan' && genericRank(labels[gen]) >= 40) {
+            const base = candidates.find(x => x.c === gen);
+            const other = unknown.find(x => x.c !== gen);
+            if (base && other) {
+              inferred = true;
+              const pair = base.c < other.c ? [base, other] : [other, base];
+              [plan, act] = orderInferredPair(pair[0], pair[1], rows, start);
+            }
+          }
+        } else if (hasNamedPlan && plan >= 0 && act < 0) {
+          inferred = true; act = unknown[0].c;
+        } else if (hasNamedActual && act >= 0 && plan < 0) {
+          inferred = true; plan = unknown[0].c;
+        }
+      }
+    }
+  }
+  const ambiguous = inferred
+    || labels.filter((h, i) => h && planRank(h) > 0 && planRank(h) === (plan >= 0 ? planRank(labels[plan]) : 0) && bodyNums(rows, start, i)).length > 1
+    || labels.filter((h, i) => h && actualRank(h) > 0 && actualRank(h) === (act >= 0 ? actualRank(labels[act]) : 0) && bodyNums(rows, start, i)).length > 1
+    || (!hasNamedPlan && !hasNamedActual && labels.filter((h, i) => genericRank(h) > 0 && bodyNums(rows, start, i)).length > 1);
   if (plan < 0 && act < 0 && gen >= 0) { if (mode === 'plan') plan = gen; else act = gen; }
   else if (mode === 'plan' && act >= 0 && plan < 0) { plan = act; act = -1; }
   else if ((mode === 'actual' || mode === 'count' || mode === 'move') && act < 0 && plan >= 0 && gen < 0) { act = plan; plan = -1; }
   const qty = act >= 0 ? act : -1;
-  return { ...map, planCol: plan, actCol: act, qty, countCol: act >= 0, planLabel: plan >= 0 ? cleanLabel(labels[plan]) : '', qtyLabel: qty >= 0 ? cleanLabel(labels[qty]) : '' };
+  return { ...map, planCol: plan, actCol: act, qty, countCol: act >= 0, ambiguous: !!ambiguous, inferred, planLabel: plan >= 0 ? cleanLabel(labels[plan]) || (inferred ? '칸 ' + (plan + 1) : '') : '', qtyLabel: qty >= 0 ? cleanLabel(labels[qty]) || (inferred ? '칸 ' + (qty + 1) : '') : '' };
 }
 function sheetScore(name, rows) {
   const peek = (rows || []).slice(0, 80);
@@ -4533,6 +5367,7 @@ function sheetScore(name, rows) {
   if ((header.map.bc < 0 && header.map.name < 0) || (actN + planN === 0 && rawAct + rawPlan === 0)) return { score: 0 };
   let score = rawAct * 100 + Math.min(actN, 60) + rawPlan * 10 + Math.min(planN, 40);
   if (rawAct && rawPlan) score += 500;
+  if (map.inferred) score += 100;
   const tab = normHead(name);
   if (/물류|입고/.test(tab)) score += 80;
   if (catalogHead(header.labels)) score -= 2000;
@@ -4654,8 +5489,31 @@ function qtyWarns(items) {
   if (items.some(r => r.plan > 0 && r.qty > 0 && Math.abs(r.qty - r.plan) >= 30 && Math.abs(r.qty - r.plan) / r.plan >= 0.5)) warns.push('예정과 실입고가 크게 다른 상품이 있습니다.');
   return warns;
 }
+function sgPreferredColumns(labels, mode, context) {
+  const patterns = {
+    count: /^(현재|현장|최종|총|전체)?(실재고|실사|현재고|재고수량|현재재고|현재수량|현장수량|실제재고|남은재고|잔여재고|재고합계|센수량|실사결과|카운트수량)(수량|수|개수|갯수|결과|합계|확인|확인수량|총계)?(개|ea)?$/,
+    ship: /^(실|실제|이번|총)?(출고|내보낼|보낼|발송|반출)(예정)?(수량|수|개수|갯수|량)?(개|ea)?$/,
+    move: /^(실|실제|이번|총)?(이동|옮길|옮기는|보낼)(예정)?(수량|수|개수|갯수|량)?(개|ea)?$/,
+    pull: /^(매대|창고)?(꺼낼|꺼내기|꺼낸|매대이동|진열|보충|매대보충)(수량|수|개수|갯수)?(개|ea)?$/,
+    pullBack: /^(매대|창고)?(되돌릴|되돌리기|되돌린|회수|반납)(수량|수|개수|갯수)?(개|ea)?$/
+  };
+  const k = mode === 'count' ? 'count' : context;
+  const re = patterns[k];
+  if (!re) return [];
+  const out = [];
+  labels.forEach((h, i) => { const n = normHead(h); if (n && re.test(n)) out.push(i); });
+  if (mode === 'move' && !out.length) {
+    labels.forEach((h, i) => { if (/^(이동수량|출고수량|꺼낼수량|되돌릴수량|반품수량|판매수량)$/.test(normHead(h))) out.push(i); });
+  }
+  if (mode === 'count') {
+    const specific = out.filter(i => /실재고|실사|실제재고|현장|카운트|센수량/.test(normHead(labels[i])));
+    if (specific.length) return specific;
+  }
+  if (k === 'ship') out.sort((a, b) => Number(normHead(labels[a]).includes('예정')) - Number(normHead(labels[b]).includes('예정')));
+  return out.filter(i => !/^(출고|이동)$/.test(normHead(labels[i])) || labels.length);
+}
 function countParseRows(rows, pick) {
-  const mode = (pick && pick.mode) || 'plan';
+  const mode = (pick && pick.mode) === 'onhand' ? 'count' : (pick && pick.mode) || 'plan';
   const list = clipBigo(rows || []);
   const header = findHeader(list);
   const data = [];
@@ -4670,12 +5528,28 @@ function countParseRows(rows, pick) {
   if (!body.length) return { err: '표에서 데이터 줄을 찾지 못했습니다.' };
   let map = header ? refineQtyMap(header.labels, list, header.end + 1, mapLabels(header.labels), mode) : guessHeaderless(body);
   const labels = header ? header.labels : [];
+  if (header && !(pick && (pick.exact || pick.qty != null))) {
+    const context = (pick && pick.context) || (mode === 'move' ? ({ shipout: 'ship', transfer: 'move', pull: S.ui.pull && S.ui.pull.dir === 'toRoom' ? 'pullBack' : 'pull' })[S.view] || '' : mode);
+    const preferred = sgPreferredColumns(labels, mode, context);
+    if (preferred.length) {
+      const filled = preferred.filter(c => bodyNums(list, header.end + 1, c));
+      const c = filled.length ? filled[0] : preferred[0];
+      map = { ...map, qty: c, actCol: c, countCol: true, qtyLabel: cleanLabel(labels[c]), ambiguous: filled.length > 1, inferred: false };
+    }
+  }
   if (pick && pick.prod != null) {
     const sample = body.map(r => String(r[pick.prod] ?? '').trim()).find(Boolean) || '';
     map = { ...map, prod: pick.prod, bc: isBarcodeCell(sample) ? pick.prod : -1, name: isBarcodeCell(sample) ? map.name : pick.prod };
   }
-  if (pick && pick.qty != null) map = { ...map, qty: pick.qty, countCol: true };
+  if (pick && pick.qty != null) map = { ...map, qty: pick.qty, countCol: true, qtyLabel: cleanLabel(labels[pick.qty] || '') || '칸 ' + (pick.qty + 1) };
   if (pick && pick.plan != null) map = { ...map, planCol: pick.plan };
+  const actualOnly = mode === 'plan' && map.planCol >= 0 && map.actCol < 0 && actualRank(labels[map.planCol]) >= 70 && !planRank(labels[map.planCol]) ? map.planCol : -1;
+  if (pick && pick.exact) {
+    const ep = Number(pick.exact.plan), ea = Number(pick.exact.actual);
+    map = { ...map, planCol: ep, actCol: ea, qty: ea, countCol: ea >= 0,
+      planLabel: ep >= 0 ? cleanLabel(labels[ep] || '') || '칸 ' + (ep + 1) : '',
+      qtyLabel: ea >= 0 ? cleanLabel(labels[ea] || '') || '칸 ' + (ea + 1) : '' };
+  }
   if (map.prod < 0 && map.bc < 0 && map.name < 0) return { err: '상품 칸(바코드·상품명)을 찾지 못했습니다. 아래 칸 버튼으로 골라 주세요.' };
   const width = Math.max(labels.length, ...body.slice(0, 40).map(r => r.length));
   const bigo = labels.findIndex(h => normHead(h) === '비고' || normHead(h).startsWith('비고'));
@@ -4711,10 +5585,13 @@ function countParseRows(rows, pick) {
   }
   const vendCol = labels.findIndex(h => /거래처/.test(normHead(h)) && !/수령/.test(normHead(h)));
   const planCol = map.planCol >= 0 ? map.planCol : -1;
-  const ipCol = labels.findIndex(h => normHead(h) === 'ip');
+  const ipCol = labels.findIndex(h => normHead(h) === 'ip') >= 0 ? labels.findIndex(h => normHead(h) === 'ip') : labels.findIndex(h => ['팝업명','브랜드','캐릭터'].includes(normHead(h)));
+  const priceCol = labels.findIndex(h => /^(판매가|판매가격|소매가|정가|소비자가|price)/.test(normHead(h)) && !/합계|총/.test(normHead(h)));
+  const goodsKindCol = labels.findIndex(h => /^(구분|판매구분|상품구분|판매특전|구분판매특전)$/.test(normHead(h)));
+  const randomCol = labels.findIndex(h => /^(랜덤여부|랜덤)$/.test(normHead(h)));
   const whCol = labels.findIndex(h => { const n = normHead(h); return /창고/.test(n) && !/하부장|매대|물류|보관/.test(n); });
   const shelfCol = labels.findIndex(h => /하부장|매대/.test(normHead(h)));
-  const bins = mode === 'count' && whCol >= 0 && shelfCol >= 0;
+  const bins = mode === 'count' && whCol >= 0 && shelfCol >= 0 && !(pick && (pick.exact || pick.qty != null));
   if (bins) map = { ...map, qty: whCol, countCol: true, qtyLabel: '창고+매대' };
   const optCol = labels.findIndex(h => /옵션/.test(normHead(h)) && !/상품명|품명/.test(normHead(h)));
   const items = [];
@@ -4724,7 +5601,10 @@ function countParseRows(rows, pick) {
     if (filled.length && !filled.some(c => isBarcodeCell(foldText(c))) && filled.every(isLabelCell)) return;
     const stop = clipAfterBigo ? bigo : (r || []).length;
     let bc = foldText(cell(r, map.bc)).replace(/^'+/, '').replace(/\s/g, '');
-    if (!isBarcodeCell(bc)) { bc = ''; for (let c = 0; c < stop; c++) { const t = foldText((r || [])[c] ?? '').trim().replace(/\s/g, ''); if (isBarcodeCell(t)) { bc = t; break; } } }
+    const explicitBarcode = map.bc >= 0 && /바코드|barcode|ean|jan|upc|gtin/.test(normHead(labels[map.bc] || ''));
+    if (explicitBarcode && bc && /^[A-Za-z0-9_-]+$/.test(bc) && /[0-9]/.test(bc)) {
+      // 바코드 열에 적힌 앞자리 0과 영문도 그대로 보존한다.
+    } else if (!isBarcodeCell(bc)) { bc = ''; for (let c = 0; c < stop; c++) { const t = foldText((r || [])[c] ?? '').trim().replace(/\s/g, ''); if (isBarcodeCell(t)) { bc = t; break; } } }
     const idCode = idCol >= 0 ? cell(r, idCol) : '';
     const skuCell = skuCol >= 0 ? cell(r, skuCol) : '';
     let name = cell(r, map.name >= 0 ? map.name : (map.bc !== map.prod ? map.prod : -1));
@@ -4732,7 +5612,9 @@ function countParseRows(rows, pick) {
     const opt = cell(r, optCol);
     const keepOpt = !!(pick && (pick.splitOpt || pick.rawName));
     if (!keepOpt && opt && opt !== '-' && opt !== '—' && !isLabelCell(opt) && name && !name.includes(opt)) name = (name + ' ' + opt).trim();
-    const peeled = peelQty(name); name = peeled.text;
+    const hasQtyColumn = !!header && (map.qty >= 0 || map.planCol >= 0);
+    const peeled = (pick && pick.rawName) || hasQtyColumn ? { text: name, n: null } : peelQty(name);
+    name = peeled.text;
     if (/^(합계|총계|소계|total)$/i.test(name)) return;
     if (!bc && isLabelCell(name)) return;
     let qty = null, blank = false;
@@ -4750,15 +5632,18 @@ function countParseRows(rows, pick) {
       wh = whRaw === '' || isLabelCell(whRaw) ? null : countNum(whRaw);
       cabQty = cabRaw === '' || isLabelCell(cabRaw) ? null : countNum(cabRaw);
       if (wh == null || cabQty == null) { blank = true; qty = null; }
-      else { wh = Math.max(0, wh); cabQty = Math.max(0, cabQty); qty = wh + cabQty; blank = false; rowBins = true; }
+      else { qty = wh + cabQty; blank = false; rowBins = true; }
     }
-    items.push(countMatchRow({ name, bc, idCode, sku: skuCell || (/_|[A-Za-z]{2,}\d/.test(name) ? name : ''), qty: blank ? null : qty, plan, blank, countCol: !!map.countCol, vendor: cell(r, vendCol), lot: cell(r, lotCol), ip: cell(r, ipCol), note: cell(r, noteCol), opt: opt && !isLabelCell(opt) ? opt : '', wh, cabQty, bins: rowBins }));
+    items.push(countMatchRow({ name, bc, idCode, sku: skuCell || (/_|[A-Za-z]{2,}\d/.test(name) ? name : ''), qty: blank ? null : qty, plan, blank, countCol: !!map.countCol, vendor: cell(r, vendCol), lot: cell(r, lotCol), ip: cell(r, ipCol), note: cell(r, noteCol), opt: opt && !isLabelCell(opt) ? opt : '', wh, cabQty, bins: rowBins,
+      ...(priceCol >= 0 ? { price: sgNum(String(cell(r, priceCol)).replace(/[원₩,\s]/g, '')) } : {}),
+      ...(goodsKindCol >= 0 && /^(판매|특전|증정|사은품)$/.test(cell(r, goodsKindCol)) ? { goodsKind: /특전|증정|사은품/.test(cell(r, goodsKindCol)) ? '특전' : '판매' } : {}),
+      ...(randomCol >= 0 && cell(r, randomCol) ? { random: /^(y|yes|o|예|랜덤|1|true)$/i.test(cell(r, randomCol)) } : {}) }));
   });
   const folded = foldStockItems(items, !!(pick && pick.splitOpt));
   const prodLabel = cleanLabel(labels[map.bc >= 0 ? map.bc : map.prod] || '') || (map.bc >= 0 ? '바코드' : '상품');
   const qtyLabel = map.qtyLabel || cleanLabel(labels[map.qty] || '') || '';
   const planLabel = map.planLabel || (planCol >= 0 ? cleanLabel(labels[planCol]) : '');
-  return { items: folded, cols, prod: map.prod, qty: map.qty, prodLabel, qtyLabel, planLabel, countCol: !!map.countCol, warns: qtyWarns(folded) };
+  return { items: folded, cols, prod: map.prod, qty: map.qty, planCol: planCol, actualOnly: pick && pick.exact ? -1 : actualOnly, ambiguous: !!map.ambiguous, inferred: !!map.inferred, prodLabel, qtyLabel, planLabel, countCol: !!map.countCol, warns: qtyWarns(folded) };
 }
 function guessIpCat(name) {
   const m = String(name || '').trim().match(/^([A-Za-z]+_?\d+)[_\s-]+(.+)$/);
@@ -4784,25 +5669,25 @@ function countSetPreview(parsed, src) {
   for (const r of parsed.items || []) {
     const noQty = r.blank || r.qty == null;
     let why = '';
-    if (noQty) { r.qty = 0; why = '수량이 비어 있어 0으로 넣습니다'; missing.push({ ...r, why }); }
+    if (noQty) { why = '수량이 비어 있거나 읽을 수 없어 기존 재고를 그대로 둡니다'; missing.push({ ...r, why }); continue; }
     if (r.multi) why = why ? why + ' · 같은 이름 상품이 여러 개라 첫 상품으로 맞춥니다' : '같은 이름 상품이 여러 개라 첫 상품으로 맞춥니다';
     if (!r.pid) {
       const key = r.bc || norm(r.name) || ('row' + fresh.size);
       const prev = fresh.get(key);
-      if (prev) { prev.qty += Math.max(0, r.qty || 0); prev.lines++; if (why) prev.why = why; prev.warn = true; prev.on = prev.on !== false; }
+      if (prev) { prev.qty += (r.qty || 0); prev.lines++; if (why) prev.why = why; prev.warn = true; prev.on = prev.on !== false; }
       else fresh.set(key, { key, bc: r.bc || '', name: r.name || '이름 없음', qty: r.qty || 0, lines: 1, ip: r.ip, sku: r.sku, vendor: r.vendor, opt: r.opt, on: true, warn: !!why, why });
       continue;
     }
     const book = stockOf(st, r.pid);
     const bookCab = shelfOf(st, r.pid);
     const prev = matched.get(r.pid);
-    if (prev) { prev.qty += Math.max(0, r.qty); if (r.bins) { prev.wh = (prev.wh || 0) + (r.wh || 0); prev.cabQty = (prev.cabQty || 0) + (r.cabQty || 0); prev.bins = true; } prev.lines++; prev.diff = prev.qty - prev.book; }
-    else matched.set(r.pid, { pid: r.pid, name: S.P[r.pid].name, code: S.P[r.pid].barcode || S.P[r.pid].sku || '', qty: Math.max(0, r.qty), book, bookCab, bookWh: book - bookCab, wh: r.wh, cabQty: r.cabQty, bins: !!r.bins, diff: Math.max(0, r.qty) - book, lines: 1 });
+    if (prev) { prev.qty += r.qty; if (r.bins) { prev.wh = (prev.wh || 0) + (r.wh || 0); prev.cabQty = (prev.cabQty || 0) + (r.cabQty || 0); prev.bins = true; } prev.lines++; prev.diff = prev.qty - prev.book; }
+    else matched.set(r.pid, { pid: r.pid, name: S.P[r.pid].name, code: S.P[r.pid].barcode || S.P[r.pid].sku || '', qty: r.qty, book, bookCab, bookWh: book - bookCab, wh: r.wh, cabQty: r.cabQty, bins: !!r.bins, diff: r.qty - book, lines: 1 });
   }
   const seen = new Set([...matched.keys()]);
   const absent = S.products.filter(p => stockOf(st, p.id) !== 0 && !seen.has(p.id)).length;
   const blankN = (parsed.items || []).filter(r => r.blank || r.qty == null).length;
-  S.ui.cntPrev = { src, matched: [...matched.values()], missing, fresh: [...fresh.values()], absent, blankN, cols: parsed.cols || [], prod: parsed.prod, qty: parsed.qty, prodLabel: parsed.prodLabel, qtyLabel: parsed.qtyLabel };
+  S.ui.cntPrev = { src, store: st, matched: [...matched.values()], missing, fresh: [...fresh.values()], absent, blankN, cols: parsed.cols || [], prod: parsed.prod, qty: parsed.qty, prodLabel: parsed.prodLabel, qtyLabel: parsed.qtyLabel };
   S.ui.cntLine = readLineText('', parsed.planLabel, parsed.qtyLabel) + ((parsed.items || []).some(r => r.bins) ? ' · 창고와 매대를 따로 비교' : '');
   S.ui.cntWarns = parsed.warns || [];
   S.ui.cntMsg = null;
@@ -4815,7 +5700,7 @@ function countSel(p) {
   return { m: (p.matched || []).length, n: fresh.length, fresh };
 }
 function countRegLabel(p) {
-  const s = countSel(p); const t = isOnhand() ? '실재고 반영' : '실사 반영'; const n = s.m + s.n;
+  const s = countSel(p); const t = isOnhand() ? '실재고 수량으로 바꾸기' : '실사 수량으로 바꾸기'; const n = s.m + s.n;
   return n ? `${t} (${n}종)` : t;
 }
 function countSummary(p) {
@@ -4854,7 +5739,7 @@ function countFromPaste(text) {
   countSetPreview(countParseRows(cntRows, { mode: 'count' }), '붙여넣기');
 }
 function countRepick(kind, idx) {
-  S.ui.cntPick = { ...(S.ui.cntPick || {}), [kind]: idx };
+  S.ui.cntPick = { ...(S.ui.cntPick || {}), mode: 'count', [kind]: idx };
   if (cntRows) countSetPreview(countParseRows(cntRows, S.ui.cntPick), (S.ui.cntPrev && S.ui.cntPrev.src) || '붙여넣기');
 }
 function isExcelDateFmt(cell) {
@@ -4924,29 +5809,6 @@ async function countReadFile(f) {
     S.ui.cntLine = got.readLine; S.ui.cntWarns = got.warns; render();
   } catch (e) { S.ui.cntPrev = null; S.ui.cntMsg = { warn: true, html: '🔸 파일을 읽지 못했습니다. ' + esc(e.message || e) + ' 직접 입력은 그대로 할 수 있습니다.' }; recordUpBatch({ menu: isOnhand() ? '실재고 입력' : '실사', kind: isOnhand() ? '실재고 입력' : '실사', file: f && f.name, rows: 0, warns: [String(e.message || e)], effects: [] }); render(); countScroll(); }
 }
-function countOpenGuard() {
-  const p = S.ui.cntPrev; const sel = p ? countSel(p) : { m: 0, n: 0, fresh: [] };
-  if (!p) return;
-  const st = S.stores[0];
-  const kind = isOnhand() ? '실재고' : '실사';
-  const chg = (p.matched || []).filter(m => m.qty !== m.book);
-  const drops = chg.filter(m => m.book > 0 && (m.qty === 0 || m.qty <= m.book * 0.7));
-  const ids = new Set((p.matched || []).map(m => m.pid));
-  const bcs = new Set(sel.fresh.map(x => x.bc));
-  const hits = [];
-  for (const ib of S.inbounds || []) {
-    if (ib.status === 'received' || !S.stores.includes(ib.store)) continue;
-    const n = [...(ib.items || []), ...(ib.extra || [])].filter(x => (x.pid && ids.has(x.pid)) || (x.bc && bcs.has(x.bc)) || (x.code && bcs.has(x.code))).length;
-    if (n) hits.push({ ib, n });
-  }
-  const body = `<p class="cntwhy">${kind} ${sel.m + sel.n}종을 반영합니다.${chg.length ? ' 기존 재고 ' + chg.length + '종이 바뀝니다.' : ''}</p>
-    ${!sel.m && !sel.n ? warnNote('반영할 줄이 없습니다. 그래도 확인하면 현재 화면 그대로 둡니다.') : ''}
-    ${drops.length ? warnNote(`크게 줄어드는 상품 ${drops.length}종이 있습니다. 그래도 등록할 수 있습니다.`) + `<div class="tw"><table class="cntgrid"><tbody>${drops.map(m => `<tr><td class="nm">${esc(m.name)}<div class="code">${esc(m.code)}</div></td><td class="n">${fmt(m.book)} → ${fmt(m.qty)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    ${hits.length ? warnNote(`<b>아직 확정되지 않은 입고 예정이 있습니다.</b> ${kind}는 그대로 등록됩니다. 입고 예정이 나중에 들어오면 그때 비교합니다. ${hits.map(h => `${esc(h.ib.title)} ${h.n}종`).join(', ')}`) : ''}
-    ${sel.n ? warnNote(`전산에 없던 ${sel.n}종은 새 상품으로 등록합니다. 바코드가 없어도 이름만으로 넣습니다.`) : ''}`;
-  S.ui.drawer = () => `<div class="hd"><h3>${kind} 등록 확인</h3><button class="x" data-close aria-label="닫기">×</button></div><div class="card">${body}</div><div class="row" style="justify-content:flex-end"><button class="btn" data-close>취소</button><button class="btn pri" id="cntGuardOk">${kind} 등록</button></div>`;
-  render();
-}
 function countUndoAsk() {
   const u = S.ui.cntUndo; if (!u) return;
   const n = (u.created || []).length;
@@ -4960,8 +5822,10 @@ async function countUndo(delNew) {
   for (const [pid, prev] of Object.entries(u.before || {})) {
     if (!S.P[pid]) continue;
     const now = stockOf(st, pid); const nowCab = shelfOf(st, pid); const prevCab = (u.beforeCab || {})[pid] || 0;
-    if (now === prev && nowCab === prevCab) continue;
-    moves.push({ id: 'cu' + Date.now().toString(36) + pid.slice(-6), date: today(), store: st, type: COUNT_TYPE, pid, qty: prev - now, cab: prevCab - nowCab, memo: `실사 되돌림 · ${fmt(now)} → ${fmt(prev)}`, by: S.user.name, at });
+    const dq = u.after && u.after[pid] != null ? prev - u.after[pid] : prev - now;
+    const dc = u.afterCab && u.afterCab[pid] != null ? prevCab - u.afterCab[pid] : prevCab - nowCab;
+    if (dq === 0 && dc === 0) continue;
+    moves.push({ id: 'cu' + Date.now().toString(36) + pid.slice(-6), date: today(), store: st, type: COUNT_TYPE, pid, qty: dq, cab: dc, memo: `실사 되돌림 · ${fmt(now)} → ${fmt(prev)}`, by: S.user.name, at });
   }
   if (moves.length) { stampList(moves); await DB.saveMoves(stampMoves(moves, '실사 되돌림')); for (const m of moves) { S.moves.push(m); applyStock(m); } }
   if (delNew) for (const id of u.created || []) { if (!S.P[id]) continue; S.products = S.products.filter(p => p.id !== id); if (S.stock[st]) delete S.stock[st][id]; if (DB.deleteProduct) await DB.deleteProduct(id); }
@@ -4970,7 +5834,7 @@ async function countUndo(delNew) {
   toast(delNew ? '수량을 되돌리고 새 상품을 지웠습니다' : '직전 실사 수량을 되돌렸습니다');
   render();
 }
-async function countRegister() {
+async function countRegisterRaw() {
   const p = S.ui.cntPrev; const sel = p ? countSel(p) : { m: 0, n: 0, fresh: [] };
   if (!p) return;
   if (!sel.m && !sel.n) { toast('반영할 줄이 없어 화면만 닫습니다'); S.ui.cntPrev = null; render(); return; }
@@ -4995,9 +5859,14 @@ async function countRegister() {
   sel.fresh.forEach(n => { const id = n.pid; if (S.P[id]) { S.ui.counts[st][id] = n.qty; S.ui.cntVend = S.ui.cntVend || {}; if (n.vendor) S.ui.cntVend[id] = n.vendor; effects.push({ type: 'stock', key: 's:' + id, pid: id, store: st, before: before[id], after: n.qty, label: n.name, file: p.src, warn: !!n.warn, why: n.why || '' }); } });
   S.ui.cntSrc = p.src;
   await saveCount();
+  for (const e of effects) {
+    if (e.type !== 'stock') continue;
+    e.delta = stockOf(st, e.pid) - Number(e.before || 0);
+    e.cabDelta = shelfOf(st, e.pid) - Number(beforeCab[e.pid] || 0);
+  }
   const popFx = await syncPopupOnhand([...(p.matched || []), ...sel.fresh], p.src);
-  recordUpBatch({ menu: isOnhand() ? '실재고 입력' : '실사', kind: isOnhand() ? '실재고 입력' : '실사', file: p.src || '직접 입력', rows: sel.m + sel.n, warns, effects: effects.concat(popFx), createdPids: created });
-  S.ui.cntUndo = { store: st, at: new Date().toISOString(), before, beforeCab, created };
+  const countBatch = recordUpBatch({ menu: isOnhand() ? '실재고 입력' : '실사', kind: isOnhand() ? '실재고 입력' : '실사', file: p.src || '직접 입력', rows: sel.m + sel.n, warns, effects: effects.concat(popFx), createdPids: created });
+  S.ui.cntUndo = { store: st, at: new Date().toISOString(), before, beforeCab, after: Object.fromEntries(Object.keys(before).map(pid => [pid, stockOf(st, pid)])), afterCab: Object.fromEntries(Object.keys(before).map(pid => [pid, shelfOf(st, pid)])), created, batch: countBatch ? countBatch.id : '' };
   try { localStorage.setItem('smg-count-undo', JSON.stringify(S.ui.cntUndo)); } catch (e) { }
   persistDemoState();
   S.ui.cntPrev = null; S.ui.cntCands = null; S.ui.cntSheet = ''; S.ui.cntVend = null;
@@ -5154,7 +6023,7 @@ function transferView() {
   const hits = q ? S.products.filter(p => norm(p.name).includes(q) || (p.barcode || '').includes(String(m.q).trim()) || norm(p.sku || '').includes(q)).slice(0, 8) : [];
   const pend = S.transfers.filter(t => S.stores.includes(t.to) && t.status === 'sent');
   const line = l => { const p = S.P[l.pid] || {}; return `<div class="grow"><b>${esc(p.name || l.pid)}</b><div class="code">${esc(p.barcode || p.sku || '')} · ${here(l.pid)}</div><div class="gnums"><label>수량 <input class="inp qty" type="number" min="1" inputmode="numeric" value="${l.qty}" data-mvq="${esc(l.pid)}" aria-label="이동 수량"></label><button class="btn sm" type="button" data-mvdel="${esc(l.pid)}">빼기</button></div></div>`; };
-  return `${head('상품 이동', '엑셀로 올릴 상품과 수량을 확인한 뒤 이동합니다', m.lines.length ? `<button class="btn pri" data-act="mvSave">이동 등록 (${m.lines.length}종)</button>` : '')}
+  return `${head('상품 이동', '엑셀로 올릴 상품과 수량을 확인한 뒤 이동합니다', (m.lines.length || (m.miss || []).length) ? `<button class="btn pri" data-act="mvSave">이동 확인 (${m.lines.length}종)</button>` : '')}
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     ${excelZone('mvFile', 'move')}
     ${colPickHtml('mv')}
@@ -5170,47 +6039,51 @@ function transferView() {
     ${gunBox()}
     ${m.note ? `<p class="cntwhy">${esc(m.note)}</p>` : ''}
     ${m.lines.length ? `<div class="glist">${m.lines.map(line).join('')}</div>` : '<p class="src">엑셀을 올리면 보낼 상품이 여기 쌓입니다.</p>'}
-    ${(m.miss || []).length ? `<h3>맞추지 못한 줄</h3><div class="glist">${m.miss.map(r => `<div class="grow"><b>${esc(r.name || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${fmt(r.qty)}</div></div>`).join('')}</div>` : ''}
+    ${(m.miss || []).length ? `<h3>처음 보는 상품 · 확정하면 새 상품으로 등록</h3><div class="glist">${m.miss.map(r => `<div class="grow"><b>${esc(r.name || '이름 없음')}</b><div class="code">${esc(r.bc || '')} · ${fmt(r.qty)}</div></div>`).join('')}</div>` : ''}
   </div>
-  ${m.lines.length ? `<div class="cntregbar"><p class="cntwhy">${m.lines.length}종 · ${laneOn ? esc(laneText) : esc(moveLabel(m.from)) + ' → ' + (m.to ? esc(moveLabel(m.to)) : '받는 곳')}</p><button class="btn pri" data-act="mvSave">이동 등록</button></div>` : ''}
-  <div class="card"><h2>받을 상품 <span class="r">${pend.length}건</span></h2>${pend.length ? pend.map(t => `<div class="grow"><b>${esc((S.P[t.pid] || {}).name || t.pid)}</b><div class="code">${esc(moveLabel(t.from))} → ${esc(moveLabel(t.to))} · ${fmt(t.qty)}개</div><div class="gnums"><input class="inp qty" id="rq_${t.id}" type="number" min="0" value="${t.qty}" aria-label="받은 수량"><button class="btn pri" data-recv="${t.id}">받기 확인</button></div></div>`).join('') : '<p class="src">받을 상품이 없습니다.</p>'}</div>`;
+  ${(m.lines.length || (m.miss || []).length) ? `<div class="cntregbar"><p class="cntwhy">${m.lines.length}종 · ${laneOn ? esc(laneText) : esc(moveLabel(m.from)) + ' → ' + (m.to ? esc(moveLabel(m.to)) : '받는 곳')}</p><button class="btn pri" data-act="mvSave">이동 수량 확인</button></div>` : ''}
+  <div class="card"><h2>받을 상품 <span class="r">${pend.length}건</span></h2>${pend.length ? pend.map(t => `<div class="grow"><b>${esc((S.P[t.pid] || {}).name || t.pid)}</b><div class="code">${esc(moveLabel(t.from))} → ${esc(moveLabel(t.to))} · ${fmt(t.qty)}개</div><div class="gnums"><input class="inp qty" id="rq_${t.id}" type="number" min="0" value="${t.qty}" aria-label="받은 수량"><button class="btn pri" data-recv="${t.id}">받기 · 재고에 더하기</button></div></div>`).join('') : '<p class="src">받을 상품이 없습니다.</p>'}</div>`;
 }
 async function moveFromRows(rows, src, pick) {
   const parsed = countParseRows(rows, { mode: 'move', ...(pick || {}) });
   const m = S.ui.move ||= { from: S.stores[0], to: '', lines: [], q: '' };
   if (parsed.err) { m.note = parsed.err; render(); return; }
+  const fromFile = !!sgFile(src);
+  const fileSig = fromFile ? sgHash(JSON.stringify(rows)) : '';
+  let replaced = false;
+  if (fromFile) {
+    const beforeN = m.lines.length;
+    m.lines = m.lines.filter(l => !(l.fileSrc && (l.fileSrc === src || l.fileSig === fileSig || sgFile(l.fileSrc) === sgFile(src))));
+    replaced = beforeN !== m.lines.length;
+  }
   let n = 0, unknown = 0, blank = 0; const miss = [];
   for (const r of parsed.items || []) {
     if (r.qty == null && r.plan == null) { blank++; continue; }
     const qty = r.qty != null ? r.qty : r.plan;
-    if (!r.pid) { unknown++; miss.push({ name: r.name, bc: r.bc || r.idCode || '', qty }); continue; }
+    if (!r.pid || !S.P[r.pid]) { unknown++; miss.push({ name: r.name, bc: r.bc || '', sku: r.sku || r.idCode || '', ip: r.ip || '', qty }); continue; }
     const ex = m.lines.find(l => l.pid === r.pid);
-    if (ex) ex.qty += qty; else m.lines.push({ pid: r.pid, qty });
+    if (ex) ex.qty += qty; else m.lines.push({ pid: r.pid, qty, ...(fromFile ? { fileSrc: src, fileSig } : {}) });
     n++;
   }
   m.miss = miss;
   m.note = `상품 ${m.lines.length}종 읽음` + (unknown ? ` · 맞추지 못한 ${unknown}줄` : '') + (blank ? ` · 빈 줄 ${blank}개 제외` : '');
+  if (replaced) m.note += ' · 앞서 올린 같은 파일은 새 내용으로 바꿨습니다';
   m.src = src;
   render();
 }
-async function moveSave() {
+async function moveSaveRaw() {
   const m = S.ui.move; if (!m || !m.lines.length) { toast('옮길 상품을 넣어 주세요'); return; }
   const laneOn = m.from === 'suwon' && (m.lane === 'toShelf' || m.lane === 'toRoom');
-  if (!laneOn && (!m.from || !m.to || m.from === m.to)) { confirmDrawer('받는 곳 없이 이동', '<p style="margin:0">받는 곳이 없거나 보내는 곳과 같습니다. 그래도 기록을 남길까요?</p>', '이대로 등록', () => { if (!m.to) m.to = m.from; moveSave.goForce = true; moveSave(); }); if (!moveSave.goForce) return; moveSave.goForce = false; }
+  const unspecified = !laneOn && (!m.to || m.to === m.from);
   const at = new Date().toISOString();
   if (laneOn) {
     const toShelf = m.lane === 'toShelf';
     const list = []; const clipped = [];
     const place = toShelf ? '창고' : '매대';
     for (const l of m.lines) {
-      if (!(l.qty > 0) || !S.P[l.pid]) continue;
-      if (!onShelf(S.P[l.pid])) { clipped.push({ name: S.P[l.pid].name, have: 0, ask: Math.abs(+l.qty || 0), n: 0, place }); continue; }
-      const ask = Math.abs(+l.qty || 0);
-      const can = toShelf ? Math.max(0, roomOf('suwon', l.pid)) : Math.max(0, shelfOf('suwon', l.pid));
-      const n = Math.min(ask, can);
-      if (n < ask) clipped.push({ name: S.P[l.pid].name, have: can, ask, n, place });
-      if (!n) continue;
-      list.push({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: today(), store: 'suwon', type: '매대', pid: l.pid, qty: 0, cab: toShelf ? n : -n, memo: toShelf ? '창고 → 매대' : '매대 → 창고', by: S.user.name, at });
+      if (!sgValidDelta(l.qty) || !S.P[l.pid]) continue;
+      sgEnableShelf(S.P[l.pid]);
+      list.push({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: today(), store: 'suwon', type: '매대', pid: l.pid, qty: 0, cab: toShelf ? Number(l.qty) : -Number(l.qty), memo: toShelf ? '창고 → 매대' : '매대 → 창고', by: S.user.name, at });
     }
     if (!list.length) { toast(clipped.length ? clipMoveMsg(clipped) : '옮길 수량이 없습니다'); if (clipped.length) { m.note = clipMoveMsg(clipped); S.ui.shelfWarn = m.note; } render(); return; }
     await DB.saveMoves(stampMoves(list, m.src || ''));
@@ -5225,35 +6098,20 @@ async function moveSave() {
     render();
     return;
   }
-  const list = m.lines.filter(l => l.qty > 0 && S.P[l.pid]).map(l => ({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: today(), store: m.from, type: '매장 이동', pid: l.pid, qty: -Math.abs(+l.qty || 0), memo: `→ ${storeName(m.to)}`, by: S.user.name, at }));
+  const list = m.lines.filter(l => sgValidDelta(l.qty) && S.P[l.pid]).map(l => ({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: today(), store: m.from, type: '매장 이동', pid: l.pid, qty: -Number(l.qty), memo: unspecified ? '→ 받는 곳 미입력' : ('→ ' + storeName(m.to)), by: S.user.name, at }));
   if (!list.length) return;
   stampList(list);
   await DB.saveMoves(stampMoves(list, m.src || ''));
   const effects = [];
   for (const mv of list) {
-    S.moves.push(mv); applyStock(mv); S.transfers.push({ id: mv.id, pid: mv.pid, qty: -mv.qty, from: m.from, to: m.to, date: mv.date, by: S.user.name, at, status: 'sent' });
-    effects.push({ type: 'transfer', key: 't:' + mv.id, sendId: mv.id, moveId: mv.id, transferId: mv.id, pid: mv.pid, from: m.from, to: m.to, qty: Math.abs(mv.qty), label: (S.P[mv.pid] || {}).name, file: m.src || '직접 입력' });
+    S.moves.push(mv); applyStock(mv); if (!unspecified) S.transfers.push({ id: mv.id, pid: mv.pid, qty: -mv.qty, from: m.from, to: m.to, date: mv.date, by: S.user.name, at, status: 'sent' });
+    effects.push({ type: unspecified ? 'move' : 'transfer', key: 't:' + mv.id, sendId: unspecified ? '' : mv.id, moveId: mv.id, transferId: mv.id, pid: mv.pid, from: m.from, to: m.to, qty: Math.abs(mv.qty), label: (S.P[mv.pid] || {}).name, file: m.src || '직접 입력' });
   }
   recordUpBatch({ menu: '상품 이동', kind: '상품 이동', file: m.src || '직접 입력', rows: list.length, warns: [], effects });
   const keep2 = m.from; S.ui.move = { from: keep2, to: '', lines: [], q: '', note: '' };
   logUp({ button: '상품 이동', file: m.src || '', action: '보내기', note: `${list.length}종` });
   toast(`이동 ${list.length}종을 보냈습니다`); persistDemoState(); render();
 }
-async function receive(id) {
-  const t = S.transfers.find(x => x.id === id); if (!t) return;
-  const el = document.getElementById('rq_' + id); let q = el ? parseInt(el.value, 10) : t.qty;
-  if (isNaN(q) || q < 0) { confirmDrawer('받은 수량 확인', `<p style="margin:0">받은 수량이 비어 있거나 숫자가 아닙니다. 0개로 받을까요?</p>`, '0개로 받기', () => { const el2 = document.getElementById('rq_' + id); if (el2) el2.value = '0'; receive(id); }); return; }
-  if (q > t.qty) { confirmDrawer('보낸 수량보다 많이 받기', `<p style="margin:0">보낸 수량은 <b>${fmt(t.qty)}개</b>인데 <b>${fmt(q)}개</b>로 받습니다. 차이만 경고로 남기고 이대로 받을 수 있습니다.</p>`, `${fmt(q)}개 받기`, async () => { const over = q - t.qty; const m = { id: 'r' + Date.now().toString(36), date: today(), store: t.to, type: '매장 이동(받음)', pid: t.pid, qty: q, memo: `← ${storeName(t.from)} · 보낸 ${fmt(t.qty)}개보다 ${fmt(over)}개 많음`, by: S.user.name, at: new Date().toISOString(), tid: t.id, sentQty: t.qty }; stampList([m]); await DB.saveMoves(stampMoves([m])); S.moves.push(m); applyStock(m); t.status = 'received'; t.recvDate = m.date; t.recvQty = q; persistDemoState(); toast(`${fmt(q)}개 받기 확인 · 보낸 수량보다 ${fmt(over)}개 많음`); render(); }); return; }
-  const short = t.qty - q;
-  const go = async () => {
-    const m = { id: 'r' + Date.now().toString(36), date: today(), store: t.to, type: '매장 이동(받음)', pid: t.pid, qty: q, memo: `← ${storeName(t.from)}${short ? ` · 보낸 ${fmt(t.qty)}개 중 ${fmt(short)}개 모자람` : ''}`, by: S.user.name, at: new Date().toISOString(), tid: t.id, sentQty: t.qty };
-    stampList([m]); await DB.saveMoves(stampMoves([m])); S.moves.push(m); applyStock(m);
-    t.status = 'received'; t.recvDate = m.date; t.recvQty = q; persistDemoState(); toast(short ? `${fmt(q)}개 받기 확인 · ${fmt(short)}개 모자람을 기록했습니다` : '받기 확인했습니다'); render();
-  };
-  if (short) { confirmDrawer('덜 온 수량으로 받기', `<p style="margin:0">${esc((S.P[t.pid] || {}).name || '')}<br>보낸 수량 <b>${fmt(t.qty)}개</b> 중 <b>${fmt(q)}개</b>만 받습니다. 모자란 <b class="qty-neg">${fmt(short)}개</b>는 기록에 남으니 보낸 매장과 확인해 주세요.</p>`, `${fmt(q)}개만 받기`, go); return; }
-  await go();
-}
-
 /* ───────── 기록 ───────── */
 function recordsView() {
   const seenMv = new Set();
@@ -5988,6 +6846,8 @@ function popColScore(header, field, alias) {
   const n = normHead(String(header || '')).replace(/vat포함|vat별도/g, '');
   const a = normHead(alias);
   if (!n || !a) return 0;
+  if (field === 'dp' && isPlanQtyAlias(header)) return 0;
+  if (field === 'qty' && isPlanQtyAlias(header)) return 10;
   if (field === 'qty' && /실입고|dp수량|판매가|구매제한/.test(n) && !/1차납품/.test(n)) return 0;
   if (field === 'item' && /상품종류/.test(n) && !/상품명|품명|품목명/.test(n)) return 0;
   if (field === 'name' && (/상품명|품명/.test(n) || n === 'ip')) return 0;
@@ -6048,7 +6908,7 @@ function popFindItem(items, name) {
   }
   return null;
 }
-function popRowsFromTable(rows) {
+function popRowsFromTable(rows, chosenQty) {
   const list = rows || [];
   const found = typeof findHeader === 'function' ? findHeader(list) : null;
   let headerIdx, map;
@@ -6061,6 +6921,25 @@ function popRowsFromTable(rows) {
     map = popHeadMap((list[headerIdx] || []).map(cleanLabel));
   }
   if (map.item == null) return { err: '상품명 열을 찾지 못했습니다.' };
+  if (chosenQty != null) map.qty = Number(chosenQty) >= 0 ? Number(chosenQty) : undefined;
+  const popOriginalQty = map.qty;
+  if (map.qty == null && chosenQty == null) {
+    const hs = found && found.labels && found.labels.length ? found.labels : (list[headerIdx] || []).map(cleanLabel);
+    const used = new Set(Object.values(map));
+    const m = mapLabels(hs);
+    const cs = qtyCandidateColumns(hs, list, headerIdx + 1, m).filter(c => !used.has(c.c));
+    const actual = cs.find(c => actualRank(hs[c.c]) >= 85);
+    let chosen = null;
+    if (actual) {
+      const other = cs.find(c => c.c !== actual.c && unknownQtyColumn(hs[c.c] || ''));
+      chosen = other || actual;
+    } else {
+      const unknown = cs.filter(c => unknownQtyColumn(hs[c.c] || '') || genericRank(hs[c.c] || ''));
+      if (unknown.length >= 2) chosen = { c: orderInferredPair(unknown[0], unknown[1], list, headerIdx + 1)[0] };
+      else if (unknown.length) chosen = unknown[0];
+    }
+    if (chosen) map.qty = chosen.c;
+  }
   const out = [];
   for (let i = headerIdx + 1; i < list.length; i++) {
     const r = list[i];
@@ -6068,6 +6947,7 @@ function popRowsFromTable(rows) {
     const item = g(map.item) || (map.opt != null ? g(map.opt) : '');
     if (!item) continue;
     if (/합계|총계|소계|총합|^total$/i.test(item.replace(/\s/g, ''))) continue;
+    if ((r || []).some(c => /^(합계|총계|소계|총합)(\([^)]*\))?$|^total$/i.test(String(c ?? '').replace(/\s/g, '')))) continue;
     const memo = g(map.memo);
     let qty = popNumOrEmpty(g(map.qty));
     if (qty != null && (qty >= 1e7 || isBarcodeCell(String(qty)))) qty = null;
@@ -6079,11 +6959,12 @@ function popRowsFromTable(rows) {
     const pop = g(map.name) || popGuessName(g(map.ip));
     const rnd = /^(y|yes|랜덤|true|1)$/i.test(g(map.random));
     const kindRaw = g(map.kind);
-    out.push({ excelRow: i + 1, pop, start: g(map.start).slice(0, 10), end: g(map.end).slice(0, 10), store: g(map.store), kind: /특전/.test(kindRaw) || /^특전/.test(item) ? '특전' : '판매', name: item, opt: g(map.opt), bc: g(map.barcode), image: g(map.image), price: popNumOrEmpty(g(map.price)) || 0, random: rnd || /랜덤/.test(item), randomN: 0, limit: g(map.limit), limitNote: '', qty: qty || 0, dp: dp || 0, memo, ip: g(map.ip) });
+    out.push({ excelRow: i + 1, pop, start: g(map.start).slice(0, 10), end: g(map.end).slice(0, 10), store: g(map.store), kind: /특전/.test(kindRaw) || /^특전/.test(item) ? '특전' : '판매', name: item, opt: g(map.opt), bc: g(map.barcode), image: g(map.image), price: /특전/.test(kindRaw) || /^특전/.test(item) ? 0 : popNumOrEmpty(g(map.price)) || 0, qtyMissing: qty == null, random: rnd || /랜덤/.test(item), randomN: 0, limit: g(map.limit), limitNote: '', qty: qty || 0, dp: dp || 0, memo, ip: g(map.ip) });
   }
-  return { rows: out };
+  for (const r of out) { r._qtyCol = map.qty == null ? -1 : map.qty; if (chosenQty == null && popOriginalQty == null && map.qty != null) r._qtyInferred = true; }
+  return { rows: out, qtyCol: map.qty == null ? -1 : map.qty };
 }
-async function popApplyRows(rows, src, ambRows) {
+async function popApplyRowsRaw(rows, src, ambRows) {
   const groups = new Map();
   for (const r of rows) {
     const key = r.pop || '이름 없는 팝업';
@@ -6091,6 +6972,7 @@ async function popApplyRows(rows, src, ambRows) {
     groups.get(key).push(r);
   }
   let n = 0;
+  const undoEffects = [];
   for (const [name, list] of groups) {
     const id = popById([...popupDocs()].find(p => p.name === name)?.id) ? popupDocs().find(p => p.name === name).id : ('p' + Math.abs([...name].reduce((h, ch) => (h * 33 + ch.charCodeAt(0)) | 0, 7)).toString(36));
     const prev = popById(id) || popupDocs().find(p => p.name === name) || { id, name, items: [], log: [], sheetUrl: '' };
@@ -6102,7 +6984,11 @@ async function popApplyRows(rows, src, ambRows) {
     if (first.store) copy.stores = first.store;
     const items = copy.items || [];
     for (const r of list) {
-      let it = popFindItem(items, r.name) || items.find(x => x.name === r.name);
+      let it = (r.bc && items.find(x => String(x.barcode || x.bc || '') === String(r.bc))) || null;
+      if (!it) {
+        const candidate = popFindItem(items, r.name) || items.find(x => x.name === r.name) || null;
+        if (candidate && (!r.bc || !(candidate.barcode || candidate.bc) || String(candidate.barcode || candidate.bc) === String(r.bc))) it = candidate;
+      }
       const fresh = !it;
       if (!it) { it = { id: 'i' + items.length + Date.now().toString(36).slice(-4), name: popNormItemName(r.name) || r.name }; items.push(it); }
       if (it._acc === src) {
@@ -6112,9 +6998,12 @@ async function popApplyRows(rows, src, ambRows) {
       } else {
         if (r.kind) it.kind = r.kind;
         if (fresh) it.name = popNormItemName(r.name) || r.name;
-        if (r.price) it.price = r.price;
+        if (r.kind === '특전') it.price = 0;
+        else if (r.price) it.price = r.price;
         it.random = r.random || it.random;
-        it.qty = r.qty;
+        if (r.bc) it.barcode = String(r.bc);
+        if (!r.qtyMissing) it.qty = r.qty;
+        else if (fresh) it.qty = '';
         it.dp = r.dp;
         it.limit = r.limit || it.limit || '';
         it.memo = r.memo || it.memo || '';
@@ -6125,6 +7014,15 @@ async function popApplyRows(rows, src, ambRows) {
       n++;
     }
     items.forEach(it => { delete it._acc; });
+    const previousItems = new Map((prev.items || []).map(x => [x.id, x]));
+    for (const it of items) {
+      const before = previousItems.get(it.id) || null;
+      if (JSON.stringify(before) !== JSON.stringify(it)) undoEffects.push({
+        type: 'popupItem', key: copy.id + '|' + it.id, popupId: copy.id, itemId: it.id, label: it.name,
+        before: before ? JSON.parse(JSON.stringify(before)) : null, after: it.qty == null ? '' : it.qty,
+        file: src, warn: false
+      });
+    }
     copy.items = items;
     const pics = list.filter(r => r.embedded).length;
     const amb = ambRows && ambRows.length ? ` · 그림이 겹친 행 ${ambRows.join(', ')}은 빼 둠` : '';
@@ -6135,7 +7033,7 @@ async function popApplyRows(rows, src, ambRows) {
   if (DB.savePopupProduct) for (const p of S.popLive) { try { await DB.savePopupProduct(p); } catch (e) { toast('서버에 저장하지 못했습니다'); break; } }
   const pics = rows.filter(r => r.embedded).length;
   const amb = ambRows && ambRows.length ? ` · 그림이 겹쳐 빼 둔 행 ${ambRows.join(', ')}` : '';
-  recordUpBatch({ menu: '팝업 상품 리스트', kind: '입고 예정 등록', file: src || '시트', rows: (rows || []).length, warns: ambRows && ambRows.length ? ['그림이 겹친 행을 빼 둠'] : [], effects: (rows || []).map((r, i) => ({ type: 'popup', key: 'poprow:' + i + ':' + (r.name || ''), label: r.name || ('행 ' + (i + 1)), after: r.qty, file: src })) });
+  recordUpBatch({ menu: '팝업 상품 리스트', kind: '입고 예정 등록', file: src || '시트', rows: (rows || []).length, warns: ambRows && ambRows.length ? ['그림이 겹친 행을 빼 둠'] : [], effects: undoEffects });
   persistDemoState();
   toast(`${n}줄을 반영했습니다${pics ? ` · 그림 ${pics}개` : ''}${amb}`);
   render();
@@ -6169,11 +7067,14 @@ function posDrawer() {
     ${pv.unmatched.length ? `<details class="posun" ${pv.unmatched.length <= 12 ? 'open' : ''}><summary>못 찾은 상품 ${pv.unmatched.length}종 모두 보기 · 상품 이어 주기</summary>
       <div class="tw"><table><thead><tr><th>POS 상품명</th><th class="n">판매</th><th>재고 상품으로 이어 주기</th></tr></thead><tbody>${pv.unmatched.map((u, i) => `<tr><td class="nm">${esc(u.name)}${u.multi ? '<div style="font-size:12px;color:var(--warn)">🔸 같은 이름 상품이 여러 개</div>' : ''}</td><td class="n">${fmt(u.q)}</td><td>${u.cands.length ? `<select class="inp" data-posln="${i}" aria-label="${esc(u.name)} 이을 상품"><option value="">— 빼지 않음 —</option>${u.cands.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.barcode || p.sku)} · 재고 ${fmt(stockOf(pv.store, p.id))}</option>`).join('')}</select>` : '<span class="muted" style="font-size:12px">비슷한 상품 없음 — 관리 › 상품 목록에 등록</span>'}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">이어 준 내용은 이번 올리기에만 쓰입니다. 상품 정보는 바뀌지 않습니다.</p></details>` : ''}
-    ${Object.keys(pv.links).length ? `<div class="note" style="font-size:12.5px">✔ 이어 준 상품 ${Object.keys(pv.links).length}종: ${Object.entries(pv.links).map(([n, id]) => `${esc(n)} → <b>${esc(S.P[id].name)}</b>`).join(' · ')}</div>` : ''}
+    ${pv.unmatched && pv.unmatched.length ? `<label class="ck"><input type="checkbox" id="posCreateNew" ${pv.createNew ? 'checked' : ''}><span class="t">이어 주지 않은 상품도 새 상품으로 등록하고 판매 수량만큼 재고에서 빼기</span></label>` : ''}
+    ${(pv.readNotes || []).length ? `<div class="ibnotice check">${pv.readNotes.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : ''}
+    ${(pv.columns || []).length ? pv.columns.map((c, i) => sgPosColumnHtml(pv, i)).join('') : ''}
+        ${Object.keys(pv.links).length ? `<div class="note" style="font-size:12.5px">✔ 이어 준 상품 ${Object.keys(pv.links).length}종: ${Object.entries(pv.links).map(([n, id]) => `${esc(n)} → <b>${esc(S.P[id].name)}</b>`).join(' · ')}</div>` : ''}
     ${pv.deduct && pv.neg.length ? `<div class="note bad">🔺 <b>재고가 마이너스가 되는 상품 ${pv.neg.length}종</b> — 실제 재고보다 많이 팔린 것으로 나옵니다. 입고·이동 누락이 없는지 확인해 주세요.<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${pv.neg.slice(0, 10).map(x => `<li>${esc(S.P[x.pid].name)} · 지금 ${fmt(x.now)} → <b class="qty-neg">${fmt(x.after)}</b></li>`).join('')}${pv.neg.length > 10 ? `<li>외 ${pv.neg.length - 10}종</li>` : ''}</ul>
       <label class="ck" style="margin-top:8px"><input type="checkbox" id="posNegOk" ${pv.negOk ? 'checked' : ''}><span class="t">확인했습니다. 마이너스로 두고 저장합니다</span></label></div>` : ''}
     <label class="ck"><input type="checkbox" id="posDeduct" ${pv.deduct ? 'checked' : ''} ${pv.newDays && pv.newDays.length ? '' : 'disabled'}><span><span class="t">판매 수량을 재고에서 빼기${pv.newDays && pv.newDays.length ? ' — ' + (pv.newDays.length <= 4 ? pv.newDays.map(d => md2(d)).join(', ') : md2(pv.newDays[0]) + ' ~ ' + md2(pv.newDays[pv.newDays.length - 1]) + ' 중') + ' ' + pv.newDays.length + '일' : ''}</span><span class="s" style="display:block">${pv.days.length > pv.newDays.length ? '이 매장에서 이미 재고를 뺀 ' + (pv.days.length - pv.newDays.length) + '일은 다시 빼지 않습니다. ' : ''}${pv.newDays.length ? "차감 기록이 없는 날짜만, 찾은 상품에 대해 '판매'로 재고에서 뺍니다." : '새로 뺄 날짜가 없습니다 (매출만 저장).'}</span></span></label>
-    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="posSave" ${pv.saving ? 'disabled' : ''}>${pv.saving ? '저장 중…' : '매출 저장'}</button></div></div>` : ''}`;
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="posSave" ${pv.saving ? 'disabled' : ''}>${pv.saving ? '저장 중…' : pv.deduct ? '매출 저장 · 재고에서 빼기' : '매출만 저장'}</button></div></div>` : ''}`;
 }
 // POS 상품명 → 재고 상품 찾기 (+ 화면에서 직접 이어 준 상품). 못 찾은 상품은 판매 수량·비슷한 상품 후보와 함께
 function posRecalc(pv) {
@@ -6182,7 +7083,16 @@ function posRecalc(pv) {
   for (const d of pv.days) for (const x of d.L) {
     const lk = pv.links[x.name];
     const info = saleMatchInfo(x.name, { tossIp: x.ip, inPids });
-    const hit = (lk && S.P[lk]) || info.hit;
+    let hit = (lk && S.P[lk]) || info.hit;
+    if (!hit && !lk) {
+      // 입고 기록 없이 실재고를 먼저 넣은 상품도 이름이 정확히 하나와 같으면 연결한다.
+      const k = saleKey(String(x.name || '').trim());
+      const candidates = k ? S.products.filter(p => saleKey(p.name) === k) : [];
+      const inStore = candidates.filter(p => (S.stock[store] || {})[p.id] != null);
+      const ip = tossIpOf({ tossIp: x.ip });
+      const matchingIp = ip ? inStore.filter(p => !p.ip || norm(p.ip) === norm(ip)) : inStore;
+      if (matchingIp.length === 1) hit = matchingIp[0];
+    }
     if (hit) match.push({ date: d.date, pid: hit.id, q: x.q });
     else { const c = S.byName[norm(x.name)]; const u = un[x.name] ||= { name: x.name, q: 0, n: d.date, multi: c && c.length > 1 ? c : null, reason: info.reason || '' }; u.q += x.q; }
   }
@@ -6253,7 +7163,7 @@ function posItemCols(rows) {
     { key: 'date', aliases: ['기간', '날짜'], need: true },
     { key: 'name', aliases: ['상품명'], need: true },
     { key: 'ip', aliases: ['카테고리', 'IP'] },
-    { key: 'q', aliases: ['판매건수', '수량'] },
+    { key: 'q', aliases: ['판매건수', '판매수량', '주문수량', '판매개수', '순판매수량', '수량', '개수', 'qty'] },
     { key: 's', aliases: ['실판매금액', '금액'], prefix: true },
   ], { date: 0, name: 1, ip: 3, q: 4, s: 8 });
 }
@@ -6270,6 +7180,7 @@ async function readPos(f, store) { await needX();
       if (!wbs.length) throw new Error('zip 안에 xlsx 파일이 없습니다.');
     } else wbs = [XLSX.read(buf, { type: 'array' })];
     const payMap = {}, items = {}, seenItem = {};
+    const posReadNotes = [], posColumnInfo = [];
     for (const wb of wbs) {
       const paySh = posPaySheet(wb), itSh = posItemSheet(wb);
       if (!paySh || !itSh) throw new Error('토스포스 매출리포트가 아닙니다 (결제 합계와 일자별 상품 주문 합계 또는 상품 주문 합계 시트가 없음).');
@@ -6277,17 +7188,34 @@ async function readPos(f, store) { await needX();
       const it = XLSX.utils.sheet_to_json(itSh, { header: 1, defval: '' });
       const payIx = posPayCols(pay), itIx = posItemCols(it);
       const inThis = {};
+      if (itIx.start > 0) {
+        const hs = (it[itIx.start - 1] || []).map(posHeadKey);
+        const known = ['판매건수','판매수량','주문수량','판매개수','순판매수량','수량','개수','qty'].includes(hs[itIx.cols.q]);
+        if (!known) {
+          const candidates = [];
+          hs.forEach((h, c) => {
+            if (Object.entries(itIx.cols).some(([k, v]) => k !== 'q' && Number(v) === c)) return;
+            if (/금액|가격|단가|판매가|날짜|기간|번호|^no$|바코드|상품명|카테고리/i.test(h)) return;
+            const vals = it.slice(itIx.start, itIx.start + 80).map(r => String((r || [])[c] ?? '').trim()).filter(Boolean);
+            if (vals.length && vals.filter(v => posNumber(v) != null).length / vals.length >= .7) candidates.push(c);
+          });
+          posReadNotes.push('판매 수량 열의 이름이 다릅니다. 읽은 열을 확인해 주세요.');
+          itIx.cols.q = candidates.length ? candidates[0] : -1;
+        }
+        posColumnInfo.push({ labels: hs, selected: Number(itIx.cols.q) });
+      } else posReadNotes.push('상품 주문 표에서 열 이름을 찾지 못해 기본 순서로 읽었습니다. 수량을 확인해 주세요.');
       for (let i = payIx.start; i < pay.length; i++) {
         const r = pay[i] || [], date = posDayKey(r[payIx.cols.date]);
         if (!date) continue;
-        payMap[date] = { date, s: +r[payIx.cols.s] || 0, p: +r[payIx.cols.p] || 0 }; inThis[date] = 1;
+        payMap[date] = { date, s: posNumber(r[payIx.cols.s]) || 0, p: posNumber(r[payIx.cols.p]) || 0 }; inThis[date] = 1;
       }
       const started = {};
       for (let i = itIx.start; i < it.length; i++) {
         const r = it[i] || [], d = posDayKey(r[itIx.cols.date]);
         if (!d) continue;
         if (!started[d] && (inThis[d] || !seenItem[d])) { items[d] = []; seenItem[d] = 1; inThis[d] = 1; started[d] = 1; }
-        (items[d] ||= []).push({ name: String(r[itIx.cols.name] ?? '').trim(), ip: String(r[itIx.cols.ip] ?? '').trim() || '미분류', q: +r[itIx.cols.q] || 0, s: +r[itIx.cols.s] || 0 });
+        const qv = posNumber(r[itIx.cols.q]);
+        (items[d] ||= []).push({ name: String(r[itIx.cols.name] ?? '').trim(), ip: String(r[itIx.cols.ip] ?? '').trim() || '미분류', q: qv == null ? 0 : qv, missing: qv == null, s: posNumber(r[itIx.cols.s]) || 0, _row: r.slice(0, 60), _sheet: posColumnInfo.length - 1 });
       }
     }
     const days = Object.keys(payMap).sort().map(d => payMap[d]);
@@ -6299,13 +7227,21 @@ async function readPos(f, store) { await needX();
     const deducted = await readPosDeductedDays(store, days.map(d => d.date));
     const lastPos = lastPosSaleDate(store);
     const newDays = [...new Set(days.map(d => d.date))].filter(d => !deducted.has(d)).sort();
-    S.ui.posPreview = posRecalc({ store, days, file: f.name, lastPos, newDays, links: {}, deduct: newDays.length > 0, negOk: false });
+    S.ui.posPreview = posRecalc({ store, days, file: f.name, lastPos, newDays, links: {}, deduct: newDays.length > 0, negOk: false, readNotes: [...new Set(posReadNotes)], columns: posColumnInfo, createNew: true });
   } catch (err) {
     S.ui.posPreview = { store, err: /password|encrypted|Wrong/i.test(String(err && err.message)) ? `zip 비밀번호가 맞지 않습니다. 관리 › 파일 비밀번호에서 ${storeName(store)} 비밀번호를 확인해 주세요.` : String(err.message || err) };
   }
   render();
 }
-async function savePos() {
+function posNumber(v) {
+  if (v == null || String(v).trim() === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const t = String(v).replace(/[,\s원개건₩]/g, '');
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+async function savePosRaw() {
   const pv = S.ui.posPreview; if (!pv || pv.err) return;
   const st = pv.store;
   if (pv.saving) return;
@@ -6354,6 +7290,7 @@ async function savePos() {
         deducted.add(date);
       }
     }
+    if (pv.createdEffects) effects.push(...pv.createdEffects);
     recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.reduce((a, d) => a + ((d.L || []).length), 0), days: pv.days.length, qty: pv.days.reduce((a, d) => a + (d.q || 0), 0), effects });
     S.ui.posPreview = null; S.ui.drawer = null; toast(`매출 ${pv.days.length}일치를 저장했습니다`);
   } catch (err) {
@@ -7402,6 +8339,7 @@ const SM = (() => {
   function score1(cell, f) {
     const c = nz(cell); if (!c) return 0; let best = 0;
     SYN[f].forEach((k, i) => { const w = 1 - i * .02; if (c === k) best = Math.max(best, 3 * w); else if (k.length >= 2 && (c.startsWith(k) || c.endsWith(k))) best = Math.max(best, 2 * w); else if (k.length >= 2 && c.includes(k)) best = Math.max(best, 1.2 * w); });
+    if (f === 'qty' && (isPlanQtyAlias(cell) || isActualQtyAlias(cell))) best = Math.max(best, isActualQtyAlias(cell) ? 3 : 2.1);
     if (f === 'qty' && /현재고|참고|리스트/.test(c)) best *= .5; if (f === 'qty' && /금액|가격|단가|dp수량/.test(c)) best = 0; if (f === 'qty' && /입고합계|확정수량|입고수량/.test(c)) best += 1.5; if (f === 'name' && /코드|번호|바코드/.test(c)) best = 0; if (f === 'name' && /한글/.test(String(cell ?? ''))) best += 1.2; if (f === 'sku' && /바코드|barcode/.test(c)) best = 0;
     return best;
   }
@@ -7613,12 +8551,27 @@ function analyzeSheet(rows, qtyPref, over) {
     H.forEach((h, i) => {
       const nums = numAt(i); if (!nums) return;
       const z = SM.nz(h);
-      const rank = /실입고|실사|실제수량/.test(z) ? 3 : /입고수량/.test(z) ? 2 : /수량|재고|qty/.test(z) ? 1 : 0;
+      let rank = /실입고|실사|실제수량/.test(z) || isActualQtyAlias(z) ? 3 : /입고수량/.test(z) ? 2 : /수량|재고|qty/.test(z) ? 1 : 0;
+      if (isPlanQtyAlias(h.split(' > ').pop())) rank = qtyPref === QTY_PLAN ? 4 : (/입고수량/.test(z) ? 2 : 1);
+
       if (!rank) return;
       const s = rank * 1000 + nums;
       if (s > bestS) { bestS = s; best = i; }
     });
     if (best != null) map = { ...map, qty: best };
+    if (map.qty == null && how === 'auto' && (map.name != null || map.barcode != null || map.sku != null)) {
+      const hs = H.map(h => String(h || '').split(' > ').pop());
+      const used = new Set(Object.values(map));
+      const cs = qtyCandidateColumns(hs, rows, b + 1, mapLabels(hs)).filter(c => !used.has(c.c) && unknownQtyColumn(hs[c.c] || ''));
+      if (cs.length) {
+        let c = cs[0].c;
+        if (cs.length >= 2) {
+          const pair = orderInferredPair(cs[0], cs[1], rows, b + 1);
+          c = qtyPref === QTY_PLAN ? pair[0] : pair[1];
+        }
+        map = { ...map, qty: c };
+      }
+    }
   }
   const score = Object.keys(map).length + (map.qty != null ? 2 : 0) + (map.name != null || map.barcode != null || map.sku != null ? 2 : 0);
   return { r: b, a, map, H, sig, how, score };
@@ -7859,7 +8812,7 @@ function bind() {
   const shipPaste = document.getElementById('shipPaste');
   if (shipPaste) shipPaste.addEventListener('paste', e => { const text = (e.clipboardData || window.clipboardData || {}).getData ? (e.clipboardData || window.clipboardData).getData('text') : ''; if (text && (text.includes('\t') || text.includes('\n'))) { e.preventDefault(); applyPagePaste(text); } });
   document.querySelectorAll('[data-shipq]').forEach(el => el.addEventListener('input', () => {
-    const l = ((S.ui.ship || {}).lines || []).find(x => x.pid === el.dataset.shipq); if (l) l.qty = Math.abs(parseInt(el.value, 10) || 0);
+    const l = ((S.ui.ship || {}).lines || []).find(x => x.pid === el.dataset.shipq); if (l) l.qty = sgNum(el.value);
   }));
   const paste = document.getElementById('cntPaste');
   if (paste) paste.addEventListener('paste', e => { const text = (e.clipboardData || window.clipboardData || {}).getData ? (e.clipboardData || window.clipboardData).getData('text') : ''; if (text && (text.includes('\t') || text.includes('\n'))) { e.preventDefault(); countFromPaste(text); } });
@@ -7885,13 +8838,13 @@ function bind() {
     if (d.actgo === 'plan' || t.id === 'popPlanBtn' || t.id === 'ibPlanGo' || t.id === 'prPlanGo') { openPlanReg(S.view); return; }
     if (d.actgo === 'stock' || t.id === 'popStockBtn' || t.id === 'ibStockGo' || t.id === 'prStockGo') { openOnhandReg(S.view); return; }
     if (d.uprows) { openUpRows(d.uprows); return; }
-    if (d.upundo) { loadUpBatches(); const b = (S.upBatches || []).find(x => x.id === d.upundo); confirmDrawer('이 파일 등록 취소', `<p style="margin:0"><b>${esc((b && b.file) || '등록')}</b>으로 들어온 값을 되돌립니다.${b ? ' ' + upBatchSize(b) : ''}</p>`, '등록 취소', () => revertUpBatch(d.upundo), true); return; }
-    if (d.upundowarn) { S.ui.drawer = null; await revertUpBatch(d.upundowarn, 'warns'); return; }
-    if (d.updelrow) { const parts = String(d.updelrow).split('|'); const id = parts[0]; const key = parts.slice(1).join('|'); S.ui.drawer = null; await revertUpBatch(id, [key]); return; }
+    if (d.upundo) { await sgAskUndo(d.upundo); return; }
+    if (d.upundowarn) { S.ui.drawer = null; await sgAskUndo(d.upundowarn, 'warns'); return; }
+    if (d.updelrow) { const parts = String(d.updelrow).split('|'); S.ui.drawer = null; await sgAskUndo(parts[0], [parts.slice(1).join('|')]); return; }
     if (d.colopen) { S.ui.colPicks = S.ui.colPicks || {}; const p = S.ui.colPicks[d.colopen]; if (p) p.open = !p.open; render(); return; }
     if (d.colrole) { const parts = String(d.colrole).split('|'); const key = parts[0], role = parts[1], i = +parts[2]; const p = (S.ui.colPicks || {})[key]; if (p && (role === 'prod' || role === 'qty')) { p[role] = i; } render(); return; }
     if (d.colreread) { applyColPick(d.colreread); return; }
-    if (d.mvrecdel) { const m = S.moves.find(x => x.id === d.mvrecdel); const name = (m && S.P[m.pid] || {}).name || ''; confirmDrawer('이동 기록 삭제', `<p style="margin:0">${esc(name)} 이동을 지우고, 보낸 매장과 받는 매장 수량을 원래대로 되돌립니다.</p>`, '삭제', async () => { S.ui.drawer = null; await cancelStoreMove(d.mvrecdel, '기록 삭제'); toast('이동을 지우고 수량을 되돌렸습니다'); render(); }, true); return; }
+    if (d.mvrecdel) { await sgAskCancelMove(d.mvrecdel); return; }
     if (t.id === 'ohAdd' || t.id === 'ibManAdd') { addManualRow(t.id === 'ibManAdd' ? 'plan' : 'onhand'); return; }
     const pick = ev.target.closest('[data-cntpick]');
     if (pick && S.ui.cntPrev && !ev.target.closest('input.inp')) { const key = pick.dataset.cntpick; const x = (S.ui.cntPrev.fresh || []).find(f => f.key === key); if (x) { x.on = !x.on; S.ui.cntSkip = S.ui.cntSkip || {}; S.ui.cntSkip[key] = !x.on; S.ui.cntNoScroll = true; render(); } return; }
@@ -7999,7 +8952,7 @@ function bind() {
     if (d.em) { S.ui.entry.mode = d.em; render(); return; }
     if (d.ld != null) { S.ui.entry.lines.splice(+d.ld, 1); render(); return; }
     if (t.id === 'eClear') { S.ui.entry.lines = []; render(); return; }
-    if (t.id === 'eSave') { const issues = lineIssues(S.ui.entry || {}); if (issues.length) { confirmDrawer('경고 확인 후 저장', `<div>${issues.map(x => warnNote(x.t)).join('')}<p class="src">막아 두지 않습니다. 이대로 저장할까요?</p></div>`, '이대로 저장', () => saveEntry()); return; } await saveEntry(); return; }
+    if (t.id === 'eSave') { await saveEntry(); return; } if (t.id === 'eSaveLegacy') { const issues = lineIssues(S.ui.entry || {}); if (issues.length) { confirmDrawer('경고 확인 후 저장', `<div>${issues.map(x => warnNote(x.t)).join('')}<p class="src">막아 두지 않습니다. 이대로 저장할까요?</p></div>`, '이대로 저장', () => saveEntry()); return; } await saveEntry(); return; }
     if (t.id === 'fileBtn') { pickFile('.xlsx,.xls,.csv', f => readFile(f)); return; }
     if (t.id === 'naverFileBtn') { pickFile('.xlsx,.xls,.csv', f => readNaver(f).catch(e => { S.ui.naver = { err: e.message || String(e) }; render(); })); return; }
     if (t.id === 'blogSave') { const m = (document.getElementById('blogMonth') || {}).value, a = +String((document.getElementById('blogAmt') || {}).value || '').replace(/[^\d-]/g, ''), memo = ((document.getElementById('blogMemo') || {}).value || '').trim(); if (!m || !a) { toast('월과 금액을 넣어 주세요'); return; } (S.biz.blog ||= {})[m + '-01'] = { s: a, p: 0, memo }; saveBiz(); toast('블로그 운영 금액을 저장했습니다'); render(); return; }
@@ -8039,7 +8992,7 @@ function bind() {
     if (t.id === 'ibCancel') { confirmDrawer('입고 비교를 취소', '<p style="margin:0">지금 올린 비교를 지우고 처음부터 합니다. 재고는 바뀌지 않습니다.</p>', '취소하고 처음', () => ibCancel()); return; }
     if (d.ibf) { S.ui.ibF = d.ibf; render(); return; }
     if (t.id === 'ibPlanFile') { pickFile('.xlsx,.xls,.csv', f => fileRows(f).then(x => ibPlanLoaded(x)).catch(e => { S.ui.ibForm.err = e.message; render(); })); return; }
-    if (t.id === 'ibSheetFile' || t.id === 'ibPlanFile') { pickFile('.xlsx,.xls,.csv', f => stockReadFile(f, 'plan').then(x => { rememberFile('ib', x, 'plan'); if (x.needPick) { const msg = '상품과 수량 칸을 자동으로 찾지 못했습니다. 아래에서 열을 직접 골라 주세요.'; if (S.ui.ibForm) S.ui.ibForm.err = msg; else S.ui.ibMsg = { t: msg, bad: false }; render(); return; } const ib = S.inbounds.find(z => z.id === S.ui.ib); if (ib && ib.status !== 'received') return ibApplyPlanTo(ib, x.rows, x.src, x); ibApplyCountRows(x.rows, x.src, x); }).catch(e => { if (S.ui.ibForm) S.ui.ibForm.err = e.message || String(e); else S.ui.ibMsg = { t: e.message || String(e), bad: true }; render(); })); return; }
+    if (t.id === 'ibSheetFile' || t.id === 'ibPlanFile') { pickFile('.xlsx,.xls,.csv', f => Promise.all([stockReadFile(f, 'plan'), ibFileHash(f)]).then(([x, hash]) => { x.fileHash = hash; rememberFile('ib', x, 'plan'); if (x.needPick) { const msg = '상품과 수량 칸을 자동으로 찾지 못했습니다. 아래에서 열을 직접 골라 주세요.'; if (S.ui.ibForm) S.ui.ibForm.err = msg; else S.ui.ibMsg = { t: msg, bad: false }; render(); return; } const ib = S.inbounds.find(z => z.id === S.ui.ib); if (ib && ib.status !== 'received') return ibApplyPlanTo(ib, x.rows, x.src, x); ibApplyCountRows(x.rows, x.src, x); }).catch(e => { if (S.ui.ibForm) S.ui.ibForm.err = e.message || String(e); else S.ui.ibMsg = { t: e.message || String(e), bad: true }; render(); })); return; }
     if (t.id === 'ibPlanImg') { pickFile('image/*,.heic,.heif', fs => ibImages(fs), true); return; }
     if (t.id === 'ibPlanLinkGo') { linkRows($('#ibPlanLink').value.trim()).then(x => ibPlanLoaded(x)).catch(e => { S.ui.ibForm.err = e.message; render(); }); return; }
     if (t.id === 'ibCreate' || d.act === 'ibCreate') { await ibCreate(); return; }
@@ -8058,9 +9011,8 @@ function bind() {
     if (t.id === 'pullBack') { S.view = 'products'; render(); return; }
     if (d.pullpid) { S.ui.pull = S.ui.pull || { q: '', qty: '' }; S.ui.pull.pid = d.pullpid; render(); return; }
     if (t.id === 'pullOk' || d.act === 'pullOk') { await pullSave(); return; }
-    if (t.id === 'shelfAll') { S.ui.shelfAll = !S.ui.shelfAll; render(); return; }
-    if (t.id === 'ibConfirm' || d.act === 'ibConfirm') { const ib = S.inbounds.find(x => x.id === S.ui.ib); if (!ib || ib.status === 'received') return; const left = ib.items.filter(x => x.actual == null); const act = ib.items.reduce((a, x) => a + (x.actual || 0), 0);
-      confirmDrawer('입고 확정', `<p style="margin:0">${esc(ib.title)}의 실입고 <b>${fmt(act)}개</b>를 ${ib.store === 'suwon' ? '창고' : '재고'}에 더합니다. 확정한 뒤에는 수량을 고칠 수 없습니다.</p>${left.length ? `<p style="margin:8px 0 0">수량을 안 적은 ${left.length}종은 0개로 남깁니다.</p>` : ''}`, '입고 확정', () => ibConfirm(ib)); return; }
+    if (t.id === 'shelfAll') { S.ui.shelfOnly = !S.ui.shelfOnly; render(); return; }
+    if (t.id === 'ibConfirm' || d.act === 'ibConfirm') { const ib = S.inbounds.find(x => x.id === S.ui.ib); if (!ib || ib.status === 'received') return; ibOpenConfirm(ib); return; }
     if (t.id === 'plNew') { S.ui.placeForm = null; S.ui.drawer = placeDrawer; render(); return; }
     if (d.plk) { S.ui.placeForm.kind = d.plk; render(); return; }
     if (d.ipf) { S.ui.ipF = d.ipf; render(); return; }
@@ -8111,7 +9063,7 @@ function bind() {
     if (t.id === 'mvFile') { pickFile('.xlsx,.xls,.csv', f => stockReadFile(f, 'move').then(x => { rememberFile('mv', x, 'move'); if (x.needPick) { S.ui.move = S.ui.move || {}; S.ui.move.note = '상품과 수량 칸을 자동으로 찾지 못했습니다. 아래에서 열을 직접 골라 주세요.'; render(); return; } moveFromRows(x.rows, x.src); if (S.ui.move) S.ui.move.note = x.readLine || S.ui.move.note; render(); }).catch(e => { S.ui.move = S.ui.move || {}; S.ui.move.note = e.message || String(e); render(); })); return; }
     if (d.ibjump) { S.ui.drawer = null; S.view = 'inbound'; S.ui.ib = d.ibjump; render(); return; }
     if (t.id === 'cntUndo') { countUndoAsk(); return; }
-    if (t.id === 'cntUndoKeep' || t.id === 'cntUndoDel') { S.ui.drawer = null; await countUndo(t.id === 'cntUndoDel'); return; }
+    if (t.id === 'cntUndoKeep' || t.id === 'cntUndoDel') { S.ui.drawer = null; const delNew = t.id === 'cntUndoDel'; await sgRun('countUndo', () => { const u = S.ui.cntUndo; if (!u) return null; const ms = Object.keys(u.before || {}).map(pid => ({ store: u.store, pid, type: COUNT_TYPE, qty: u.after ? Number(u.before[pid] || 0) - Number(u.after[pid] || 0) : Number(u.before[pid] || 0) - stockOf(u.store, pid), cab: u.afterCab ? Number((u.beforeCab || {})[pid] || 0) - Number(u.afterCab[pid] || 0) : Number((u.beforeCab || {})[pid] || 0) - shelfOf(u.store, pid) })).filter(m => m.qty || m.cab); return sgUndoSpec('직전 실사 되돌리기', '', ms); }, async () => { const u = S.ui.cntUndo; if (u.batch && !delNew) { loadUpBatches(); if ((S.upBatches || []).some(b => b.id === u.batch && b.status !== 'reverted')) { await revertUpBatch(u.batch); return true; } } await countUndo(delNew); if (u.batch) { loadUpBatches(); const b = (S.upBatches || []).find(x => x.id === u.batch); if (b) { b.status = 'reverted'; (b.effects || []).forEach(e => { if (e.type === 'stock' || e.type === 'product') e.reverted = true; }); persistUpBatches(); } } return true; }); return; }
     if (t.id === 'cntReg' || d.cntgo) { countOpenGuard(); return; }
     if (d.cntsheet) { countUseSheet(d.cntsheet); return; }
     if (t.id === 'cntLinkGo') { linkRows($('#cntLink').value.trim()).then(x => { cntRows = x.rows; S.ui.cntPick = null; const parsed = countParseRows(x.rows, { mode: 'count' }); countSetPreview(parsed, x.src); S.ui.cntLine = x.readLine || S.ui.cntLine; S.ui.cntWarns = x.warns || []; render(); }).catch(e => { S.ui.cntMsg = { bad: true, html: '🔺 ' + esc(e.message) }; render(); }); return; }
@@ -8182,8 +9134,8 @@ function bind() {
     if (['plName', 'plStart', 'plEnd', 'plAddr', 'plPerson', 'plMemo'].includes(t.id)) { const k = { plName: 'name', plStart: 'start', plEnd: 'end', plAddr: 'addr', plPerson: 'person', plMemo: 'memo' }[t.id]; const pf = S.ui.placeForm; pf[k] = t.value; let msg = ''; if (k === 'start' && (!pf.end || pf.end < t.value)) { if (pf.end) msg = '종료일을 시작일과 같은 날로 맞췄습니다'; pf.end = t.value; } if (k === 'end' && pf.end < pf.start) { pf.end = pf.start; msg = '종료일은 시작일보다 빠를 수 없어 시작일로 맞췄습니다'; } render(); if (msg) toast(msg); return; }
     if (t.id === 'ePartner') { S.ui.entry.partner = t.value; render(); return; }
     if (t.id === 'eMemo') { S.ui.entry.memo = t.value; if (TYPES.find(x => x.id === S.ui.entry.type).from) render(); return; }
-    if (d.lq != null) { S.ui.entry.lines[+d.lq].qty = Math.max(0, parseInt(t.value || '0', 10)); render(); return; }
-    if (d.mvq && S.ui.move) { const l = S.ui.move.lines.find(x => x.pid === d.mvq); if (l) l.qty = Math.max(1, parseInt(t.value || '1', 10)); return; }
+    if (d.lq != null) { S.ui.entry.lines[+d.lq].qty = sgNum(t.value); render(); return; }
+    if (d.mvq && S.ui.move) { const l = S.ui.move.lines.find(x => x.pid === d.mvq); if (l) l.qty = sgNum(t.value); return; }
     if (d.ip != null) { const r = S.ui.imp.rows[+d.ip]; r.pid = t.value; render(); return; }
     if (d.cnt) { const st = S.stores[0]; const v = t.value === '' ? null : Math.max(0, parseInt(t.value, 10)); if (v == null) delete S.ui.counts[st][d.cnt]; else S.ui.counts[st][d.cnt] = v; render(); return; }
     if (t.id === 'ra' || t.id === 'rb') { let a = $('#ra').value, b = $('#rb').value; if (!a || !b) return; let msg = '';
@@ -8208,11 +9160,11 @@ function bind() {
   const pullQ = $('#pullQ'); if (pullQ) pullQ.oninput = debounce(() => { S.ui.pull.q = pullQ.value; rerenderKeep('#pullQ'); });
   const pullQty = $('#pullQty'); if (pullQty) pullQty.oninput = () => { if (S.ui.pull) S.ui.pull.qty = pullQty.value; };
   document.querySelectorAll('[data-pullq]').forEach(el => el.addEventListener('input', () => {
-    const l = ((S.ui.pull || {}).lines || []).find(x => x.pid === el.dataset.pullq); if (l) l.qty = Math.abs(parseInt(el.value, 10) || 0);
+    const l = ((S.ui.pull || {}).lines || []).find(x => x.pid === el.dataset.pullq); if (l) l.qty = sgNum(el.value);
   }));
   document.querySelectorAll('[data-cntedit]').forEach(el => el.addEventListener('input', () => {
     const m = ((S.ui.cntPrev || {}).matched || []).find(x => x.pid === el.dataset.cntedit); if (!m) return;
-    const n = countNum(el.value); m.qty = n == null ? 0 : Math.max(0, n); m.diff = m.qty - (m.book || 0);
+    const n = countNum(el.value); m.qty = n; m.diff = (n || 0) - (m.book || 0);
   }));
   window.SMGBarcodeOnGun = code => { if (S.view === 'count' || S.view === 'inbound' || S.view === 'pull' || S.view === 'shipout' || S.view === 'transfer') scanFlash(code); else handleHqScan(code, 'gun'); };
   const gun = document.getElementById('gunIn');
@@ -8234,6 +9186,7 @@ function bind() {
     box.classList.toggle('bad', d != null && d !== 0);
     const diff = box.querySelector('[data-ibdiff]'); if (diff) diff.textContent = d == null ? '—' : (d > 0 ? '+' : '') + fmt(d);
     const note = box.querySelector('[data-ibnote]'); if (note) note.placeholder = d != null && d !== 0 ? '차이 이유를 적어 주세요' : '비고';
+    ibSyncConfirm(ib);
   }));
   document.querySelectorAll('[data-ibnote]').forEach(el => el.addEventListener('input', () => {
     const ib = S.inbounds.find(x => x.id === S.ui.ib); const row = ib && ib.items[+el.dataset.ibnote]; if (row) row.note = el.value;
@@ -8607,7 +9560,7 @@ function popPickSheet(wb) {
     score += parsed.rows.filter(r => r.pop).length * 2;
     score += parsed.rows.filter(r => r.price > 0).length;
     score += parsed.rows.filter(r => r.bc).length;
-    if (!best || score > best.score) best = { name, parsed, score };
+    if (!best || score > best.score) best = { name, parsed, score, rows };
   }
   return best;
 }
@@ -8625,7 +9578,7 @@ async function popReadFile(f) {
     if (pic && !row.image) { row.image = pic; row.embedded = true; }
   }
   const ambRows = (imgs.ambiguous || []).filter(a => a.sheet === best.name).map(a => a.row);
-  await popApplyRows(best.parsed.rows, f.name, ambRows);
+  await popApplyRows(best.parsed.rows, f.name, ambRows, best.rows);
 }
 async function popReloadSheet() {
   const p = popById(S.ui.popId); if (!p) return;
@@ -8646,7 +9599,7 @@ async function popReloadSheet() {
   const copy = JSON.parse(JSON.stringify(p));
   copy.sheetUrl = url;
   S.popLive = [copy, ...(S.popLive || []).filter(x => x.id !== copy.id)];
-  await popApplyRows(parsed.rows, '시트');
+  await popApplyRows(parsed.rows, '시트', [], rows);
 }
 async function start() {
   try {
@@ -8673,7 +9626,1338 @@ function salesPeriodRollover() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') salesPeriodRollover(); });
 setInterval(salesPeriodRollover, 30000);
-window.SMGApp = { FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, rememberLocalMoves, lastPosSaleDate, posMoveId, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave, handleHqScan, openHqScan, pendingBarcodeList, confirmBarcode, undoBarcode };
+
+/* v168: 모든 재고 변경에 같은 확인 절차를 적용한다. */
+const sgBusy = new Set();
+let sgActive = null;
+let sgModalOpen = false;
+
+function sgNum(v) {
+  if (v == null || String(v).trim() === '') return null;
+  const n = typeof v === 'number' ? v : countNum(v);
+  return n != null && Number.isFinite(n) ? n : null;
+}
+function sgHash(v) {
+  const s = String(v);
+  let a = 2166136261, b = 5381;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b, 33) ^ c; }
+  return (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36);
+}
+function sgFile(src) {
+  const f = ibFileBase(src);
+  if (!f || /^(직접 입력|붙여넣기|엑셀|바코드.*|스캔.*)$/.test(f)) return '';
+  return f;
+}
+function sgKey() { return 'smg-stock-guard-v168-' + (S.mode === 'demo' ? 'demo' : 'live'); }
+let sgMemory = [];
+function sgHistory() {
+  let local = [];
+  try { local = JSON.parse(localStorage.getItem(sgKey()) || '[]'); } catch (e) { local = []; }
+  const map = new Map();
+  for (const h of [...local, ...sgMemory.filter(x => x.mode === S.mode)]) if (h && h.id) map.set(h.id, h);
+  const moves = new Map((S.moves || []).map(m => [m && m.id, m]));
+  for (const m of S.moves || []) {
+    if (!m || !m.sg || !m.sg.id) continue;
+    if (!map.has(m.sg.id)) map.set(m.sg.id, { ...m.sg, at: m.at, moveIds: [m.id] });
+  }
+  return [...map.values()].filter(h => {
+    if (h.cancelled) return false;
+    const ids = h.moveIds || [];
+    if (ids.length) {
+      const known = ids.map(id => moves.get(id)).filter(Boolean);
+      if (known.length && known.every(m => m.voided || (S.moves || []).some(x => x && x.voidOf === m.id))) return false;
+    }
+    return true;
+  });
+}
+function sgSaveHistory(h) {
+  h.mode = S.mode;
+  sgMemory = [h, ...sgMemory.filter(x => x.id !== h.id)].slice(0, 200);
+  try {
+    const old = JSON.parse(localStorage.getItem(sgKey()) || '[]');
+    localStorage.setItem(sgKey(), JSON.stringify([h, ...(Array.isArray(old) ? old : []).filter(x => x.id !== h.id)].slice(0, 200)));
+  } catch (e) {}
+}
+function sgSignature(rows) {
+  return sgHash((rows || []).map(r => String(r.ident != null ? r.ident : r.name || '') + ':' + String(r.qty)).sort().join('|'));
+}
+function sgIdent(r) {
+  if (r.newItem) {
+    const p = S.products.find(p => (r.newItem.bc && p.barcode === r.newItem.bc) || (!r.newItem.bc && norm(p.name) === norm(r.newItem.name || '')));
+    if (!p) return String(r.newItem.bc || norm(r.newItem.name || ''));
+    return String(p.barcode || p.id);
+  }
+  const p = r.pid && S.P[r.pid];
+  return String((p && p.barcode) || r.bc || r.pid || norm(r.name || ''));
+}
+function sgPrepareDup(spec) {
+  const file = sgFile(spec.src);
+  const manual = !file;
+  spec.dupInfo = {
+    op: spec.op, scope: String(spec.scope || ''),
+    sig: spec.sig || sgSignature((spec.items || []).map(r => ({ ident: sgIdent(r), qty: sgNum(r.qty) }))),
+    file, manual
+  };
+  return spec.dupInfo;
+}
+function sgFindDuplicates(spec) {
+  if (spec.noDup) return [];
+  const d = sgPrepareDup(spec);
+  const groups = ['out', 'move', 'shelf'];
+  return sgHistory().filter(h => {
+    if (h.scope !== d.scope) return false;
+    if (h.op !== d.op && !(groups.includes(h.op) && groups.includes(d.op) && false)) {
+      // 실사와 실재고는 같은 덮어쓰기이므로 함께 비교한다.
+      if (!(['count', 'onhand'].includes(h.op) && ['count', 'onhand'].includes(d.op))) return false;
+    }
+    if (h.manual || d.manual) {
+      if (h.op !== d.op && !(h.op === 'count' || h.op === 'onhand')) return false;
+      return !d.file && h.manual && h.sig === d.sig && Date.now() - new Date(h.at).getTime() < 30 * 60 * 1000 && !!spec.manualDup;
+    }
+    return h.sig === d.sig || (!!d.file && h.file === d.file);
+  }).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+}
+function sgDialog(opt) {
+  return new Promise(resolve => {
+    const previous = document.activeElement;
+    const root = document.createElement('div');
+    root.className = 'sg-overlay';
+    root.id = 'stockGuard';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-labelledby', 'sgTitle');
+    const rows = opt.rows || [];
+    const dup = opt.dup || [];
+    const warns = [...new Set((opt.warns || []).filter(Boolean))];
+    const shown = rows.slice(0, 200);
+    const block = !!opt.block;
+    root.innerHTML = '<div class="sg-panel"><div class="sg-head"><div><h2 id="sgTitle">' + esc(opt.title || '재고 변경 확인') + '</h2>' +
+      (opt.src ? '<p>' + esc(opt.src) + '</p>' : '') + '</div></div><div class="sg-body">' +
+      (block ? '<div class="ibnotice check" role="alert"><p><b>반영하지 않았습니다</b></p><p>' + esc(opt.block) + '</p></div>' :
+        '<div class="sg-effect ' + esc(opt.effectKind || '') + '"><b>' + esc(opt.effect || '') + '</b>' + (opt.desc ? '<span>' + esc(opt.desc) + '</span>' : '') + '</div>') +
+      (!block && opt.stats ? '<div class="ibsum-grid">' + opt.stats.map(x => '<div><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>').join('') + '</div>' : '') +
+      (opt.extra || '') +
+      (dup.length && !block ? '<div class="ibnotice check" id="sgDuplicate"><p><b>이미 반영한 내용입니다</b></p><p>' +
+        (opt.effectKind === 'set' ? '같은 파일이나 같은 내용을 다시 반영하면 그 뒤에 바뀐 재고까지 이 파일의 수량으로 바뀔 수 있습니다.' : '같은 파일이나 같은 내용을 다시 반영하면 재고가 한 번 더 바뀝니다. 확인하지 않으면 반영하지 않습니다.') +
+        '</p><ul>' + dup.slice(0, 3).map(h => '<li>' + esc(h.file || '직접 입력') + ' · ' + esc(h.at ? fmtWhen(h.at) : '') + '</li>').join('') + '</ul>' +
+        '<label class="sg-check"><input type="checkbox" id="sgDupOk"><span>중복인 것을 확인했습니다. 별개의 작업으로 한 번 더 반영합니다.</span></label></div>' : '') +
+      (warns.length && !block ? '<div class="ibnotice" id="sgWarnings"><p><b>확인이 필요한 내용</b></p><ul>' + warns.slice(0, 12).map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +
+      (!block && rows.length ? '<div class="sg-table"><div class="sg-tr sg-th"><span>상품</span><span>현재</span><span>반영 후</span></div>' +
+        shown.map(r => '<div class="sg-tr"><span class="sg-name">' + esc(r.name || '이름 없음') + ((r.sub || r.change) ? '<small>' + esc([r.sub, r.change].filter(Boolean).join(' · ')) + '</small>' : '') + '</span><span class="sg-n">' + esc(typeof r.before === 'number' ? fmt(r.before) : (r.before ?? '—')) + '</span><span class="sg-n sg-after' + (Number(r.after) < 0 ? ' neg' : '') + '">' + esc(typeof r.after === 'number' ? fmt(r.after) : (r.after ?? '—')) + '</span></div>').join('') + '</div>' +
+        (rows.length > shown.length ? '<p class="ibsum-note">처음 ' + shown.length + '줄만 표시합니다. 전체 ' + rows.length + '줄의 합계는 위에 있습니다.</p>' : '') : '') +
+      '</div><div class="sg-foot ibmap-grid' + (block ? ' single' : '') + '">' +
+      (block ? '<button type="button" class="btn" data-sgcancel>돌아가기</button>' :
+        '<button type="button" class="btn" data-sgcancel>' + esc(opt.cancel || '취소') + '</button><button type="button" class="btn ' + (dup.length ? 'danger' : 'pri') + '" data-sgok' + (dup.length ? ' disabled' : '') + '>' + esc(dup.length ? '중복 확인 후 다시 반영' : (opt.ok || '확인 후 반영')) + '</button>') +
+      '</div></div>';
+    document.body.appendChild(root);
+    let done = false;
+    const close = value => {
+      if (done) return;
+      done = true;
+      document.removeEventListener('keydown', key, true);
+      root.remove();
+      try { if (previous && previous.isConnected) previous.focus({ preventScroll: true }); } catch (e) {}
+      resolve(value);
+    };
+    const key = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); }
+      if (e.key === 'Tab') {
+        const fs = [...root.querySelectorAll('button:not(:disabled),select,input')];
+        if (!fs.length) return;
+        if (e.shiftKey && document.activeElement === fs[0]) { e.preventDefault(); fs[fs.length - 1].focus(); }
+        else if (!e.shiftKey && document.activeElement === fs[fs.length - 1]) { e.preventDefault(); fs[0].focus(); }
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    root.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target.closest('[data-sgcancel]')) close(false);
+      else if (e.target.closest('[data-sgok]')) {
+        const b = e.target.closest('[data-sgok]');
+        if (b.disabled) return;
+        const c = root.querySelector('#sgDupOk');
+        if (dup.length && !(c && c.checked)) return;
+        close(true);
+      }
+    });
+    root.addEventListener('change', e => {
+      if (e.target.id === 'sgDupOk') root.querySelector('[data-sgok]').disabled = !e.target.checked;
+      if (e.target.matches('[data-sgcol]') && opt.onColumn) {
+        const v = Number(e.target.value);
+        close({ column: v });
+      }
+    });
+    const first = root.querySelector('[data-sgcancel]');
+    if (first) first.focus({ preventScroll: true });
+  });
+}
+function sgWarnings(items, mode) {
+  const w = [];
+  const empty = [], zero = [], neg = [], frac = [], big = [];
+  for (const r of items || []) {
+    const n = sgNum(r.qty);
+    if (n == null) empty.push(r);
+    else {
+      if (n === 0) zero.push(r);
+      if (n < 0) neg.push(r);
+      if (!Number.isInteger(n)) frac.push(r);
+      if (Math.abs(n) >= 10000) big.push(r);
+    }
+  }
+  const set = mode === 'set';
+  if (empty.length) w.push('수량이 비어 있거나 숫자가 아닌 상품 ' + empty.length + '종: 반영하지 않습니다.');
+  if (zero.length) w.push('수량이 0개인 상품 ' + zero.length + '종' + (set ? ': 재고를 0개로 바꿉니다.' : ': 재고를 바꾸지 않습니다.'));
+  if (neg.length) w.push('수량이 마이너스인 상품 ' + neg.length + '종' + (set ? ': 입력한 마이너스 수량으로 바꿉니다.' : ': 방향을 알 수 없어 반영하지 않습니다. 수량을 고쳐 주세요.'));
+  if (frac.length) w.push('소수점 수량이 있는 상품 ' + frac.length + '종: 단위를 확인해 주세요.');
+  if (big.length) w.push('수량이 10,000개 이상인 상품 ' + big.length + '종: 박스와 낱개 단위를 확인해 주세요.');
+  return w;
+}
+function sgValidDelta(v) { const n = sgNum(v); return n != null && n > 0; }
+
+async function sgRun(key, specFn, runFn) {
+  if (sgBusy.has(key) || document.getElementById('stockGuard')) return false;
+  sgBusy.add(key);
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const spec = specFn();
+      if (!spec) return false;
+      if (spec.block) {
+        const res = await sgDialog(spec);
+        if (res && res.column != null && spec.onColumn) { await spec.onColumn(res.column); continue; }
+        return false;
+      }
+      spec.dup = sgFindDuplicates(spec);
+      const ok = await sgDialog(spec);
+      if (ok && ok.column != null && spec.onColumn) { await spec.onColumn(ok.column); continue; }
+      if (!ok) { if (spec.onCancel) spec.onCancel(); return false; }
+      const current = specFn();
+      const fingerprint = s => s ? JSON.stringify([s.rows, s.effect, s.block || '', s.items && s.items.map(x => [x.pid, x.qty])]) : '';
+      if (fingerprint(current) !== fingerprint(spec) || (!spec.dup.length && sgFindDuplicates({ ...current }).length)) {
+        toast('확인하는 동안 재고나 입력 내용이 바뀌었습니다. 새 수량을 다시 확인해 주세요.');
+        continue;
+      }
+      const id = 'sg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      const beforeProducts = new Set(S.products.map(p => p.id));
+      const beforeMoves = new Set((S.moves || []).map(m => m && m.id));
+      const beforeBatch = ((S.upBatches || [])[0] || {}).id;
+      const context = { id, ...spec.dupInfo };
+      sgActive = context;
+      let result;
+      try { result = await runFn(current); }
+      finally { sgActive = null; }
+      const made = (S.moves || []).filter(m => m && !beforeMoves.has(m.id));
+      const batch = (S.upBatches || []).find(b => b.id !== beforeBatch);
+      if (batch && (S.upBatches || [])[0] && (S.upBatches || [])[0].id === batch.id && !String(key).startsWith('undo')) {
+        const added = S.products.filter(p => !beforeProducts.has(p.id) && !(batch.effects || []).some(e => e.type === 'product' && e.pid === p.id));
+        if (added.length) {
+          batch.effects = [...added.map(p => ({ type: 'product', key: 'p:' + p.id, pid: p.id, op: 'add', store: S.stores[0], label: p.name, file: batch.file || '' })), ...(batch.effects || [])];
+          persistUpBatches();
+        }
+      }
+      if (made.length || (batch && (S.upBatches || [])[0].id !== beforeBatch) || result === true) {
+        if (!current.noDup) sgSaveHistory({
+          ...context, at: new Date().toISOString(), moveIds: made.map(m => m.id),
+          batch: batch && (S.upBatches || [])[0].id !== beforeBatch ? S.upBatches[0].id : ''
+        });
+        persistDemoState();
+        return true;
+      }
+      return false;
+    }
+    toast('내용이 계속 바뀌어 반영하지 않았습니다. 다시 시도해 주세요.');
+    return false;
+  } catch (e) {
+    toast('재고를 반영하지 못했습니다. ' + ((e && e.message) || String(e)));
+    render();
+    return false;
+  } finally { sgBusy.delete(key); render(); }
+}
+
+function sgColumnHtml(rows, selected, title) {
+  if (!rows || !rows.length) return '';
+  const h = findHeader(clipBigo(rows));
+  const cols = ibAvailableQtyCols(rows, selected >= 0 ? [selected] : []);
+  if (!cols.length) return '';
+  return '<div class="ibmap-field sg-col"><label for="sgCol">' + esc(title || '수량으로 읽은 열') + '</label><select class="inp" id="sgCol" data-sgcol>' +
+    (selected < 0 ? '<option value="-1" selected>열을 골라 주세요</option>' : '') +
+    cols.map(c => '<option value="' + c.i + '"' + (c.i === selected ? ' selected' : '') + '>' + esc(ibQtyColName(rows, c.i, h)) + '</option>').join('') + '</select></div>';
+}
+
+function sgRemember(key, x, mode) {
+  S.ui.colPicks = S.ui.colPicks || {};
+  const rows = (x && x.rows) || [];
+  let parsed = null;
+  try { parsed = countParseRows(rows, { mode: mode === 'onhand' ? 'count' : mode, context: sgContext(key) }); } catch (e) {}
+  S.ui.colPicks[key] = {
+    open: !!(x && x.needPick), rows, src: (x && x.src) || '', mode: mode || 'plan',
+    prod: undefined, qty: undefined, sheets: x && x.sheets,
+    current: parsed && !parsed.err ? (parsed.countCol ? parsed.qty : parsed.planCol) : -1,
+    ambiguous: !!(parsed && (parsed.ambiguous || parsed.inferred)),
+    bins: !!(parsed && parsed.items && parsed.items.some(r => r.bins))
+  };
+  return x;
+}
+function sgContext(key) {
+  return ({ ship: 'ship', mv: 'move', cnt: 'count', pull: S.ui.pull && S.ui.pull.dir === 'toRoom' ? 'pullBack' : 'pull', ibAct: 'actual', reg: 'actual', entry: 'entry' })[key] || '';
+}
+function sgColPickHtml(key) {
+  const p = (S.ui.colPicks || {})[key];
+  if (!p || !p.inline || !(p.rows || []).length) return null;
+  const owner = key === 'cnt' ? S.ui.cntPrev : key === 'ship' ? S.ui.ship : key === 'mv' ? S.ui.move : key === 'pull' ? S.ui.pull : key === 'reg' ? S.ui.regPrev : key === 'ibAct' ? S.inbounds.find(x => x.id === S.ui.ib) : null;
+  if (!owner) return null;
+  if (key === 'ibAct' && owner.actSrc !== p.src) return null;
+  if (key === 'cnt' && owner.src !== p.src) return null;
+  if (['ship', 'mv', 'pull', 'reg'].includes(key) && owner.src !== p.src) return null;
+  const selected = p.qty != null ? Number(p.qty) : (p.current != null ? Number(p.current) : -1);
+  const h = findHeader(clipBigo(p.rows));
+  const cols = ibAvailableQtyCols(p.rows, selected >= 0 ? [selected] : []);
+  if (!cols.length) return null;
+  const title = key === 'cnt' ? (isOnhand() ? '실재고로 읽은 열' : '실사 수량으로 읽은 열') : key === 'ship' ? '출고 수량으로 읽은 열' : key === 'mv' ? '이동 수량으로 읽은 열' : key === 'pull' ? '매대 이동 수량으로 읽은 열' : key === 'ibAct' ? '실입고로 읽은 열' : '입고 수량으로 읽은 열';
+  return '<section class="ibmap' + (p.ambiguous ? ' check' : '') + ' sg-inline" id="sgMap-' + esc(key) + '"><div class="ibmap-field"><label for="sgPick-' + esc(key) + '">' + title + '</label>' +
+    '<select class="inp" id="sgPick-' + esc(key) + '" data-sgpick="' + esc(key) + '">' +
+    (p.bins ? '<option value="-2" selected>창고와 매대를 합친 수량</option>' : selected < 0 ? '<option value="-1" selected>열을 골라 주세요</option>' : '') +
+    cols.map(c => '<option value="' + c.i + '"' + (!p.bins && c.i === selected ? ' selected' : '') + '>' + esc(ibQtyColName(p.rows, c.i, h)) + '</option>').join('') +
+    '</select><span class="ibmap-help">' + (p.ambiguous ? '열 이름이 애매할 수 있습니다. 읽은 열이 맞는지 확인해 주세요. ' : '') + '다른 열을 고르면 미리보기를 다시 만듭니다.' +
+    (key === 'mv' ? ' 이전에 추가한 다른 상품은 그대로 둡니다.' : '') + '</span></div><button type="button" class="btn" data-colopen="' + esc(key) + '">상품 열도 바꾸기</button></section>';
+}
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t || !t.matches || !t.matches('[data-sgpick]')) return;
+  const key = t.dataset.sgpick, p = (S.ui.colPicks || {})[key];
+  if (!p) return;
+  const c = Number(t.value);
+  if (c < 0) return;
+  sgReadColumn(key, c);
+});
+function sgReadColumn(key, c) {
+  const p = (S.ui.colPicks || {})[key]; if (!p) return;
+  const mode = p.mode === 'onhand' ? 'count' : p.mode;
+  const pick = { mode, qty: c, context: sgContext(key) };
+  if (p.prod != null) pick.prod = p.prod;
+  const parsed = countParseRows(p.rows, pick);
+  if (parsed.err) { toast(parsed.err); return; }
+  p.qty = c; p.current = c; p.bins = false; p.ambiguous = false; p.open = false;
+  const y = window.scrollY;
+  if (key === 'cnt') { cntRows = p.rows; S.ui.cntNoScroll = true; countSetPreview(parsed, p.src); }
+  else if (key === 'ship') shipFromRows(p.rows, p.src, pick);
+  else if (key === 'pull') pullFromRows(p.rows, p.src, pick);
+  else if (key === 'mv') sgReplaceMove(p.rows, p.src, pick);
+  else if (key === 'ibAct') { const ib = S.inbounds.find(x => x.id === S.ui.ib); if (ib) ibActLoaded(ib, { rows: p.rows, src: p.src, pick }); }
+  else if (key === 'reg') regularTake({ rows: p.rows, src: p.src, pick: { qty: c } }, S.ui.regPrev ? S.ui.regPrev.src : p.src);
+  render(); window.scrollTo(0, y);
+}
+function sgReplaceMove(rows, src, pick) {
+  const m = S.ui.move ||= { from: S.stores[0], to: '', lines: [], q: '' };
+  m.lines = (m.lines || []).filter(l => !l.fileSrc || l.fileSrc !== src);
+  return moveFromRows(rows, src, pick);
+}
+
+function sgMissing(list) {
+  return (list || []).filter(r => r && (r.name || r.bc)).map(r => ({
+    pid: '', name: r.name || r.bc, qty: r.qty,
+    newItem: { name: r.name || r.bc, bc: r.bc || '', sku: r.sku || '', ip: r.ip || '' }
+  }));
+}
+function sgCreateMissing(state) {
+  const miss = state && Array.isArray(state.miss) ? state.miss : [];
+  if (!miss.length) return;
+  const left = [];
+  for (const r of miss) {
+    if (!sgValidDelta(r.qty) || !(r.name || r.bc)) { left.push(r); continue; }
+    const g = ensureProduct({ name: r.name || r.bc, bc: r.bc || '', sku: r.sku || '', ip: r.ip || '' });
+    const ex = state.lines.find(l => l.pid === g.prod.id);
+    if (ex) ex.qty = (sgNum(ex.qty) || 0) + Number(r.qty);
+    else state.lines.push({ pid: g.prod.id, qty: Number(r.qty), name: g.prod.name });
+  }
+  state.miss = left;
+  indexProducts();
+}
+function sgDeltaSpec(o) {
+  const items = o.items || [];
+  const rows = [];
+  const warns = [...sgWarnings(items, 'delta'), ...(o.warns || [])];
+  const balances = {};
+  let total = 0, shortage = 0;
+  for (const r of items) {
+    const q = sgNum(r.qty);
+    if (q == null || q <= 0) continue;
+    const p = r.pid && S.P[r.pid];
+    if (!p && !r.newItem) continue;
+    const k = r.pid || ('new:' + r.name);
+    const before = k in balances ? balances[k] : (p ? (o.shelf ? o.get(r.pid) : stockOf(o.store, r.pid)) : 0);
+    const after = before + o.sign * q;
+    balances[k] = after;
+    total += q;
+    if (after < 0) shortage++;
+    rows.push({ name: p ? p.name : r.name, sub: [p ? '' : '새 상품으로 등록', o.label || storeName(o.store)].filter(Boolean).join(' · '), before, after, change: (o.sign > 0 ? '+' : '−') + fmt(q) });
+  }
+  const fresh = items.filter(r => r.newItem && sgValidDelta(r.qty)).length;
+  if (fresh) warns.push('처음 보는 상품 ' + fresh + '종은 확정할 때 새 상품으로 등록합니다.');
+  if (shortage) warns.push((o.shelf ? '옮길 곳의 수량보다 많이 옮기는' : '반영 후 재고가 마이너스가 되는') + ' 상품 ' + shortage + '종: 입력한 수량 그대로 반영합니다.');
+  if (sgColumnAmbiguous(o.key)) warns.push('수량으로 읽은 열이 맞는지 화면에서 확인해 주세요.');
+  return {
+    title: o.title, src: o.src || '', op: o.op, scope: o.scope || o.store,
+    effectKind: o.shelf ? 'shelf' : o.sign > 0 ? 'add' : 'sub',
+    effect: o.effect, desc: o.desc || '',
+    ok: o.ok, stats: [['상품', fmt(rows.length) + '종'], ['반영 수량', fmt(total) + '개'], ['방식', o.shelf ? '위치만 이동' : o.sign > 0 ? '재고에 더하기' : '재고에서 빼기']],
+    items, rows, warns, manualDup: !!o.manualDup,
+    block: !rows.length ? (items.length ? '반영할 수량이 없습니다. 수량이 모두 0이거나 비어 있거나 마이너스입니다. 수량을 고치거나 다른 열을 골라 주세요.' : '반영할 상품이 없습니다. 파일을 올리거나 상품을 직접 넣어 주세요.') : ''
+  };
+}
+function sgColumnAmbiguous(key) {
+  const p = key && (S.ui.colPicks || {})[key];
+  return !!(p && p.inline && p.ambiguous);
+}
+
+async function shipSave() {
+  const s = S.ui.ship;
+  if (s) {
+    const custom = document.getElementById('shipCustom');
+    if (custom) s.custom = custom.value;
+  }
+  return sgRun('ship', () => {
+    const s = S.ui.ship; if (!s) return null;
+    const custom = s.dest === 'custom' || !s.dest;
+    const name = custom ? ((s.custom || '').trim() || '외부 장소 미입력') : storeName(s.dest);
+    const warns = [];
+    if (!s.dest || (s.dest === 'custom' && !(s.custom || '').trim())) warns.push('받는 곳이 비어 있습니다. 외부 장소 미입력으로 기록합니다.');
+    return sgDeltaSpec({
+      key: 'ship', op: 'out', title: '출고 확정', src: s.src, items: [...(s.lines || []), ...sgMissing(s.miss)],
+      store: 'suwon', sign: -1, effect: '수원 재고에서 ' + '출고 수량을 뺍니다',
+      desc: '받는 곳: ' + name + '. ' + (s.dest && s.dest !== 'custom' ? '받는 매장에서 받기 확인을 하면 그 매장 재고에 더해집니다.' : '수원에서 내보낸 기록만 남깁니다.'),
+      ok: '출고 · 재고에서 빼기', warns
+    });
+  }, async () => {
+    const s = S.ui.ship;
+    if (!s.dest) s.dest = 'custom';
+    if (s.dest === 'custom' && !(s.custom || '').trim()) s.custom = '외부 장소 미입력';
+    sgCreateMissing(s);
+    for (const l of s.lines) l.qty = sgNum(l.qty) || 0;
+    await shipSaveRaw();
+  });
+}
+
+async function pullSave() {
+  return sgRun('pull', () => {
+    const p = S.ui.pull; if (!p) return null;
+    const back = p.dir === 'toRoom';
+    let items = [...(p.lines || []), ...sgMissing(p.miss)];
+    if (!(p.lines || []).length && p.pid) {
+      const el = document.getElementById('pullQty');
+      items.unshift({ pid: p.pid, qty: el ? el.value : p.qty });
+    }
+    return sgDeltaSpec({
+      key: 'pull', op: 'shelf', scope: 'suwon:' + (back ? 'toRoom' : 'toShelf'), title: back ? '창고로 되돌리기' : '매대로 꺼내기',
+      src: p.src, items, store: 'suwon', shelf: true, sign: -1,
+      get: pid => back ? shelfOf('suwon', pid) : roomOf('suwon', pid),
+      label: back ? '매대' : '창고',
+      effect: back ? '매대에서 빼고 창고에 더합니다' : '창고에서 빼고 매대에 더합니다',
+      desc: '수원 매장의 전체 재고는 바뀌지 않습니다.', ok: back ? '창고로 옮기기' : '매대로 옮기기'
+    });
+  }, async spec => {
+    const p = S.ui.pull;
+    if (!(p.lines || []).length && p.pid) p.lines = [{ pid: p.pid, qty: spec.items[0].qty, name: (S.P[p.pid] || {}).name }];
+    sgCreateMissing(p);
+    p.lines = p.lines.map(l => ({ ...l, qty: sgNum(l.qty) }));
+    await pullSaveRaw();
+  });
+}
+
+async function moveSave() {
+  return sgRun('move', () => {
+    const m = S.ui.move; if (!m) return null;
+    const lane = m.from === 'suwon' && (m.lane === 'toShelf' || m.lane === 'toRoom');
+    const items = [...(m.lines || []), ...sgMissing(m.miss)];
+    if (lane) {
+      const toShelf = m.lane === 'toShelf';
+      return sgDeltaSpec({
+        key: 'mv', op: 'shelf', scope: 'suwon:' + m.lane, title: '매대 이동 확인', src: m.src, items,
+        store: 'suwon', shelf: true, sign: -1, get: pid => toShelf ? roomOf('suwon', pid) : shelfOf('suwon', pid),
+        label: toShelf ? '창고' : '매대', effect: toShelf ? '창고에서 빼고 매대에 더합니다' : '매대에서 빼고 창고에 더합니다',
+        desc: '수원 매장의 전체 재고는 바뀌지 않습니다.', ok: '위치 옮기기'
+      });
+    }
+    const warns = [];
+    if (!m.to || m.to === m.from) warns.push('받는 곳이 없거나 보내는 곳과 같습니다. 받는 곳 미입력으로 보내는 매장에서만 뺍니다.');
+    return sgDeltaSpec({
+      key: 'mv', op: 'move', title: '상품 이동 확인', src: m.src, items, store: m.from, sign: -1,
+      effect: storeName(m.from) + ' 재고에서 이동 수량을 뺍니다',
+      desc: m.to && m.to !== m.from ? storeName(m.to) + '에서 받기 확인을 하면 그 매장 재고에 더합니다.' : '받는 곳이 정해지지 않았습니다.',
+      ok: '이동 · 보내는 매장에서 빼기', warns, manualDup: false
+    });
+  }, async () => {
+    const m = S.ui.move;
+    sgCreateMissing(m);
+    m.lines.forEach(l => { l.qty = sgNum(l.qty) || 0; });
+    if (!(m.from === 'suwon' && (m.lane === 'toShelf' || m.lane === 'toRoom')) && (!m.to || m.to === m.from)) m.sgUnspecified = true;
+    await moveSaveRaw();
+  });
+}
+
+async function saveEntry() {
+  return sgRun('entry', () => {
+    const e = S.ui.entry; if (!e || !e.lines.length) return null;
+    const T = TYPES.find(t => t.id === e.type); if (!T) return null;
+    const warns = [];
+    if (T.to && (!e.to || (e.to === '__custom' && !e.place))) warns.push('받는 곳이 비어 있습니다.');
+    if (T.from && !e.from) warns.push('돌아온 외부 장소가 비어 있습니다.');
+    if (T.partner && !(e.partner || '').trim()) warns.push((e.type === '반품' ? '반품처' : '받는 업체') + '가 비어 있습니다.');
+    if (e.lines.some(l => l.flag)) warns.push('같은 상품을 여러 번 넣어 합친 줄이 있습니다.');
+    return sgDeltaSpec({
+      manualDup: true, op: 'entry:' + e.type, scope: e.store + ':' + (e.to || ''), title: e.type + ' 확인', src: e.file || '',
+      items: e.lines, store: e.store, sign: T.sign,
+      effect: storeName(e.store) + (T.sign > 0 ? ' 재고에 입력한 수량을 더합니다' : ' 재고에서 입력한 수량을 뺍니다'),
+      desc: e.to ? '받는 곳: ' + (e.to === '__custom' ? (e.place ? placeLabel(placeById(e.place)) : '미입력') : storeName(e.to)) : '',
+      ok: e.type + (T.sign > 0 ? ' · 재고에 더하기' : ' · 재고에서 빼기'), warns
+    });
+  }, async () => {
+    const e = S.ui.entry;
+    const original = e.lines;
+    e.lines = original.filter(l => sgValidDelta(l.qty) && S.P[l.pid]).map(l => ({ ...l, qty: sgNum(l.qty) }));
+    const before = new Set((S.moves || []).map(m => m.id));
+    await saveEntryRaw();
+    const made = (S.moves || []).filter(m => !before.has(m.id));
+    if (made.length) recordUpBatch({
+      menu: '입출고 등록', kind: e.type, file: e.file || '직접 입력', rows: made.length, warns: [],
+      effects: made.map(m => ({ type: m.type === '매장 이동' ? 'transfer' : 'move', key: 'm:' + m.id, moveId: m.id, sendId: m.type === '매장 이동' ? m.id : undefined, pid: m.pid, label: (S.P[m.pid] || {}).name, file: e.file || '직접 입력' }))
+    });
+  });
+}
+
+
+function sgCountItems(p) {
+  const sel = countSel(p);
+  const seen = new Map();
+  for (const r of [...(p.matched || []), ...sel.fresh]) {
+    const prev = r.pid ? seen.get(r.pid) : null;
+    if (prev) { prev.qty = r.qty; prev.duplicate = true; }
+    else if (r.pid) seen.set(r.pid, { ...r });
+    else seen.set('f:' + (r.key || seen.size), { ...r });
+  }
+  return [...seen.values()];
+}
+function countOpenGuard() {
+  const p = S.ui.cntPrev; if (!p) return;
+  return countRegister();
+}
+async function countRegister() {
+  return sgRun('count', () => {
+    const p = S.ui.cntPrev; if (!p) return null;
+    const st = p.store || S.stores[0], kind = isOnhand() ? '실재고' : '실사';
+    const items = sgCountItems(p);
+    const warns = sgWarnings(items, 'set');
+    const rows = [];
+    let before = 0, after = 0;
+    for (const r of items) {
+      const q = sgNum(r.qty); if (q == null) continue;
+      const b = r.pid && S.P[r.pid] ? stockOf(st, r.pid) : 0;
+      before += b; after += q;
+      rows.push({ name: r.name, sub: !(r.pid && S.P[r.pid]) ? '새 상품으로 등록' : (r.bins ? '창고 ' + fmt(r.wh) + ' · 매대 ' + fmt(r.cabQty) : ''), before: b, after: q, change: (q - b > 0 ? '+' : '') + fmt(q - b) });
+    }
+    if (p.blankN) warns.push('파일에서 수량이 비어 있거나 읽을 수 없는 상품 ' + p.blankN + '종은 기존 재고를 그대로 둡니다.');
+    if (p.absent) warns.push('파일에 없는 기존 재고 상품 ' + p.absent + '종은 바뀌지 않습니다.');
+    if (items.some(r => r.duplicate)) warns.push('같은 상품을 여러 번 입력했습니다. 마지막에 입력한 수량으로 바꿉니다.');
+    if (p.store && p.store !== S.stores[0]) warns.push('매장이 바뀌었습니다.');
+    const ids = new Set(items.map(r => r.pid).filter(Boolean));
+    const bcs = new Set(items.map(r => r.bc).filter(Boolean));
+    const pending = (S.inbounds || []).filter(ib => ib.status !== 'received' && ib.store === st && (ib.items || []).some(x => (x.pid && ids.has(x.pid)) || (x.bc && bcs.has(x.bc))));
+    if (pending.length) warns.push('아직 확정하지 않은 입고 ' + pending.length + '건이 있습니다. 나중에 그 입고를 확정하면 지금 수량에 다시 더해집니다.');
+    if (sgColumnAmbiguous('cnt')) warns.push('수량으로 읽은 열이 맞는지 화면에서 확인해 주세요.');
+    const fresh = items.filter(r => !(r.pid && S.P[r.pid])).length;
+    if (fresh) warns.push('전산에 없던 상품 ' + fresh + '종은 새 상품으로 등록합니다.');
+    const blocked = p.store && p.store !== S.stores[0] ? '미리보기를 만든 뒤 매장이 바뀌었습니다. 현재 매장에서 파일을 다시 올려 주세요.' :
+      !items.some(r => (sgNum(r.qty) || 0) > 0) ? kind + ' 수량이 모두 0이거나 비어 있어 재고를 바꾸지 않았습니다. 수량 열을 확인하거나 수량을 적어 주세요.' : '';
+    return {
+      title: kind + ' 등록 확인', src: p.src || '', op: isOnhand() ? 'onhand' : 'count', scope: st,
+      effectKind: 'set', effect: storeName(st) + ' 재고를 이 수량으로 바꿉니다',
+      desc: '현재 재고에 더하는 것이 아니라, 아래 상품의 재고를 입력한 수량으로 덮어씁니다.',
+      ok: kind + ' · 이 수량으로 바꾸기', items, rows, warns, block: blocked,
+      stats: [['상품', fmt(rows.length) + '종'], ['현재 합계', fmt(before) + '개'], ['반영 후 합계', fmt(after) + '개']]
+    };
+  }, async () => {
+    const p = S.ui.cntPrev;
+    const removed = countSel(p);
+    p.matched = p.matched.filter(r => sgNum(r.qty) != null);
+    const last = new Map();
+    for (const r of [...p.matched, ...removed.fresh]) if (r.pid) last.set(r.pid, r);
+    // 같은 상품이 중복되면 마지막 입력만 저장한 기록과 되돌리기 기록이 일치하도록 정리한다.
+    p.matched = p.matched.filter(r => last.get(r.pid) === r);
+    (p.fresh || []).forEach(r => {
+      if (sgNum(r.qty) == null || (r.pid && last.get(r.pid) !== r)) r.on = false;
+    });
+    await countRegisterRaw();
+    return true;
+  });
+}
+
+async function regularConfirm() {
+  return sgRun('reg', () => {
+    const p = S.ui.regPrev; if (!p) return null;
+    const news = (p.need || []).filter(r => r.qty != null && (r.name || r.bc)).map(r => ({ pid: '', name: r.name || r.bc, qty: r.qty, newItem: { name: r.name || r.bc, bc: r.bc || '' } }));
+    const warns = (p.need || []).filter(r => r.multi || /둘 이상/.test(r.why || '')).length ? ['같은 바코드 상품이 여러 개인 줄이 있습니다. 새 상품으로 만들지 않고 제외합니다.'] : [];
+    const spec = sgDeltaSpec({
+      key: 'reg', op: 'in', title: '상설 상품 입고 확인', src: p.src,
+      items: [...p.matched, ...news.filter(r => !(p.need || []).some(n => n.bc === r.newItem.bc && /둘 이상/.test(n.why || '')))],
+      store: 'suwon', sign: 1, effect: '수원 재고에 입고 수량을 더합니다', ok: '입고 · 재고에 더하기', warns: p.planOnly ? [...warns, '예정 수량 열을 읽었습니다. 실제 들어온 수량인지 확인해 주세요.'] : warns
+    });
+    return spec;
+  }, async () => {
+    const p = S.ui.regPrev;
+    const remain = [];
+    for (const r of p.need || []) {
+      if (!sgValidDelta(r.qty) || !(r.name || r.bc) || /둘 이상/.test(r.why || '')) { remain.push(r); continue; }
+      const g = ensureProduct({ name: r.name || r.bc, bc: r.bc || '' });
+      p.matched.push({ pid: g.prod.id, name: g.prod.name, bc: g.prod.barcode || '', qty: sgNum(r.qty), fileName: r.name || '', created: g.created });
+    }
+    p.need = remain;
+    await regularConfirmRaw();
+  });
+}
+
+
+function sgInboundMoves(ib, item) {
+  if (!ib) return [];
+  const reversed = new Set((S.moves || []).filter(m => m && m.voidOf).map(m => m.voidOf));
+  return (S.moves || []).filter(m => m && m.type === '입고' && !m.voided && !reversed.has(m.id) &&
+    (m.inboundId ? m.inboundId === ib.id : (m.store === ib.store && String(m.memo || '').startsWith(ib.title + ' · 예정 ') && (!ib.receivedAt || m.date === ib.receivedAt))) &&
+    (!item || m.pid === item.pid || (!item.pid && item.bc === m.pid)));
+}
+function sgReverseMove(m) {
+  const inv = { ...m, id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: today(), qty: -(m.qty || 0), cab: -(m.cab || 0), memo: (m.memo || '') + ' · 업로드 취소', at: new Date().toISOString(), by: (S.user || {}).name || m.by, voidOf: m.id };
+  delete inv.sg;
+  delete inv.place;
+  return inv;
+}
+async function sgSaveReverse(inv) {
+  if (!inv) return;
+  await DB.saveMoves(stampMoves([inv], inv.file || ''));
+  S.moves.push(inv); applyStock(inv);
+  const m = S.moves.find(x => x.id === inv.voidOf);
+  if (m) m.voided = true;
+}
+function sgStockUndoDelta(e) {
+  const st = e.store || S.stores[0];
+  if (e.delta != null) return { qty: -Number(e.delta), cab: -Number(e.cabDelta || 0) };
+  if (e.after != null && e.after !== '') return { qty: Number(e.before || 0) - Number(e.after), cab: 0 };
+  return { qty: Number(e.before || 0) - stockOf(st, e.pid), cab: 0 };
+}
+function sgPreviewRows(moves, reverse) {
+  const stock = {}, cabs = {};
+  const rows = [];
+  for (const m of moves) {
+    const k = m.store + '|' + m.pid;
+    const p = S.P[m.pid] || {};
+    if (m.type === '매대' || (!m.qty && m.cab)) {
+      const before = k in cabs ? cabs[k] : shelfOf(m.store, m.pid);
+      const d = (reverse ? -1 : 1) * Number(m.cab || 0);
+      cabs[k] = before + d;
+      rows.push({ name: p.name || m.pid, sub: storeName(m.store) + ' 매대 · 전체 재고는 그대로', before, after: before + d, change: (d > 0 ? '+' : '') + fmt(d) });
+    } else {
+      const before = k in stock ? stock[k] : stockOf(m.store, m.pid);
+      const d = (reverse ? -1 : 1) * Number(m.qty || 0);
+      stock[k] = before + d;
+      rows.push({ name: p.name || m.pid, sub: storeName(m.store), before, after: before + d, change: (d > 0 ? '+' : '') + fmt(d) });
+    }
+  }
+  return rows;
+}
+function sgEffectMoves(e) {
+  const reversed = new Set((S.moves || []).filter(m => m && m.voidOf).map(m => m.voidOf));
+  const active = m => m && !m.voided && !reversed.has(m.id);
+  if (e.type === 'stock') {
+    const d = sgStockUndoDelta(e);
+    return d.qty || d.cab ? [{ store: e.store || S.stores[0], pid: e.pid, type: COUNT_TYPE, qty: d.qty, cab: d.cab }] : [];
+  }
+  if (e.type === 'move' || e.type === 'transfer') {
+    const m = S.moves.find(x => x.id === (e.sendId || e.moveId));
+    if (!active(m)) return [];
+    const list = [m];
+    if (m.type === '매장 이동' || m.type === '매장 이동(받음)') {
+      const sendId = m.type === '매장 이동' ? m.id : m.tid;
+      for (const x of S.moves) if (x !== m && active(x) && (x.id === sendId || (x.type === '매장 이동(받음)' && x.tid === sendId))) list.push(x);
+    }
+    return list.map(x => ({ ...x, qty: -Number(x.qty || 0), cab: -Number(x.cab || 0) }));
+  }
+  if (e.type === 'inbound' || e.type === 'inboundItem') {
+    const ib = S.inbounds.find(x => x.id === e.inboundId);
+    if (!ib || ib.status !== 'received') return [];
+    if (e.type === 'inbound') return sgInboundMoves(ib).map(x => ({ ...x, qty: -x.qty, cab: -Number(x.cab || 0) }));
+    if (e.op === 'add') {
+      const it = (ib.items || []).find(x => x.key === e.itemKey);
+      return it ? sgInboundMoves(ib, it).map(x => ({ ...x, qty: -x.qty, cab: -Number(x.cab || 0) })) : [];
+    }
+  }
+  return [];
+}
+function sgUndoSpec(title, src, moves, extra) {
+  const rows = sgPreviewRows(moves, false);
+  const plus = moves.reduce((a, m) => a + Math.max(0, Number(m.qty || 0)), 0);
+  const minus = moves.reduce((a, m) => a + Math.max(0, -Number(m.qty || 0)), 0);
+  const warns = [...(extra || [])];
+  const neg = rows.filter(r => Number(r.after) < 0).length;
+  if (neg) warns.push('되돌린 뒤 마이너스가 되는 상품 ' + neg + '종: 이후 판매나 이동이 있었는지 확인해 주세요.');
+  return {
+    title, src: src || '', effectKind: 'undo',
+    effect: !rows.length ? '등록 기록을 되돌립니다. 재고는 바뀌지 않습니다.' :
+      plus && minus ? '되돌리는 기록에 따라 재고에서 ' + fmt(minus) + '개를 빼고, ' + fmt(plus) + '개를 더합니다' :
+      minus ? '이 기록으로 더했던 수량을 재고에서 뺍니다' :
+      plus ? '이 기록으로 뺐던 수량을 재고에 다시 더합니다' : '매대와 창고 수량을 원래 위치로 되돌립니다',
+    desc: '이 기록 때문에 바뀐 수량만 되돌립니다. 그 뒤에 있었던 판매·입고·이동은 그대로 남습니다.',
+    rows, warns, ok: '되돌리기 확정', noDup: true,
+    stats: rows.length ? [['상품 기록', fmt(rows.length) + '건'], ['더하는 수량', fmt(plus) + '개'], ['빼는 수량', fmt(minus) + '개']] : null
+  };
+}
+const sgUndoBusy = new Set();
+async function sgAskUndo(id, onlyKeys) {
+  loadUpBatches();
+  const b = (S.upBatches || []).find(x => x.id === id);
+  if (!b || b.status === 'reverted') { toast('되돌릴 등록 기록이 없습니다.'); return; }
+  return sgRun('undo:' + id, () => {
+    loadUpBatches();
+    const b2 = (S.upBatches || []).find(x => x.id === id);
+    if (!b2 || b2.status === 'reverted') return null;
+    const effects = (b2.effects || []).filter(e => !e.reverted && (!onlyKeys || (onlyKeys === 'warns' ? e.warn : onlyKeys.includes(e.key)))).slice().reverse();
+    const seen = new Set(), moves = [];
+    for (const e of effects) {
+      for (const m of sgEffectMoves(e)) {
+        if (m.id && seen.has(m.id)) continue;
+        if (m.id) seen.add(m.id);
+        moves.push(m);
+      }
+    }
+    const warns = [];
+    const changed = effects.filter(e => e.type === 'stock' && stockOf(e.store || S.stores[0], e.pid) !== Number(e.after || 0));
+    if (changed.length) warns.push('이 등록 뒤에 재고가 바뀐 상품 ' + changed.length + '종: 이후 변경 수량을 유지하고 이번 등록분만 되돌립니다.');
+    return sgUndoSpec('등록 취소 · 되돌리기', b2.file, moves, warns);
+  }, async () => { await revertUpBatch(id, onlyKeys); return true; });
+}
+
+async function receive(id) {
+  const t0 = S.transfers.find(x => x.id === id); if (!t0) return;
+  if (t0.status !== 'sent') { toast('이미 받았거나 취소된 이동입니다.'); return; }
+  const el = document.getElementById('rq_' + id);
+  const q = el ? sgNum(el.value) : sgNum(t0.qty);
+  return sgRun('receive:' + id, () => {
+    const t = S.transfers.find(x => x.id === id);
+    if (!t || t.status !== 'sent') return null;
+    if (q == null || q <= 0) return { title: '이동 상품 받기', block: '받은 수량이 0이거나 비어 있거나 마이너스입니다. 받은 수량을 적어 주세요. 받지 않은 상품은 받을 목록에 그대로 둡니다.' };
+    const warns = [];
+    if (q > t.qty) warns.push('보낸 수량 ' + fmt(t.qty) + '개보다 ' + fmt(q - t.qty) + '개 많습니다.');
+    if (q < t.qty) warns.push('보낸 수량 ' + fmt(t.qty) + '개보다 ' + fmt(t.qty - q) + '개 적습니다. 모자란 수량은 기록에 남습니다.');
+    if (!Number.isInteger(q)) warns.push('소수점 수량입니다. 단위를 확인해 주세요.');
+    const before = stockOf(t.to, t.pid);
+    return {
+      title: '이동 상품 받기', op: 'receive', scope: t.to, noDup: true,
+      effectKind: 'add', effect: storeName(t.to) + ' 재고에 ' + fmt(q) + '개를 더합니다',
+      desc: storeName(t.from) + '에서 보낸 상품입니다. 보낸 매장에서는 다시 빼지 않습니다.',
+      rows: [{ name: (S.P[t.pid] || {}).name || t.pid, sub: storeName(t.to), before, after: before + q, change: '+' + fmt(q) }],
+      items: [{ pid: t.pid, qty: q }], warns, ok: '받기 · 재고에 더하기'
+    };
+  }, async () => {
+    const t = S.transfers.find(x => x.id === id);
+    const diff = q - Number(t.qty);
+    const m = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: today(), store: t.to, type: '매장 이동(받음)', pid: t.pid, qty: q, memo: '← ' + storeName(t.from) + (diff > 0 ? ' · 보낸 ' + fmt(t.qty) + '개보다 ' + fmt(diff) + '개 많음' : diff < 0 ? ' · 보낸 ' + fmt(t.qty) + '개 중 ' + fmt(-diff) + '개 모자람' : ''), by: S.user.name, at: new Date().toISOString(), tid: t.id, sentQty: t.qty };
+    stampList([m]); await DB.saveMoves(stampMoves([m])); S.moves.push(m); applyStock(m);
+    t.status = 'received'; t.recvDate = m.date; t.recvQty = q;
+    persistDemoState(); toast(storeName(t.to) + ' 재고에 ' + fmt(q) + '개를 더했습니다.');
+  });
+}
+async function sgAskCancelMove(id) {
+  return sgRun('cancel:' + id, () => {
+    const m = S.moves.find(x => x.id === id);
+    if (!m || m.voided) return null;
+    return sgUndoSpec('이동 기록 되돌리기', m.memo || '', sgEffectMoves({ type: 'move', moveId: id }));
+  }, async () => { await cancelStoreMove(id, '기록 삭제'); return true; });
+}
+
+
+/* 입고 파일 하나로 예정·실입고를 판단한다. 확정 전에는 저장하지 않는다. */
+function sgStoreFromFile(name) {
+  const n = normHead(name); if (!n) return '';
+  const allowed = myStores();
+  const exact = allowed.find(s => [s, storeName(s), shortName(s)].some(v => normHead(v) === n));
+  if (exact) return exact;
+  if (/수원/.test(n) && allowed.includes('suwon')) return 'suwon';
+  if (/리밋션/.test(n) && allowed.includes('limission')) return 'limission';
+  if (/홍대/.test(n) && allowed.includes('museum')) return 'museum';
+  if (/오마케/.test(n) && allowed.includes('omake')) return 'omake';
+  if (/국대|물류/.test(n) && allowed.includes('gukdae')) return 'gukdae';
+  return '';
+}
+function sgUniItems(u) {
+  const parsed = countParseRows(u.rows, { mode: 'plan', exact: { plan: u.plan, actual: u.actual } });
+  if (parsed.err) return { err: parsed.err, items: [] };
+  const map = new Map();
+  for (const r of parsed.items || []) {
+    if (!r.name && !r.bc && !r.sku) continue;
+    const bc = String(r.bc || '');
+    let p = bc ? productByBarcode(bc) : null;
+    if (!p && !bc && r.pid) p = S.P[r.pid];
+    if (!p && !bc && r.name) { const hits = nameHits(r.name); if (hits.length === 1) p = hits[0]; }
+    const key = p ? 'p:' + p.id : 'n:' + (bc || r.sku || norm(r.name));
+    const gift = r.goodsKind === '특전';
+    const plan = u.plan >= 0 ? sgNum(r.plan) : null;
+    const actual = u.actual >= 0 ? sgNum(r.qty) : null;
+    const ip = fileIp(r.ip, r.name);
+    const prev = map.get(key);
+    if (prev) {
+      prev.plan += plan || 0;
+      if (actual != null) prev.actual = (prev.actual || 0) + actual;
+      continue;
+    }
+    map.set(key, {
+      key, pid: p ? p.id : '', name: r.name || (p && p.name) || bc || '이름 없음',
+      bc, code: bc || r.sku || '', sku: r.sku || '',
+      plan: u.plan >= 0 ? (plan || 0) : (actual || 0), actual,
+      price: gift ? 0 : (r.price == null ? null : r.price),
+      goodsKind: gift ? '특전' : (r.goodsKind || ''),
+      ip: ip.ip || '', cat: ip.cat || '', vendor: r.vendor || '', note: r.note || '',
+      warn: false
+    });
+  }
+  return { items: [...map.values()] };
+}
+function sgUniMatches(u, kind) {
+  const items = sgUniItems(u).items;
+  return (S.inbounds || []).filter(ib => ib.store === u.store && (ib.items || []).length)
+    .filter(ib => kind === 'late' ? (ib.noPlan || (u.mode === 'late' && u.target === ib.id)) : ib.status !== 'received')
+    .map(ib => ({ ib, overlap: (ib.items || []).filter(x => items.some(r => ibItemMatch(x, r))).length }))
+    .filter(x => x.overlap > 0)
+    .sort((a, b) => b.overlap - a.overlap || String(b.ib.at || '').localeCompare(String(a.ib.at || '')));
+}
+function sgUniAuto(u) {
+  const items = sgUniItems(u).items;
+  const hasActual = u.actual >= 0 && items.some(x => x.actual != null);
+  u.target = '';
+  if (!hasActual) {
+    const late = sgUniMatches(u, 'late');
+    if (late.length && u.plan >= 0) { u.mode = 'late'; u.target = late[0].ib.id; }
+    else u.mode = u.plan >= 0 ? 'plan' : 'receive';
+    return;
+  }
+  const fake = { id: u.id, store: u.store, src: u.src, fileHash: u.hash, items };
+  const receivedDup = ibDuplicates(fake).some(x => x.status === 'received');
+  const open = sgUniMatches(u, 'open');
+  if (!receivedDup && open.length) { u.mode = 'existing'; u.target = open[0].ib.id; }
+  else u.mode = 'receive';
+}
+function sgUniGoods(u) {
+  const target = (S.inbounds || []).find(x => x.id === u.target);
+  if (!u.goodsChanged && (u.mode === 'existing' || u.mode === 'late') && target && goodsKindOf(target)) return goodsKindOf(target);
+  return u.goods;
+}
+function sgUniBuild(u) {
+  const got = sgUniItems(u);
+  const target = (S.inbounds || []).find(x => x.id === u.target);
+  let items = got.items.map(x => ({ ...x }));
+  if (u.mode === 'existing' && target) {
+    const used = new Set();
+    items = (target.items || []).map(x => {
+      const found = got.items.map((r, i) => ({ r, i })).filter(o => !used.has(o.i) && ibItemMatch(x, o.r));
+      found.forEach(o => used.add(o.i));
+      const vals = found.map(o => o.r.actual).filter(v => v != null);
+      const first = found.length ? found[0].r : null;
+      return { ...x, actual: vals.length ? vals.reduce((a, b) => a + b, 0) : null,
+        ...(first ? { note: first.note || x.note || '', goodsKind: first.goodsKind || x.goodsKind || '', price: first.price != null ? first.price : (x.price == null ? null : x.price) } : {}) };
+    });
+    got.items.forEach((r, i) => { if (!used.has(i)) items.push({ ...r, plan: 0, notInPlan: true }); });
+  }
+  const base = u.mode === 'existing' && target ? JSON.parse(JSON.stringify(target)) : {};
+  const ip = items.map(x => x.ip).find(Boolean) || '';
+  return {
+    ...base,
+    id: u.mode === 'existing' && target ? target.id : u.id,
+    store: u.store, date: base.date || today(),
+    title: base.title || (u.popup ? u.popup + ' 입고' : ibFileTitle(u.src)),
+    ip: base.ip || ip || (sgUniGoods(u) === 'collab' ? u.popup : ''), from: base.from || '', status: 'planned',
+    kind: base.kind || 'unified', goods: sgUniGoods(u),
+    noPlan: u.mode === 'existing' ? !!base.noPlan : u.plan < 0,
+    items, extra: [], by: base.by || (S.user || {}).name || '', co: base.co || userCo(S.user),
+    src: base.src || u.src, ...(u.mode !== 'plan' ? { actSrc: u.src } : {}),
+    fileHash: u.hash || '', readLine: '입고 파일 올리기', warns: [], parseRev: IB_PARSE,
+    at: base.at || new Date().toISOString(),
+    ...(u.mode === 'plan' ? { fileHash: u.hash || '' } : {})
+  };
+}
+async function sgUnifiedFile(file) {
+  if (!file) return;
+  try {
+    if (!file.size) throw new Error('빈 파일입니다. 상품과 수량이 있는 입고 파일을 올려 주세요.');
+    const hash = await ibFileHash(file);
+    const x = await stockReadFile(file, 'plan');
+    const parsed = countParseRows(x.rows, { mode: 'plan' });
+    if (parsed.err) throw new Error(parsed.err);
+    let plan = parsed.planCol == null ? -1 : Number(parsed.planCol);
+    let actual = parsed.countCol && parsed.qty >= 0 ? Number(parsed.qty) : -1;
+    if (parsed.actualOnly >= 0) { actual = Number(parsed.actualOnly); plan = -1; }
+    const h = findHeader(clipBigo(x.rows));
+    const labels = h ? h.labels : [];
+    const body = x.rows.slice(h ? h.end + 1 : 0).filter(r => !isJunkRow(r));
+    if (actual < 0) {
+      const ac = labels.findIndex(v => actualRank(v) >= 85 && !/실재고|실사|출고|이동|꺼낼|되돌릴/.test(normHead(v)));
+      if (ac >= 0 && ac !== plan) actual = ac;
+    }
+    if (plan < 0) {
+      const pc = labels.findIndex(v => isPlanQtyAlias(v) || normHead(v) === '예정수량');
+      if (pc >= 0 && pc !== actual) plan = pc;
+    }
+    const warn = [];
+    let store = (S.stores && S.stores[0]) || 'suwon';
+    const sc = labels.findIndex(v => /^(매장|매장명|입고매장|입고처|지점)$/.test(normHead(v)));
+    if (sc >= 0) {
+      const names = [...new Set(body.map(r => String(r[sc] ?? '').trim()).filter(Boolean))];
+      const found = [...new Set(names.map(sgStoreFromFile).filter(Boolean))];
+      if (found.length === 1) store = found[0];
+      if (names.length > 1 || names.some(n => !sgStoreFromFile(n))) warn.push('파일의 매장(' + names.join(', ') + ')을 하나로 정하지 못했습니다. 입고할 매장을 확인해 주세요.');
+    }
+    const pc = labels.findIndex(v => /^(팝업명|팝업|행사명)$/.test(normHead(v)));
+    const popup = pc >= 0 ? (body.map(r => String(r[pc] ?? '').trim()).find(Boolean) || '') : '';
+    const goodsCol = body.map(r => r.map(c => String(c ?? '').trim()).filter(c => /^(콜라보|상설|상설상품|콜라보상품)$/.test(c.replace(/\s/g, '')))).flat();
+    let goods = popup ? 'collab' : 'regular';
+    if (goodsCol.length) goods = goodsCol.filter(c => c.includes('상설')).length > goodsCol.length / 2 ? 'regular' : 'collab';
+    else if (/상설/.test(file.name)) goods = 'regular';
+    else if (/콜라보|팝업/.test(file.name)) goods = 'collab';
+    const u = {
+      id: 'IB-' + today().replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+      file, rows: x.rows, src: x.src, hash, plan, actual, store, goods, popup,
+      ambiguous: !!(parsed.ambiguous || parsed.inferred || (plan < 0 && actual < 0)),
+      checked: false, duplicateOk: false, busy: false, warn, mode: '', target: ''
+    };
+    if (!u.popup && !goodsCol.length && !/상설/.test(file.name)) {
+      const items = parsed.items || [];
+      const docs = typeof popupDocs === 'function' ? popupDocs() : [];
+      const votes = new Map();
+      for (const it of items) {
+        const n = norm(String(it.name || '')), bc = String(it.bc || '');
+        const doc = docs.find(d => {
+          const dn = norm(String(d.name || ''));
+          return (dn.length >= 2 && n.startsWith(dn)) || (d.items || []).some(x => bc && String(x.barcode || x.bc || '') === bc);
+        });
+        if (doc) votes.set(doc.name, (votes.get(doc.name) || 0) + 1);
+      }
+      const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (best && best[1] > items.length / 2) { u.popup = best[0]; u.goods = 'collab'; }
+    }
+    sgUniAuto(u);
+    S.ui.ibUnified = u;
+    sgUniShow();
+  } catch (e) {
+    await sgDialog({ title: '입고 파일을 읽지 못했습니다', block: (e && e.message) || String(e) });
+  }
+}
+function sgUniShow() {
+  S.ui.drawer = () => {
+    const u = S.ui.ibUnified; if (!u) return '';
+    const ib = sgUniBuild(u);
+    const items = ib.items || [];
+    const planned = items.reduce((a, x) => a + Number(x.plan || 0), 0);
+    const received = items.filter(x => Number(x.actual) > 0);
+    const actual = received.reduce((a, x) => a + Number(x.actual || 0), 0);
+    const diffs = items.filter(x => x.actual != null && Number(x.actual) !== Number(x.plan || 0));
+    const blanks = items.filter(x => x.actual == null);
+    const target = (S.inbounds || []).find(x => x.id === u.target);
+    const duplicates = ibDuplicates(ib);
+    const otherDups = duplicates.filter(x => u.mode !== 'plan' || x.fileHash === u.hash || ibFileBase(x.src) === ibFileBase(u.src));
+    const needsDup = u.mode === 'late' ? false : (u.mode === 'plan' || u.mode === 'receive' || u.mode === 'existing') && otherDups.some(x => u.mode !== 'existing' || x.status === 'received');
+    const h = findHeader(clipBigo(u.rows));
+    const cols = ibAvailableQtyCols(u.rows, [u.plan, u.actual]);
+    const select = (key, label) => '<div class="ibmap-field"><label for="uni-' + key + '">' + label + '</label><select class="inp" id="uni-' + key + '" data-unisel="' + key + '"><option value="-1"' + (u[key] < 0 ? ' selected' : '') + '>사용 안 함</option>' +
+      cols.map(c => '<option value="' + c.i + '"' + (u[key] === c.i ? ' selected' : '') + '>' + esc(ibQtyColName(u.rows, c.i, h)) + '</option>').join('') + '</select></div>';
+    const choices = {
+      receive: '새 입고로 등록하고 재고에 더하기',
+      existing: '기존 입고 예정과 비교하고 재고에 더하기',
+      plan: '입고 예정만 등록하기',
+      late: '먼저 입고된 건에 예정만 붙이기'
+    };
+    const open = sgUniMatches(u, 'open'), late = sgUniMatches(u, 'late');
+    const targets = u.mode === 'existing' ? open : u.mode === 'late' ? late : [];
+    let desc = '';
+    if (u.mode === 'receive') desc = u.plan < 0 ? '실입고 수량만 있는 파일입니다. 예정 없음으로 입고하고 재고에 더합니다.' : storeName(u.store) + ' 재고에 실입고 ' + fmt(actual) + '개를 더합니다.';
+    if (u.mode === 'existing') desc = '먼저 등록한 입고 예정과 비교한 뒤 ' + storeName(u.store) + ' 재고에 실입고 ' + fmt(actual) + '개를 더합니다.';
+    if (u.mode === 'plan') desc = '입고 예정만 등록합니다. 재고는 바뀌지 않습니다.';
+    if (u.mode === 'late') desc = '먼저 입고된 건에 예정 수량만 붙입니다. 재고는 바뀌지 않습니다.';
+    const warns = [...u.warn];
+    if (u.mode !== 'plan' && u.mode !== 'late') {
+      if (blanks.length) warns.push('실입고 수량이 빈칸인 상품 ' + blanks.length + '종은 재고에 더하지 않고 미입고로 표시합니다.');
+      if (!ib.noPlan && diffs.length) warns.push('예정과 실입고가 다른 상품 ' + diffs.length + '종: ' + diffs.slice(0, 6).map(x => x.name + ' (' + fmt(x.plan) + ' → ' + fmt(x.actual) + ')').join(', ') + (diffs.length > 6 ? ' 외 ' + (diffs.length - 6) + '종' : ''));
+      const zeros = items.filter(x => x.actual != null && Number(x.actual) === 0).length;
+      if (zeros) warns.push('실입고 수량이 0개인 상품 ' + zeros + '종은 재고에 더하지 않습니다.');
+    }
+    const neg = items.filter(x => Number(x.plan) < 0 || Number(x.actual) < 0).length;
+    if (neg) warns.push('마이너스 수량이 있는 상품 ' + neg + '종: 마이너스인 실입고 수량은 재고에 더하지 않습니다.');
+    const extra = items.filter(x => x.notInPlan).length;
+    if (extra) warns.push('기존 입고 예정에 없는 상품 ' + extra + '종도 실제 들어온 수량만큼 재고에 더합니다.');
+    const gifts = items.filter(x => x.goodsKind === '특전').length;
+    const fresh = items.filter(x => !(x.pid && S.P[x.pid])).length;
+    const isReceive = u.mode === 'receive' || u.mode === 'existing';
+    const zeroBlock = isReceive ? !(actual > 0) : u.mode === 'plan' || u.mode === 'late' ? !items.some(x => Number(x.plan) > 0) : false;
+    const missingTarget = (u.mode === 'existing' || u.mode === 'late') && !target;
+    const block = !items.length || zeroBlock || missingTarget || ((u.ambiguous && !u.checked)) || (needsDup && !u.duplicateOk) || u.busy;
+    let balances = {};
+    let html = '<div class="hd"><h3>입고 파일 확인</h3><button class="x" data-close aria-label="닫기">×</button></div><div class="card" id="unifiedInbound">';
+    html += '<p class="ibsum-title">' + esc(ibFileBase(u.src)) + '</p>';
+    html += '<div class="ibsum-grid uni-stats"><div><span>전체 상품</span><b>' + fmt(items.length) + '종</b></div>' +
+      '<div><span>입고 예정</span><b>' + (u.plan < 0 && u.mode !== 'existing' ? '예정 없음' : fmt(planned) + '개') + '</b></div>' +
+      (u.mode === 'late' && target ? '<div><span>기존 실입고 ' + fmt((target.items || []).filter(x => Number(x.actual) > 0).length) + '종</span><b>' + fmt((target.items || []).reduce((a, x) => a + Number(x.actual || 0), 0)) + '개</b></div>' : '<div><span>실입고 ' + fmt(received.length) + '종</span><b>' + fmt(actual) + '개</b></div>') + '</div>';
+    html += '<div class="sg-effect ' + (isReceive ? 'add' : 'shelf') + '"><b>' + esc(desc) + '</b><span>' + esc(storeName(u.store)) + ' · ' + (sgUniGoods(u) === 'collab' ? '콜라보 상품' : '상설 상품') + '</span></div>';
+    if (needsDup) html += '<div class="ibnotice check" id="uniDuplicate" role="alert"><p><b>같은 입고 파일이 이미 등록되어 있습니다</b></p><ul>' +
+      otherDups.slice(0, 3).map(x => '<li>' + esc(x.title) + ' · ' + esc(x.date || '') + ' · ' + (x.status === 'received' ? '입고 완료' : '확정 전') + '</li>').join('') +
+      '</ul><p>' + (isReceive ? '다시 확정하면 재고에 한 번 더 더해집니다.' : '다시 확정하면 같은 입고 예정이 하나 더 생깁니다.') + '</p>' +
+      '<label class="sg-check"><input type="checkbox" data-unicheck="duplicateOk"' + (u.duplicateOk ? ' checked' : '') + '><span>중복을 확인했습니다. 별개의 입고로 다시 등록합니다.</span></label></div>';
+    if (zeroBlock) html += '<div class="ibnotice check"><p>' + esc(isReceive ? IB_NO_ACTUAL : '등록할 예정 수량이 없습니다. 수량 열을 확인하거나 다른 파일을 올려 주세요.') + '</p></div>';
+    if (warns.length) html += '<div class="ibnotice check" id="uniWarnings"><ul>' + warns.map(w => {
+        if (w.startsWith('예정과 실입고가 다른 상품 ')) return '<li>예정과 실입고가 다른 상품 ' + diffs.length + '종<ul class="uni-diffs">' + diffs.slice(0, 6).map(x => '<li><span>' + esc(x.name) + '</span><b>' + fmt(x.plan) + ' → ' + fmt(x.actual) + '</b></li>').join('') + (diffs.length > 6 ? '<li>외 ' + (diffs.length - 6) + '종</li>' : '') + '</ul></li>';
+        return '<li>' + esc(w) + '</li>';
+      }).join('') + '</ul></div>';
+    html += '<section class="ibmap' + (u.ambiguous && !u.checked ? ' check' : '') + '"><h3>파일에서 읽은 수량 열</h3><p class="ibmap-help">' +
+      (u.ambiguous ? '열 이름이 애매해 숫자를 보고 읽었습니다. 맞는지 확인해 주세요.' : '틀린 열이 있으면 아래에서 바꿀 수 있습니다.') + '</p><div class="ibmap-grid uni-columns">' +
+      select('plan', '예정으로 읽은 열') + select('actual', '실입고로 읽은 열') + '</div>' +
+      (u.ambiguous ? '<label class="sg-check"><input type="checkbox" data-unicheck="checked"' + (u.checked ? ' checked' : '') + '><span>선택한 수량 열이 맞습니다.</span></label>' : '') + '</section>';
+    html += '<div class="ibmap-grid"><div class="ibmap-field"><label for="uni-store">입고할 매장</label><select class="inp" id="uni-store" data-unisel="store">' +
+      myStores().map(s => '<option value="' + esc(s) + '"' + (s === u.store ? ' selected' : '') + '>' + esc(storeName(s)) + '</option>').join('') + '</select></div>' +
+      '<div class="ibmap-field"><label>상품 구분</label><div class="ibmap-grid uni-goods"><button type="button" class="btn ' + (sgUniGoods(u) === 'collab' ? 'pri' : '') + '" data-unigoods="collab" aria-pressed="' + (sgUniGoods(u) === 'collab') + '">콜라보</button><button type="button" class="btn ' + (sgUniGoods(u) === 'regular' ? 'pri' : '') + '" data-unigoods="regular" aria-pressed="' + (sgUniGoods(u) === 'regular') + '">상설</button></div></div></div>';
+    html += '<div class="ibmap-field ibdirect-map"><label for="uni-mode">처리 방법 · 자동으로 골랐습니다</label><select class="inp" id="uni-mode" data-unisel="mode">' +
+      Object.entries(choices).filter(([k]) => (k !== 'existing' || open.length) && (k !== 'late' || late.length)).map(([k, v]) => '<option value="' + k + '"' + (u.mode === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>';
+    if (u.mode === 'existing' || u.mode === 'late') html += '<div class="ibmap-field ibdirect-map"><label for="uni-target">연결할 입고</label><select class="inp" id="uni-target" data-unisel="target">' +
+      targets.map(c => '<option value="' + esc(c.ib.id) + '"' + (u.target === c.ib.id ? ' selected' : '') + '>' + esc(c.ib.title) + ' · 겹침 ' + c.overlap + '종</option>').join('') + '</select></div>';
+    html += '<h3 class="ibsum-h">상품별 확인</h3><p class="ibsum-note">새 상품 ' + fresh + '종' + (gifts ? ' · 특전 ' + gifts + '종 (판매가 0원)' : '') + '</p>';
+    html += '<div class="sg-table"><div class="sg-tr sg-th"><span>상품 · 예정 / 실입고</span><span>현재 재고</span><span>반영 후</span></div>' +
+      items.slice(0, 300).map(x => {
+        const k = x.pid || x.bc || x.name;
+        const before = k in balances ? balances[k] : (x.pid && S.P[x.pid] ? stockOf(u.store, x.pid) : 0);
+        const add = isReceive && Number(x.actual) > 0 ? Number(x.actual) : 0;
+        balances[k] = before + add;
+        let shownActual = x.actual;
+        let label = (ib.noPlan ? '예정 없음' : '예정 ' + fmt(x.plan || 0)) + ' / ' + (u.actual < 0 ? '실입고 없음' : shownActual == null ? '미입고' : '실입고 ' + fmt(shownActual));
+        if (u.mode === 'late' && target) {
+          const old = (target.items || []).find(t => ibItemMatch(t, x));
+          label = '예정 ' + fmt(x.plan || 0) + ' / 실입고 ' + fmt(old ? old.actual || 0 : 0);
+        }
+        const info = [x.goodsKind === '특전' ? '특전 · 0원' : '', x.bc || '', !(x.pid && S.P[x.pid]) ? '새 상품' : ''].filter(Boolean).join(' · ');
+        return '<div class="sg-tr"><span class="sg-name">' + esc(x.name) + '<small>' + esc(label) + '</small><small>' + esc(info) + '</small></span><span class="sg-n">' + fmt(before) + '</span><span class="sg-n sg-after">' + fmt(before + add) + '</span></div>';
+      }).join('') + '</div></div>';
+    const ok = u.mode === 'plan' ? '입고 예정 등록' : u.mode === 'late' ? '예정만 붙이기' : needsDup ? '중복 확인 후 다시 입고' : '입고 · 재고에 더하기';
+    html += '<div class="ibmap-grid ibconfirm-actions"><button type="button" class="btn" data-close>취소</button><button type="button" class="btn ' + (needsDup ? 'danger' : 'pri') + '" data-uniok' + (block ? ' disabled' : '') + '>' + ok + '</button></div>';
+    return html;
+  };
+  render();
+}
+async function sgUniConfirm() {
+  const u = S.ui.ibUnified; if (!u || u.busy) return;
+  if (!can('move') && !isOwner()) { toast('입고를 등록할 권한이 없습니다.'); return; }
+  if (!myStores().includes(u.store)) { toast('이 매장에 입고할 권한이 없습니다.'); return; }
+  u.busy = true;
+  try {
+    const target = (S.inbounds || []).find(x => x.id === u.target);
+    if (u.mode === 'late') {
+      if (!target) throw new Error('연결할 입고를 찾지 못했습니다.');
+      const parsed = countParseRows(u.rows, { mode: 'plan', exact: { plan: u.plan, actual: -1 } });
+      const manual = (parsed.items || []).filter(r => r.plan != null).map(r => ({ name: r.name, bc: r.bc, code: r.bc || r.sku || '', pid: r.pid, plan: r.plan }));
+      S.ui.ibAttach = { src: u.src, selected: target.id, fixed: true, manual, rows: [] };
+      await ibAttachSave();
+      S.ui.ibUnified = null; render(); return;
+    }
+    if (u.mode === 'existing' && (!target || target.status === 'received')) throw new Error('이미 확정되었거나 삭제된 입고입니다. 파일을 다시 올려 주세요.');
+    if ((S.inbounds || []).some(x => x.id === u.id && x.status === 'received')) throw new Error('이미 확정한 입고입니다.');
+    const ib = sgUniBuild(u);
+    if (u.mode === 'plan') {
+      if (!ib.items.some(x => Number(x.plan) > 0)) throw new Error('등록할 예정 수량이 없습니다.');
+      ib.items.forEach(x => { x.actual = null; });
+    } else if (!(ib.items || []).some(x => Number(x.actual) > 0)) throw new Error(IB_NO_ACTUAL);
+    const created = [];
+    for (const x of ib.items) {
+      let p = x.bc ? productByBarcode(x.bc) : (x.pid && S.P[x.pid] ? S.P[x.pid] : null);
+      if (!p) {
+        if (!x.ip && u.popup && ib.goods === 'collab') x.ip = u.popup;
+        const g = ensureProduct({ ...x, pid: x.bc ? '' : x.pid, bc: x.bc, name: x.name });
+        p = g.prod; x.pid = p.id;
+        if (g.created) created.push(p.id);
+      }
+      sgApplyInboundMeta(p, x);
+    }
+    indexProducts();
+    if (DB.saveInbound) await DB.saveInbound(ib);
+    const idx = S.inbounds.findIndex(x => x.id === ib.id);
+    if (idx >= 0) S.inbounds[idx] = ib; else S.inbounds.push(ib);
+    const popFx = u.mode === 'existing' || ib.noPlan ? [] : await applyPlanToPopups(ib.items, u.src);
+    recordUpBatch({
+      menu: '입고 확인', kind: '입고 파일 올리기', file: u.src, rows: ib.items.length, warns: [],
+      effects: u.mode === 'existing' ? [] : [{ type: 'inbound', key: 'ib:' + ib.id, inboundId: ib.id, label: ib.title, file: u.src },
+        ...created.map(id => ({ type: 'product', key: 'p:' + id, pid: id, op: 'add', store: ib.store, label: (S.P[id] || {}).name, file: u.src })), ...popFx],
+      inboundId: ib.id, createdPids: created
+    });
+    if (u.mode === 'existing') {
+      loadUpBatches();
+      const old = (S.upBatches || []).find(b => b.inboundId === ib.id && b.status !== 'reverted' && (b.effects || []).some(e => e.type === 'inbound'));
+      if (old) {
+        old.effects.push(...created.map(id => ({ type: 'product', key: 'p:' + id, pid: id, op: 'add', store: ib.store, label: (S.P[id] || {}).name, file: u.src })));
+        persistUpBatches();
+      }
+    }
+    if (u.mode !== 'plan') await ibConfirm(ib);
+    else persistDemoState();
+    S.ui.ibUnified = null; S.ui.drawer = null; S.view = 'inbound'; S.ui.stockMode = 'collab'; S.ui.ibForm = null; S.ui.ib = ib.id;
+    persistDemoState();
+    if (u.mode === 'plan') toast('입고 예정 ' + ib.items.length + '종을 등록했습니다. 재고는 바뀌지 않았습니다.');
+    render();
+  } catch (e) {
+    if (S.ui.ibUnified) S.ui.ibUnified.busy = false;
+    toast('입고를 마치지 못했습니다. ' + ((e && e.message) || String(e)));
+    render();
+  }
+}
+function sgApplyInboundMeta(p, x) {
+  if (!p || !x) return;
+  let changed = false;
+  if (x.goodsKind === '특전') {
+    if (p.kind !== '특전' || p.price !== 0 || p.gift !== true) { p.kind = '특전'; p.price = 0; p.gift = true; changed = true; }
+  } else {
+    if (x.price != null && (p.price == null || p.price === '')) { p.price = Number(x.price); changed = true; }
+    if (x.goodsKind === '판매' && p.saleKind !== '판매') { p.saleKind = '판매'; changed = true; }
+  }
+  if (x.bc && !p.barcode && norm(p.name) === norm(x.name || '')) { p.barcode = String(x.bc); changed = true; }
+  if (!p.ip && x.ip) { p.ip = x.ip; changed = true; }
+  if (changed && DB.saveProduct) DB.saveProduct(p);
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-uniupload],[data-unigoods],[data-uniok]');
+  if (!t) return;
+  e.stopPropagation();
+  if (t.disabled) return;
+  if (t.hasAttribute('data-uniupload')) { pickFile('.xlsx,.xls,.csv', f => sgUnifiedFile(f)); return; }
+  if (t.hasAttribute('data-unigoods')) {
+    if (S.ui.ibUnified) { S.ui.ibUnified.goods = t.dataset.unigoods; S.ui.ibUnified.goodsChanged = true; render(); }
+    return;
+  }
+  await sgUniConfirm();
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target, u = S.ui.ibUnified;
+  if (!t || !t.matches || !u) return;
+  if (t.matches('[data-unisel]')) {
+    const k = t.dataset.unisel;
+    const y = sgDrawerScroll();
+    if (k === 'plan' || k === 'actual') {
+      const v = Number(t.value), other = k === 'plan' ? 'actual' : 'plan';
+      if (v >= 0 && u[other] === v) u[other] = u[k];
+      u[k] = v; u.checked = false;
+      sgUniAuto(u);
+    } else if (k === 'store') {
+      if (!myStores().includes(t.value)) return;
+      u.store = t.value; u.duplicateOk = false; sgUniAuto(u);
+    } else if (k === 'mode') {
+      u.mode = t.value;
+      const cs = u.mode === 'existing' ? sgUniMatches(u, 'open') : u.mode === 'late' ? sgUniMatches(u, 'late') : [];
+      u.target = cs.length ? cs[0].ib.id : '';
+    } else if (k === 'target') u.target = t.value;
+    render(); sgRestoreScroll(y);
+  } else if (t.matches('[data-unicheck]')) {
+    u[t.dataset.unicheck] = !!t.checked;
+    const y = sgDrawerScroll(); render(); sgRestoreScroll(y);
+  }
+});
+function sgDrawerScroll() {
+  const box = document.getElementById('unifiedInbound');
+  const out = [];
+  for (let el = box; el; el = el.parentElement) if (el.scrollTop) out.push([el.id || el.className, el.scrollTop]);
+  return out;
+}
+function sgRestoreScroll(list) {
+  const box = document.getElementById('unifiedInbound');
+  for (let el = box; el; el = el.parentElement) {
+    const hit = list.find(x => x[0] === (el.id || el.className));
+    if (hit) el.scrollTop = hit[1];
+  }
+}
+
+
+function sgLegacyPlanSummary(P, f) {
+  const has = f.qtyMap && f.qtyMap.actual >= 0;
+  const plan = P.reduce((a, r) => a + Number(r.qty || 0), 0);
+  const got = P.filter(r => Number(r.actual) > 0);
+  const act = got.reduce((a, r) => a + Number(r.actual), 0);
+  const diff = P.filter(r => r.actual != null && Number(r.actual) !== Number(r.qty || 0));
+  const blank = P.filter(r => r.actual == null);
+  return '<div class="ibsum-grid ibmap-field"><div><span>전체 상품</span><b>' + P.length + '종</b></div><div><span>입고 예정</span><b>' + fmt(plan) + '개</b></div><div><span>' + (has ? '실입고 ' + got.length + '종' : '실입고') + '</span><b>' + (has ? fmt(act) + '개' : '아직 없음') + '</b></div></div>' +
+    (has && (diff.length || blank.length) ? '<div class="ibnotice check"><p>예정과 실입고가 다른 상품 ' + diff.length + '종 · 실입고 빈칸 ' + blank.length + '종</p><p>빈칸은 재고에 더하지 않고 미입고로 표시합니다.</p></div>' : '');
+}
+document.addEventListener('change', e => {
+  if (e.target && e.target.id === 'ibLegacyDup') {
+    const b = document.querySelector('[data-iblegacydup]');
+    if (b) b.disabled = !e.target.checked;
+  }
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-iblegacydup]');
+  if (b) {
+    const c = document.getElementById('ibLegacyDup');
+    if (!c || !c.checked) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }
+}, true);
+
+
+let sgPopupBusy = false;
+async function popApplyRows(rows, src, ambRows, sourceRows) {
+  if (sgPopupBusy) return;
+  sgPopupBusy = true;
+  try {
+    let current = (rows || []).slice();
+    const original = current.slice();
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const missing = current.filter(r => r.qtyMissing).length;
+      const neg = current.filter(r => Number(r.qty) < 0).length;
+      const zero = current.filter(r => !r.qtyMissing && Number(r.qty) === 0).length;
+      const warns = [];
+      if (missing) warns.push('수량이 비어 있거나 숫자가 아닌 ' + missing + '줄: 기존 수량을 유지합니다. 새 상품은 수량을 비워 둡니다.');
+      if (neg) warns.push('마이너스 수량 ' + neg + '줄이 있습니다. 입력한 수량으로 상품 목록에 표시합니다.');
+      if (zero) warns.push('수량 0인 ' + zero + '줄이 있습니다.');
+      if (current.some(r => r._qtyInferred)) warns.push('열 이름이 애매해 숫자를 보고 수량 열을 골랐습니다. 맞는지 확인해 주세요.');
+      if (ambRows && ambRows.length) warns.push('그림이 겹친 ' + ambRows.length + '줄은 그림을 넣지 않습니다.');
+      const docs = popupDocs();
+      const preview = current.map(r => {
+        const doc = docs.find(p => p.name === (r.pop || '이름 없는 팝업'));
+        const items = doc ? doc.items || [] : [];
+        const it = (r.bc && items.find(x => String(x.barcode || x.bc || '') === String(r.bc))) || items.find(x => x.name === r.name) || null;
+        return { name: r.name, sub: [r.pop, r.kind === '특전' ? '특전 · 0원' : '', r.bc].filter(Boolean).join(' · '),
+          before: it ? (popHasNum(it.qty) ? Number(it.qty) : '—') : '새 상품',
+          after: r.qtyMissing ? (it && popHasNum(it.qty) ? Number(it.qty) : '—') : Number(r.qty || 0) };
+      });
+      const catalogOnly = current.length > 0 && current.every(r => r._qtyCol === -1);
+      const allZero = !current.some(r => !r.qtyMissing && Number(r.qty) !== 0);
+      let block = '';
+      if (!current.length) block = '상품을 찾지 못했습니다. 상품명이 있는 파일을 올려 주세요.';
+      else if (allZero && !catalogOnly) block = '반영할 수량이 없습니다. 수량 열을 확인하거나 다른 파일을 올려 주세요.';
+      if (catalogOnly) warns.push('수량 열이 없어 상품 이름과 정보만 등록합니다.');
+      const file = sgFile(src);
+      loadUpBatches();
+      const duplicates = (S.upBatches || []).filter(b => b.menu === '팝업 상품 리스트' && b.status !== 'reverted' &&
+        ((file && b.file === src) || (b.popupSig && b.popupSig === sgSignature(current.map(r => ({ ident: (r.pop || '') + '|' + (r.bc || r.name), qty: r.qty }))))))
+        .map(b => ({ file: b.file, at: b.at }));
+      const selected = current.length && current[0]._qtyCol != null ? current[0]._qtyCol : -1;
+      const res = await sgDialog({
+        title: '팝업 상품 목록 확인', src, effect: '팝업 상품 목록의 수량을 이 파일의 수량으로 바꿉니다',
+        desc: '매장 재고는 바뀌지 않습니다.', effectKind: 'shelf',
+        stats: [['상품', current.length + '줄'], ['합계 수량', fmt(current.reduce((a, r) => a + Number(r.qty || 0), 0)) + '개'], ['팝업', new Set(current.map(r => r.pop)).size + '개']],
+        rows: preview, warns, dup: duplicates, block,
+        extra: sourceRows ? sgColumnHtml(sourceRows, selected, '상품 목록 수량으로 읽은 열') : '',
+        ok: '상품 목록 반영하기'
+      });
+      if (res && res.column != null && sourceRows) {
+        const parsed = popRowsFromTable(sourceRows, res.column);
+        const byLine = new Map(original.map(r => [r.excelRow, r]));
+        current = (parsed.rows || []).map(r => {
+          const o = byLine.get(r.excelRow);
+          return { ...r, pop: r.pop || (o && o.pop) || '', image: r.image || (o && o.image) || '', ...(o && o.embedded ? { embedded: true } : {}) };
+        });
+        continue;
+      }
+      if (res !== true) return;
+      const sig = sgSignature(current.map(r => ({ ident: (r.pop || '') + '|' + (r.bc || r.name), qty: r.qty })));
+      await popApplyRowsRaw(current.map(r => { const c = { ...r }; delete c._qtyCol; delete c._qtyInferred; return c; }), src, ambRows);
+      loadUpBatches();
+      const last = (S.upBatches || []).find(b => b.menu === '팝업 상품 리스트');
+      if (last) { last.popupSig = sig; persistUpBatches(); }
+      return;
+    }
+  } finally { sgPopupBusy = false; }
+}
+
+function sgPosColumnHtml(pv, ci = 0) {
+  const c = pv.columns[ci];
+  const cols = c.labels.map((h, i) => ({ h, i })).filter(x => {
+    if (x.i === c.selected) return true;
+    if (/금액|가격|단가|판매가|날짜|기간|번호|바코드|상품명|카테고리/.test(x.h)) return false;
+    const vals = pv.days.flatMap(d => d.L || []).filter(l => l._sheet === ci).slice(0, 80).map(l => (l._row || [])[x.i]).filter(v => v != null && String(v).trim() !== '');
+    return vals.length && vals.filter(v => posNumber(v) != null).length / vals.length >= .7;
+  });
+  return '<section class="ibmap sg-inline"><div class="ibmap-field"><label for="posQtyCol' + ci + '">판매 수량으로 읽은 열' + (pv.columns.length > 1 ? ' · ' + (ci + 1) + '번째 파일' : '') + '</label><select class="inp" id="posQtyCol' + ci + '" data-posqty="' + ci + '">' +
+    (c.selected < 0 ? '<option value="-1" selected>열을 골라 주세요</option>' : '') +
+    cols.map(x => '<option value="' + x.i + '"' + (x.i === c.selected ? ' selected' : '') + '>' + esc(x.h || ((x.i + 1) + '번째 열')) + '</option>').join('') +
+    '</select></div></section>';
+}
+document.addEventListener('change', e => {
+  const t = e.target, pv = S.ui.posPreview;
+  if (!t || !pv || !t.matches) return;
+  if (t.matches('[data-posqty]')) {
+    const ci = Number(t.dataset.posqty), c = Number(t.value);
+    pv.columns[ci].selected = c;
+    for (const d of pv.days) {
+      for (const x of d.L || []) if (x._sheet === ci) { const q = posNumber((x._row || [])[c]); x.q = q == null ? 0 : q; x.missing = q == null; }
+      d.q = (d.L || []).reduce((a, x) => a + x.q, 0);
+    }
+    posRecalc(pv); render();
+  } else if (t.id === 'posCreateNew') {
+    pv.createNew = !!t.checked;
+  }
+});
+
+let sgPosChecking = false;
+async function savePos() {
+  const pv = S.ui.posPreview;
+  if (!pv || pv.err || pv.saving || sgPosChecking) return;
+  sgPosChecking = true;
+  try {
+    posRecalc(pv);
+    const all = pv.days.flatMap(d => d.L || []);
+    if (!pv.days.some(d => Number(d.s) !== 0 || Number(d.p) !== 0) && !all.some(x => Number(x.q) !== 0)) {
+      await sgDialog({ title: '토스포스 저장 확인', block: '매출과 판매 수량이 모두 없거나 0입니다. 수량 열을 확인하거나 다른 파일을 올려 주세요.' });
+      return;
+    }
+    const pending = new Set(pv.newDays || []);
+    const changes = new Map();
+    if (pv.deduct) {
+      for (const m of pv.match) if (pending.has(m.date)) changes.set(m.pid, (changes.get(m.pid) || 0) - Number(m.q || 0));
+      if (pv.createNew) {
+        const names = new Set(pv.unmatched.map(u => u.name));
+        for (const d of pv.days) if (pending.has(d.date)) for (const x of d.L || []) if (names.has(x.name)) {
+          const k = 'new:' + x.name;
+          changes.set(k, (changes.get(k) || 0) - Number(x.q || 0));
+        }
+      }
+    }
+    const warns = [...(pv.readNotes || [])];
+    const missing = all.filter(x => x.missing).length;
+    const returns = all.filter(x => Number(x.q) < 0).length;
+    if (missing) warns.push('판매 수량이 비어 있거나 숫자가 아닌 ' + missing + '줄은 재고에서 빼지 않습니다.');
+    if (returns) warns.push('반품으로 보이는 마이너스 판매 ' + returns + '줄은 그만큼 재고에 더합니다.');
+    const rows = [...changes].filter(([, d]) => d !== 0).map(([pid, d]) => {
+      const isNew = pid.startsWith('new:');
+      const before = isNew ? 0 : stockOf(pv.store, pid);
+      return { name: isNew ? pid.slice(4) : (S.P[pid] || {}).name || pid, sub: (isNew ? '새 상품 · ' : '') + (d < 0 ? fmt(-d) + '개 빼기' : fmt(d) + '개 더하기'), before, after: before + d };
+    });
+    const negative = rows.filter(r => r.after < 0).length;
+    if (negative) warns.push('재고가 마이너스가 되는 상품 ' + negative + '종입니다.');
+    if (pv.unmatched.length && !pv.createNew) warns.push('찾지 못한 상품 ' + pv.unmatched.length + '종은 재고에서 빼지 않습니다.');
+    const existing = pv.days.filter(d => d.exists);
+    if (existing.length) warns.push('이미 올린 날짜 ' + existing.length + '일은 매출을 이 파일의 내용으로 바꿉니다. 이미 차감한 재고는 다시 빼지 않습니다.');
+    const sold = [...changes.values()].reduce((a, d) => a + (d < 0 ? -d : 0), 0);
+    const ok = await sgDialog({
+      title: '토스포스 저장 확인', src: pv.file || '',
+      effectKind: pv.deduct && rows.length ? 'sub' : 'shelf',
+      effect: pv.deduct && rows.length ? storeName(pv.store) + ' 재고에서 판매 수량 ' + fmt(sold) + '개를 뺍니다' : '매출을 저장합니다. 재고는 바뀌지 않습니다.',
+      desc: existing.length ? '기존 날짜의 매출은 이 파일의 내용으로 바꿉니다.' : '',
+      stats: [['날짜', pv.days.length + '일'], ['매출', fmt(pv.days.reduce((a, d) => a + Number(d.s || 0), 0)) + '원'], ['재고 변경 상품', rows.length + '종']],
+      rows, warns,
+      ok: pv.deduct && rows.length ? '매출 저장 · 재고에서 빼기' : '매출만 저장'
+    });
+    if (ok !== true) return;
+    const created = pv.createdEffects || [];
+    if (pv.deduct && pv.createNew) {
+      for (const u of pv.unmatched.slice()) {
+        const sale = all.find(x => x.name === u.name) || {};
+        const g = ensureProduct({ name: u.name, ip: sale.ip && sale.ip !== '미분류' ? sale.ip : '' });
+        pv.links[u.name] = g.prod.id;
+        if (g.created) created.push({ type: 'product', key: 'p:' + g.prod.id, pid: g.prod.id, op: 'add', store: pv.store, label: g.prod.name, file: pv.file || '' });
+      }
+      posRecalc(pv);
+    }
+    pv.negOk = true;
+    pv.createdEffects = created;
+    await savePosRaw();
+  } finally { sgPosChecking = false; }
+}
+
+window.SMGApp = { isPlanQtyAlias, isActualQtyAlias, qtyCandidateColumns, unknownQtyColumn, orderInferredPair, FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, rememberLocalMoves, lastPosSaleDate, posMoveId, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave, handleHqScan, openHqScan, pendingBarcodeList, confirmBarcode, undoBarcode };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;
   try { S.staff = JSON.parse(e.newValue || '[]'); } catch (err) { return; }

@@ -35,7 +35,7 @@
     { role: 'wh', re: /^창고$|창고수량|창고재고/ },
     { role: 'shelf', re: /매대|하부장/ },
     { role: 'qty', re: /수량|개수|갯수|^qty$|^ea$|받은/ },
-    { role: 'ip', re: /^ip$|작품|브랜드/ }
+    { role: 'ip', re: /^ip$|작품|브랜드|^팝업명$/ }
   ];
 
   const $ = (s, el) => (el || document).querySelector(s);
@@ -241,6 +241,18 @@
     (row || []).forEach((cell, i) => {
       const h = normHead(cell);
       if (!h) return;
+      if (/^(dp|dp수량)$/.test(h)) return;
+      if (/^(실제입고|실제입고수량|실제입고한수량|도착|도착수량|입고완료수량|받은수량|수령수량|actualqty|receivedqty)$/.test(h) || /^(실입고|실제입고)dp포함$/.test(h)) {
+        if (map.in == null) map.in = i; return;
+      }
+      if (/^(총|전체)?(입고예정|예정입고)(수량|수|개수|dp포함|dp)*$/.test(h)
+          || /^(예정|예정수량|수량|입고|입고수량)?(dp포함)$/.test(h)
+          || /^dp포함(수량|입고수량|입고예정)?$/.test(h)
+          || /^(예정|예정dp|예정수량dp|예정수량dp포함)$/.test(h)) {
+        if (/상품명|바코드/.test(h)) return;
+        if (map.qty == null) map.qty = i;
+        return;
+      }
       for (const r of ROLES) {
         if (r.re.test(h) && map[r.role] == null) { map[r.role] = i; break; }
       }
@@ -295,6 +307,29 @@
     const list = rows || [];
     const header = findHeader(list);
     const map = Object.assign({}, header ? header.map : guessMap(list.filter(r => (r || []).some(c => String(c || '').trim()))));
+    let inferredQty = false;
+    if (header && !(pick && pick.qty != null) && (map.bc != null || map.name != null) && qtyIndex(map, mode) < 0 && !(mode === 'onhand' && map.wh != null && map.shelf != null)) {
+      const used = new Set(Object.values(map));
+      const body = list.slice(header.i + 1).filter(r => (r || []).some(c => String(c ?? '').trim()) && !(r || []).some(c => /^(합계|총계|소계|total)$/i.test(String(c ?? '').trim())));
+      const width = body.reduce((m, r) => Math.max(m, (r || []).length), header.labels.length);
+      const cs = [];
+      for (let c = 0; c < width; c++) {
+
+        if (used.has(c)) continue;
+        const h = normHead(header.labels[c] || '');
+        if (/^(no|번호|순번|dp|dp수량)$/.test(h) || /바코드|코드|상품명|날짜|시작|종료|판매가|가격|단가|금액|제한|비고|메모|전화|주소|담당|차이|재고/.test(h)) continue;
+        const vs = body.map(r => cell(r, c)).filter(Boolean);
+        const nums = vs.map(v => v.replace(/,/g, '').replace(/개$/, ''));
+        if (!vs.length || nums.filter(v => /^\d+(\.\d+)?$/.test(v) && Number(v) < 1000000).length / vs.length < .7) continue;
+        const ns = nums.map(Number);
+        if (ns.length >= 3 && ns[0] <= 1 && ns.every((v, k) => k === 0 || v === ns[k - 1] + 1)) continue;
+        cs.push(c);
+      }
+      if (cs.length) {
+        map.qty = cs.length >= 2 && mode === 'in' ? cs[1] : cs[0];
+        inferredQty = true;
+      }
+    }
     if (pick) {
       if (pick.bc != null) map.bc = pick.bc;
       if (pick.name != null) map.name = pick.name;
@@ -304,6 +339,7 @@
     const useBins = mode === 'onhand' && map.wh != null && map.shelf != null && !(pick && pick.qty != null);
     const items = [];
     const readWarns = [];
+    if (inferredQty) readWarns.push('열 이름이 달라 들어 있는 숫자를 보고 ' + (header.labels[map.qty] || (map.qty + 1) + '번째 열') + ' 열을 수량으로 읽었어요. 확인해 주세요.');
     list.forEach((row, i) => {
       if (header && i === header.i) return;
       if (!(row || []).some(c => String(c || '').trim())) return;
@@ -313,7 +349,7 @@
       const opt = cell(row, map.opt);
       const memo = cell(row, map.memo);
       const ip = cell(row, map.ip) || guessIp(name);
-      if (/^(합계|총계|소계|total)$/i.test(name)) return;
+      if ((row || []).some(c => /^(합계|총계|소계|총합|total)(\s*\(.*\)|\s*)/i.test(String(c ?? '').trim()) && /^(합계|총계|소계|총합|total)(\s*\([^)]*\))?\s*$/i.test(String(c ?? '').trim()))) return;
       const q = useBins ? { n: 0 } : parseQty(cell(row, qCol));
       let whN = null, shN = null;
       if (useBins) {
@@ -374,6 +410,9 @@
       }
       if (!hits.length && n.length >= 2) hits = allProducts().filter(x => fold(x.name).includes(n) || n.includes(fold(x.name)));
     }
+    if (item.bc) {
+      hits = hits.filter(x => !x.barcode && fold(x.name) === fold(item.name));
+    }
     if (hits.length === 1) {
       if (!item.bc) warns.push('바코드가 없어 상품 이름으로 찾았어요');
       return { p: hits[0], warns, create: false };
@@ -403,6 +442,10 @@
     return byId[prod.id] || prod;
   }
   function effectOf(item, mode) {
+    if (item.blank || item.bad || (mode !== 'onhand' && Number(item.qty) <= 0)) {
+      return { line: item.line, pid: '', name: item.name || item.bc || '이름 없음', qty: 0, dWh: 0, dCab: 0, created: false,
+        warn: item.blank ? '수량이 비어 있어 재고를 바꾸지 않았어요' : item.bad ? '수량을 숫자로 읽지 못해 재고를 바꾸지 않았어요' : Number(item.qty) < 0 ? '마이너스 수량은 반영하지 않았어요' : '수량이 0이라 재고를 바꾸지 않았어요', reverted: true, skipped: true, snap: null };
+    }
     const match = findMatch(item);
     let created = false;
     let p = match.p;
@@ -862,11 +905,12 @@
     state.qty = String(Math.max(0, parseInt(state.scanQty, 10) || 0));
     doMove();
   }
-  function applyInScan() {
+  async function applyInScan() {
     const rows = state.inScan || [];
     if (!rows.length) { toast('찍은 입고가 없어요'); return; }
-    const items = rows.map((r, i) => ({ line: i + 1, bc: r.bc, name: r.name, qty: r.qty, blank: false, bad: false }));
+    const items = rows.map((r, i) => ({ line: i + 1, bc: r.bc, name: r.name, qty: r.qty, blank: r.qty == null || r.qty === '', bad: false }));
     const up = { id: nid(), file: '바코드 입고', at: new Date().toISOString(), by: who(), mode: 'in', status: 'saved', rows: [], grid: null, labels: [], sheet: '', readWarns: [], note: '' };
+    if (!await staffPreview(up, { items, readWarns: [], headerMap: {} }, false)) return;
     const applied = applyItems(up, items);
     uploads.unshift(up);
     state.inScan = [];
@@ -1010,6 +1054,183 @@
     render();
   }
 
+  let staffPreviewOpen = false;
+  const staffModeText = {
+    in: ['창고 재고에 더합니다', '입고 · 재고에 더하기'],
+    onhand: ['실재고를 이 수량으로 바꿉니다', '실재고 · 이 수량으로 바꾸기'],
+    w2s: ['창고에서 빼고 매대에 더합니다', '매대로 옮기기'],
+    s2w: ['매대에서 빼고 창고에 더합니다', '창고로 되돌리기']
+  };
+  function staffDialog(o) {
+    return new Promise(resolve => {
+      if (!document.getElementById('staffGuardCss')) {
+        const st = document.createElement('style');
+        st.id = 'staffGuardCss';
+        st.textContent = '#staffGuard{position:fixed;inset:0;z-index:10000;background:rgba(10,12,16,.52);display:flex;align-items:center;justify-content:center;padding:.6rem;box-sizing:border-box;--sg-bg:#fff;--sg-sub:#f5f5f6;--sg-ink:#171719;--sg-line:#d8d8dd;--sg-muted:#5c5c65}' +
+          ':root[data-theme=dark] #staffGuard{--sg-bg:#1c1c20;--sg-sub:#28282e;--sg-ink:#f4f4f5;--sg-line:#4a4a53;--sg-muted:#c0c0c8}' +
+          '#staffGuard .sgp{background:var(--sg-bg);color:var(--sg-ink);width:100%;max-width:44rem;max-height:94dvh;display:flex;flex-direction:column;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.25)}' +
+          '#staffGuard h2{font-size:1.15rem;margin:0;padding:1rem;border-bottom:1px solid var(--sg-line)}' +
+          '#staffGuard .sgb{padding:1rem;overflow:auto;font-size:.9rem;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}' +
+          '#staffGuard .sgn{padding:.8rem 1rem;margin:0 0 .75rem;border-radius:9px;background:var(--sg-sub);border:1px solid var(--sg-line)}' +
+          '#staffGuard .sgn ul{margin:.3rem 0 0;padding-left:1.2rem}#staffGuard p{margin:.35rem 0}' +
+          '#staffGuard label{display:flex;flex-direction:column;gap:.4rem;margin:.75rem 0;font-weight:600}' +
+          '#staffGuard select{width:100%;min-height:2.8rem;border:1px solid var(--sg-line);border-radius:8px;padding:.4rem;background:var(--sg-bg);color:var(--sg-ink);font:inherit}' +
+          '#staffGuard .sgr{display:grid;grid-template-columns:minmax(0,1fr) 3.8em 3.8em;gap:.5rem;align-items:center;padding:.65rem .25rem;border-bottom:1px solid var(--sg-line)}' +
+          '#staffGuard .sgr b{text-align:center;font-variant-numeric:tabular-nums}#staffGuard .sgh{background:var(--sg-sub);font-weight:700}#staffGuard .sgh span:not(:first-child){text-align:center}' +
+          '#staffGuard small{display:block;color:var(--sg-muted);font-size:.78rem}' +
+          '#staffGuard .check{flex-direction:row;align-items:center;gap:.6rem;min-height:2.8rem}#staffGuard .check input{width:1.2rem;height:1.2rem;flex:none}' +
+          '#staffGuard .sgf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;padding:.8rem 1rem;border-top:1px solid var(--sg-line)}' +
+          '#staffGuard .sgf.one{grid-template-columns:1fr}#staffGuard button{width:100%;min-height:3rem;height:auto;border:1px solid #3571a5;border-radius:8px;background:var(--sg-bg);color:var(--sg-ink);font:inherit;font-weight:700;padding:.5rem;white-space:normal;display:flex;align-items:center;justify-content:center;text-align:center;cursor:pointer}' +
+          '#staffGuard button.go{background:#19776a;border-color:#19776a;color:#fff}#staffGuard button:disabled{opacity:.45;cursor:not-allowed}';
+        document.head.appendChild(st);
+      }
+      const root = document.createElement('div');
+      root.id = 'staffGuard';
+      root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true');
+      const prev = document.activeElement;
+      document.body.appendChild(root);
+      let dupOk = false, colOk = !o.ambiguous;
+      const close = v => {
+        root.remove(); document.removeEventListener('keydown', key, true);
+        if (prev && prev.isConnected) try { prev.focus({ preventScroll: true }); } catch (e) {}
+        resolve(v);
+      };
+      const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); } };
+      document.addEventListener('keydown', key, true);
+      function draw() {
+        const d = o.compute ? o.compute() : o;
+        const rows = d.rows || [];
+        root.innerHTML = '<div class="sgp"><h2>' + esc(d.title || '재고 변경 확인') + '</h2><div class="sgb">' +
+          (d.file ? '<p>' + esc(d.file) + '</p>' : '') +
+          '<div class="sgn"><b>' + esc(d.block ? '반영하지 않았습니다' : d.effect || '') + '</b>' + (d.block ? '<p>' + esc(d.block) + '</p>' : d.desc ? '<p>' + esc(d.desc) + '</p>' : '') + '</div>' +
+          (d.columns ? '<label>수량으로 읽은 열<select data-staffcol>' + d.columns.map(c => '<option value="' + c.i + '"' + (c.i === d.col ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('') + '</select></label>' : '') +
+          (o.ambiguous && !d.block ? '<label class="check"><input type="checkbox" data-staffcheck="col"' + (colOk ? ' checked' : '') + '><span>선택한 수량 열이 맞습니다.</span></label>' : '') +
+          (d.duplicate && !d.block ? '<div class="sgn" id="staffDuplicate"><b>이미 반영한 파일입니다</b><p>같은 파일을 다시 반영하면 재고가 한 번 더 바뀔 수 있습니다.</p><label class="check"><input type="checkbox" data-staffcheck="dup"' + (dupOk ? ' checked' : '') + '><span>중복을 확인했습니다. 한 번 더 반영합니다.</span></label></div>' : '') +
+          ((d.warns || []).length ? '<div class="sgn"><b>확인이 필요한 내용</b><ul>' + d.warns.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +
+          (rows.length ? '<div class="sgr sgh"><span>상품</span><span>현재</span><span>반영 후</span></div>' + rows.slice(0, 200).map(r => '<div class="sgr"><span>' + esc(r.name) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span><b>' + esc(r.before) + '</b><b>' + esc(r.after) + '</b></div>').join('') : '') +
+          (rows.length > 200 ? '<p>앞의 200줄만 표시합니다. 전체 ' + rows.length + '줄이 반영됩니다.</p>' : '') +
+          '</div><div class="sgf' + (d.block ? ' one' : '') + '"><button type="button" data-staffcancel>' + (d.block ? '돌아가기' : '취소') + '</button>' +
+          (d.block ? '' : '<button type="button" class="go" data-staffok' + ((d.duplicate && !dupOk) || !colOk ? ' disabled' : '') + '>' + esc(d.ok || '확인 후 반영') + '</button>') + '</div>';
+      }
+      root.addEventListener('click', e => {
+        e.stopPropagation();
+        if (e.target.closest('[data-staffcancel]')) close(false);
+        else if (e.target.closest('[data-staffok]') && !e.target.closest('[data-staffok]').disabled) close(true);
+      });
+      root.addEventListener('change', e => {
+        if (e.target.matches('[data-staffcol]') && o.onColumn) { o.onColumn(Number(e.target.value)); dupOk = false; colOk = !o.ambiguous; draw(); }
+        if (e.target.matches('[data-staffcheck]')) {
+          if (e.target.dataset.staffcheck === 'dup') dupOk = e.target.checked; else colOk = e.target.checked;
+          const d = o.compute ? o.compute() : o;
+          const ok = root.querySelector('[data-staffok]');
+          if (ok) ok.disabled = !!d.block || !!(d.duplicate && !dupOk) || !colOk;
+        }
+      });
+      draw();
+      const first = root.querySelector('[data-staffcancel]'); if (first) first.focus({ preventScroll: true });
+    });
+  }
+  function staffSig(items) {
+    const text = JSON.stringify((items || []).map(x => [String(x.bc || x.name || ''), Number(x.qty) || 0, !!x.blank]));
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  }
+  function staffSkipped(item, mode) {
+    return !!item.blank || !!item.bad || (mode !== 'onhand' && Number(item.qty) <= 0);
+  }
+  function staffData(up, parsed, recheck) {
+    const mode = up.mode, items = parsed.items || [];
+    const valid = items.filter(x => !staffSkipped(x, mode));
+    const blank = items.filter(x => x.blank || x.bad).length;
+    const neg = items.filter(x => !x.blank && !x.bad && Number(x.qty) < 0).length;
+    const zero = items.filter(x => !x.blank && !x.bad && Number(x.qty) === 0).length;
+    const warns = (parsed.readWarns || []).slice();
+    if (blank) warns.push('수량이 비었거나 숫자가 아닌 ' + blank + '줄은 반영하지 않습니다.');
+    if (neg) warns.push('마이너스 수량 ' + neg + '줄: ' + (mode === 'onhand' ? '마이너스 수량으로 바꿉니다.' : '반영하지 않습니다.'));
+    if (zero) warns.push('수량 0인 ' + zero + '줄: ' + (mode === 'onhand' ? '재고를 0개로 바꿉니다.' : '재고를 바꾸지 않습니다.'));
+    const balances = new Map();
+    let short = 0;
+    const rows = items.map(x => {
+      const m = findMatch(x), p = m.p;
+      const k = p ? 'p:' + p.id : 'n:' + (x.bc || x.name);
+      let b = balances.get(k);
+      if (!b) { b = p ? { w: wh(p.id), s: shelf(p.id) } : { w: 0, s: 0 }; balances.set(k, b); }
+      const before = { ...b }, q = Number(x.qty) || 0;
+      if (!staffSkipped(x, mode)) {
+        if (x.bins) { b.w = x.wh; b.s = x.shelf; }
+        else if (mode === 'onhand') b.w = q - b.s;
+        else if (mode === 'in') b.w += q;
+        else if (mode === 'w2s') { b.w -= q; b.s += q; }
+        else if (mode === 's2w') { b.w += q; b.s -= q; }
+      }
+      if (b.w < 0 || b.s < 0) short++;
+      const moving = mode === 'w2s' || mode === 's2w';
+      return { name: x.name || (p && p.name) || x.bc || '이름 없음',
+        sub: [p ? '' : '새 상품', staffSkipped(x, mode) ? '반영 안 함' : (mode === 'onhand' ? '입력 ' : '수량 ') + q.toLocaleString('ko-KR') + '개', moving ? '매대 ' + before.s + ' → ' + b.s : ''].filter(Boolean).join(' · '),
+        before: (moving ? before.w : before.w + before.s).toLocaleString('ko-KR'),
+        after: (moving ? b.w : b.w + b.s).toLocaleString('ko-KR') };
+    });
+    if (short) warns.push('창고나 매대 수량이 마이너스가 되는 ' + short + '줄이 있습니다.');
+    const total = valid.reduce((a, x) => a + Number(x.qty || 0), 0);
+    let block = '';
+    if (!items.length) block = '파일에서 상품을 찾지 못했습니다. 상품과 수량이 있는 파일을 올려 주세요.';
+    else if (!valid.length || (mode !== 'onhand' && !(total > 0))) block = mode === 'in' ? '실입고 수량이 없습니다. 실입고 파일을 올리거나 수량을 적어 주세요' : '반영할 수량이 없습니다. 수량 열을 확인해 주세요.';
+    else if (mode === 'onhand' && up.file !== '직접 입력' && valid.every(x => x.bins ? !Number(x.wh || 0) && !Number(x.shelf || 0) : !Number(x.qty || 0))) block = '실재고 수량이 모두 0이거나 비어 있어 재고를 바꾸지 않았습니다. 수량 열을 확인해 주세요.';
+    else if (up.planOnly) block = '입고 예정 수량만 있는 파일입니다. 실제 들어온 수량이 적힌 열을 고르거나 실입고 파일을 올려 주세요.';
+    const map = parsed.headerMap || {};
+    const q = qtyIndex(map, mode);
+    let columns = null;
+    if (up.grid && up.file !== '직접 입력') {
+      const h = findHeader(up.grid);
+      const width = up.grid.slice(0, 80).reduce((n, r) => Math.max(n, (r || []).length), 0);
+      columns = [{ i: -1, label: '수량 열을 골라 주세요' }];
+      for (let c = 0; c < width; c++) {
+        const label = String((parsed.labels || [])[c] || '');
+        if (c === map.bc || c === map.name) continue;
+        if (/전화|주소|담당|개인정보/.test(label)) continue;
+        const vals = up.grid.slice(h ? h.i + 1 : 0, (h ? h.i + 1 : 0) + 80).map(r => cell(r, c)).filter(Boolean);
+        if (c === q || (vals.length && vals.filter(v => /^-?[\d,]+(\.\d+)?개?$/.test(v)).length / vals.length >= .5 && !/바코드|판매가|가격/.test(label)))
+          columns.push({ i: c, label: (c + 1) + '번째 열' + (label ? ' · ' + label : '') });
+      }
+    }
+    const sig = staffSig(items);
+    const isFile = !['직접 입력', '바코드 입고'].includes(up.file);
+    const duplicate = isFile && !recheck && uploads.some(u => u.status !== 'undone' && u.mode === mode && (u.file === up.file || (u.sig && u.sig === sig)));
+    up.sig = sig;
+    const moving = mode === 'w2s' || mode === 's2w';
+    const text = staffModeText[mode] || ['재고를 바꿉니다', '확인 후 반영'];
+    return { title: recheck ? '다시 읽기 확인' : '재고 변경 확인', file: up.file, block, effect: text[0], ok: text[1],
+      desc: '전체 ' + items.length + '줄 · 반영 ' + valid.length + '줄 · ' + (mode === 'onhand' ? '입력 수량 ' : '합계 ') + total.toLocaleString('ko-KR') + '개' + (moving ? ' · 아래 현재/반영 후는 창고 수량입니다.' : ''),
+      rows, warns, duplicate, columns, col: q };
+  }
+  async function staffPreview(up, initial, recheck) {
+    if (staffPreviewOpen) return null;
+    staffPreviewOpen = true;
+    let parsed = initial, pick = null;
+    const h = up.grid ? findHeader(up.grid) : null;
+    const markPlan = () => {
+      const q = qtyIndex(parsed.headerMap || {}, up.mode);
+      const label = h && q >= 0 ? normHead(h.labels[q]) : '';
+      up.planOnly = up.mode === 'in' && /예정/.test(label) && !up.selectedActual;
+    };
+    markPlan();
+    try {
+      const ok = await staffDialog({
+        ambiguous: (parsed.readWarns || []).some(w => /열 이름이 달라|머리글이 없어/.test(w)),
+        compute: () => staffData(up, parsed, recheck),
+        onColumn: c => {
+          pick = Object.assign({}, up.id && state.cols && state.cols[up.id] || {}, { qty: c });
+          if (c < 0) { parsed = { ...initial, items: (initial.items || []).map(x => ({ ...x, qty: 0, blank: true })), readWarns: [] }; parsed.headerMap = Object.assign({}, initial.headerMap, { qty: null, in: null, on: null, pull: null, back: null }); }
+          else parsed = parseTable(up.grid, up.mode, pick);
+          up.selectedActual = c >= 0;
+          markPlan();
+        }
+      });
+      return ok ? parsed : null;
+    } finally { staffPreviewOpen = false; }
+  }
+
   async function handleFile(file, mode) {
     if (!file) return;
     const up = {
@@ -1020,14 +1241,16 @@
       const book = await SMGXlsx.read(file);
       const sh = pickSheet(book.sheets, mode);
       up.sheet = sh.name || '';
-      up.grid = (sh.rows || []).slice(0, 400);
+      up.grid = sh.rows || [];
       const parsed = parseTable(up.grid, mode, null);
-      up.labels = parsed.labels || [];
-      up.readWarns = parsed.readWarns || [];
-      const applied = applyItems(up, parsed.items);
+      const chosen = await staffPreview(up, parsed, false);
+      if (!chosen) return;
+      up.labels = chosen.labels || [];
+      up.readWarns = chosen.readWarns || [];
+      const applied = applyItems(up, chosen.items);
       uploads.unshift(up);
       await finish(applied.moves, applied.saves, []);
-      toast(up.rows.length ? '저장했어요.' : '읽을 줄이 없어요. 막지 않고 기록만 남겼어요.');
+      toast('저장했어요.');
     } catch (e) {
       up.note = (e && e.message) || '파일을 열지 못했어요. xlsx 또는 csv로 올려 주세요.';
       uploads.unshift(up);
@@ -1036,7 +1259,7 @@
       toast(up.note);
     }
   }
-  function manualIn() {
+  async function manualIn() {
     const bc = $('#manBc').value.trim();
     const name = $('#manName').value.trim();
     const qtyRaw = $('#manQty').value.trim();
@@ -1045,30 +1268,63 @@
     const grid = [['바코드', '상품명', '실입고 수량', '비고'], [bc, name, qtyRaw, memo]];
     const up = { id: nid(), file: '직접 입력', at: new Date().toISOString(), by: who(), mode: 'in', status: 'saved', rows: [], grid, labels: grid[0], sheet: '직접', readWarns: [], note: '' };
     const parsed = parseTable(grid, 'in', null);
-    up.readWarns = parsed.readWarns || [];
-    const applied = applyItems(up, parsed.items);
+    const chosen = await staffPreview(up, parsed, false);
+    if (!chosen) return;
+    up.readWarns = chosen.readWarns || [];
+    const applied = applyItems(up, chosen.items);
     uploads.unshift(up);
-    $('#manBc').value = $('#manName').value = $('#manQty').value = $('#manMemo').value = '';
+    if ($('#manBc')) $('#manBc').value = '';
+    if ($('#manName')) $('#manName').value = '';
+    if ($('#manQty')) $('#manQty').value = '';
+    if ($('#manMemo')) $('#manMemo').value = '';
     finish(applied.moves, applied.saves, []);
     toast('창고에 올렸어요.');
   }
-  function doMove() {
+  async function doMove() {
     const p = state.sel && byId[state.sel];
     if (!p) { toast('상품을 먼저 골라 주세요'); return; }
     const q = parseInt(state.qty, 10) || 0;
-    if (!q) { toast('수량을 넣어 주세요'); return; }
-    const dWh = state.dir === 'w2s' ? -q : q;
-    const dCab = state.dir === 'w2s' ? q : -q;
-    const from = state.dir === 'w2s' ? wh(p.id) : shelf(p.id);
+    const dir = state.dir;
+    const w0 = wh(p.id), s0 = shelf(p.id);
+    const available = dir === 'w2s' ? w0 : s0;
+    if (staffPreviewOpen) return;
+    staffPreviewOpen = true;
+    let accepted = false;
+    try {
+      accepted = await staffDialog({
+        title: '매대 이동 확인',
+        block: q <= 0 ? '옮길 수량을 1개 이상 적어 주세요.' : '',
+        effect: dir === 'w2s' ? '창고에서 ' + q + '개를 빼고 매대에 ' + q + '개를 더합니다.' : '매대에서 ' + q + '개를 빼고 창고에 ' + q + '개를 더합니다.',
+        ok: dir === 'w2s' ? '매대로 옮기기' : '창고로 되돌리기',
+        warns: q > available ? ['옮길 곳에 ' + available + '개만 있습니다. 그대로 옮기면 마이너스가 됩니다.'] : [],
+        rows: [
+          { name: p.name, sub: '창고', before: w0, after: dir === 'w2s' ? w0 - q : w0 + q },
+          { name: p.name, sub: '매대', before: s0, after: dir === 'w2s' ? s0 + q : s0 - q }
+        ]
+      });
+    } finally { staffPreviewOpen = false; }
+    if (!accepted) return;
+    const dWh = dir === 'w2s' ? -q : q;
+    const dCab = dir === 'w2s' ? q : -q;
+    const from = dir === 'w2s' ? wh(p.id) : shelf(p.id);
     addBins(p.id, dWh, dCab);
-    moveLog.unshift({ id: nid(), pid: p.id, dir: state.dir, q, dWh, dCab, at: new Date().toISOString(), name: p.name, by: who() });
-    const mv = moveFromDelta(p.id, dWh, dCab, '직접 옮기기', state.dir);
-    const fromName = state.dir === 'w2s' ? '창고' : '매대';
-    const toName = state.dir === 'w2s' ? '매대' : '창고';
+    moveLog.unshift({ id: nid(), pid: p.id, dir: dir, q, dWh, dCab, at: new Date().toISOString(), name: p.name, by: who() });
+    const mv = moveFromDelta(p.id, dWh, dCab, '직접 옮기기', dir);
+    const fromName = dir === 'w2s' ? '창고' : '매대';
+    const toName = dir === 'w2s' ? '매대' : '창고';
     finish(mv ? [mv] : [], [], []);
     toast(q > from ? (p.name + '을 옮겼어요. ' + fromName + ' 수량을 다시 확인해 주세요.') : (p.name + ' ' + fromName + ' → ' + toName + ' ' + q + '개 옮겼어요'));
   }
-  function undoLog(id) {
+  async function undoLog(id) {
+    const i = moveLog.findIndex(x => x.id === id);
+    if (i < 0) return;
+    const l = moveLog[i];
+    const ok = await staffDialog({ title: '변경 되돌리기', effect: '이 작업으로 바뀐 수량만 되돌립니다', ok: '변경 되돌리기',
+      rows: [{ name: l.name || '상품', sub: '창고', before: wh(l.pid), after: wh(l.pid) - l.dWh }, { name: l.name || '상품', sub: '매대', before: shelf(l.pid), after: shelf(l.pid) - l.dCab }] });
+    if (!ok || !moveLog.includes(l)) return;
+    return undoLogApply(id);
+  }
+  function undoLogApply(id) {
     const i = moveLog.findIndex(x => x.id === id);
     if (i < 0) return;
     const l = moveLog[i];
@@ -1133,12 +1389,27 @@
     if (opt && !options.length) options.push({ name: opt });
     const wRaw = $('#eWh').value.trim();
     const sRaw = $('#eSh').value.trim();
-    const w = wRaw === '' || isNaN(parseInt(wRaw, 10)) ? 0 : parseInt(wRaw, 10);
-    const s = sRaw === '' || isNaN(parseInt(sRaw, 10)) ? 0 : parseInt(sRaw, 10);
+    const w = wRaw === '' || isNaN(parseInt(wRaw, 10)) ? wh(pid) : parseInt(wRaw, 10);
+    const s = sRaw === '' || isNaN(parseInt(sRaw, 10)) ? shelf(pid) : parseInt(sRaw, 10);
     const notes = [];
     if (!name) notes.push('이름이 비어 있어 원래 이름을 유지했어요');
-    if (wRaw === '' || sRaw === '') notes.push('빈 수량은 0으로 저장했어요');
-    if (w < 0 || s < 0) notes.push('마이너스 수량도 저장했어요');
+    if (wRaw === '' || sRaw === '') notes.push('빈 수량이나 숫자가 아닌 칸은 기존 재고를 유지해요');
+    if (w < 0 || s < 0) notes.push('마이너스 수량도 저장합니다');
+    if (w === 0 && s === 0 && (wh(pid) !== 0 || shelf(pid) !== 0)) {
+      toast('창고와 매대를 모두 0개로 바꿀 수는 없습니다. 수량을 확인해 주세요.'); return;
+    }
+    if ((w !== wh(pid) || s !== shelf(pid)) && !state.editConfirmed) {
+      const w0 = wh(pid), s0 = shelf(pid);
+      staffDialog({ title: '실재고 수정 확인', effect: '실재고를 이 수량으로 바꿉니다', ok: '이 수량으로 바꾸기', warns: notes,
+        rows: [{ name: name || prev.name, sub: '창고', before: w0, after: w }, { name: name || prev.name, sub: '매대', before: s0, after: s }] }).then(ok => {
+          if (!ok) return;
+          if (wh(pid) !== w0 || shelf(pid) !== s0) { toast('확인하는 동안 재고가 바뀌었습니다. 다시 확인해 주세요.'); return; }
+          if (!$('#eName')) return;
+          state.editConfirmed = true;
+          try { readEdit(pid); } finally { state.editConfirmed = false; }
+        });
+      return;
+    }
     overrides[pid] = Object.assign({}, overrides[pid] || {}, {
       name: name || prev.name,
       barcode: bc || prev.barcode,
@@ -1155,7 +1426,16 @@
     finish(mv ? [mv] : [], saved ? [saved] : [], []);
     toast(notes.length ? notes.join(' · ') : '저장했어요');
   }
-  function removeProduct(pid) {
+  async function removeProduct(pid) {
+    const target = byId[pid];
+    if (!target) return;
+    const w0 = wh(pid), s0 = shelf(pid);
+    const ok = await staffDialog({ title: '상품 삭제 확인', effect: '상품을 지우고 재고를 0개로 바꿉니다', ok: '상품 삭제',
+      rows: [{ name: target.name, sub: '창고와 매대 합계', before: w0 + s0, after: 0 }] });
+    if (!ok) return;
+    removeProductApply(pid);
+  }
+  function removeProductApply(pid) {
     const p = byId[pid];
     if (!p) return;
     const w = wh(pid), s = shelf(pid);
@@ -1211,9 +1491,32 @@
     finish(moves, [], dels);
     toast('문제 줄만 지웠어요');
   }
-  function reread(id) {
+  async function staffUploadAction(fn, id, effect) {
+    const up = uploads.find(u => u.id === id);
+    if (!up) return;
+    const redo = fn === 'redoUpload';
+    const list = (up.rows || []).filter(r => !r.skipped && r.pid && (redo ? r.reverted : !r.reverted) && (fn !== 'undoWarns' || r.warn));
+    const bal = new Map();
+    const rows = list.map(r => {
+      const before = bal.has(r.pid) ? bal.get(r.pid) : wh(r.pid) + shelf(r.pid);
+      const after = before + (redo ? 1 : -1) * ((+r.dWh || 0) + (+r.dCab || 0));
+      bal.set(r.pid, after);
+      return { name: r.name, before, after, sub: (+r.dCab || 0) ? '매대 변화 ' + ((redo ? 1 : -1) * (+r.dCab || 0)) + '개' : '' };
+    });
+    const ok = await staffDialog({ title: redo ? '다시 반영하기' : '올린 파일 되돌리기', file: up.file, effect, ok: redo ? '다시 반영하기' : '되돌리기', rows,
+      block: list.length ? '' : '되돌리거나 다시 반영할 줄이 없습니다.' });
+    if (!ok) return;
+    if (fn === 'undoUpload') undoUpload(id);
+    else if (fn === 'redoUpload') redoUpload(id);
+    else if (fn === 'undoWarns') undoWarns(id);
+  }
+  async function reread(id) {
     const up = uploads.find(u => u.id === id);
     if (!up || !up.grid) { toast('이 파일의 표가 없어요. 파일을 다시 올려 주세요'); return; }
+    const preview = parseTable(up.grid, up.mode, state.cols[id] || null);
+    up.selectedActual = !!(state.cols[id] && state.cols[id].qty != null);
+    const chosen = await staffPreview(up, preview, true);
+    if (!chosen) return;
     const moves = [], dels = [];
     for (let i = up.rows.length - 1; i >= 0; i--) {
       const mv = undoRow(up.rows[i]);
@@ -1221,7 +1524,7 @@
       if (up.rows[i].created) dels.push(up.rows[i].pid);
     }
     reindex();
-    const parsed = parseTable(up.grid, up.mode, state.cols[id] || null);
+    const parsed = chosen;
     up.rows = [];
     up.readWarns = parsed.readWarns || [];
     up.status = 'saved';
@@ -1379,9 +1682,9 @@
     if (t.dataset.save) { readEdit(t.dataset.save); return; }
     if (t.dataset.del) { removeProduct(t.dataset.del); return; }
     if (t.dataset.close) { closeSheet(); return; }
-    if (t.dataset.uundo) { undoUpload(t.dataset.uundo); return; }
-    if (t.dataset.uredo) { redoUpload(t.dataset.uredo); return; }
-    if (t.dataset.uwarn) { undoWarns(t.dataset.uwarn); return; }
+    if (t.dataset.uundo) { staffUploadAction('undoUpload', t.dataset.uundo, '이 파일로 바뀐 수량을 되돌립니다'); return; }
+    if (t.dataset.uredo) { staffUploadAction('redoUpload', t.dataset.uredo, '되돌린 수량을 다시 반영합니다'); return; }
+    if (t.dataset.uwarn) { staffUploadAction('undoWarns', t.dataset.uwarn, '문제가 있는 줄의 재고 변화를 되돌립니다'); return; }
     if (t.dataset.upick) { state.pick = state.pick === t.dataset.upick ? null : t.dataset.upick; render(); return; }
     if (t.dataset.ccol) {
       const bits = t.dataset.ccol.split('|');
