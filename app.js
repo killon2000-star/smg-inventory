@@ -4576,7 +4576,7 @@ document.addEventListener('input', e => {
 function ibNewView() {
   const f = S.ui.ibForm ||= { store: S.stores[0], date: today(), title: '', ip: '', from: '', parsed: null, src: '', err: '' };
   const P = (f.parsed || []).filter(r => (r.qty > 0) || (r.actual > 0));
-  return `${head('입고 확인', '입고 예정', P.length ? '<button class="btn pri" data-act="ibCreate">입고 예정 등록</button>' : '<button class="btn" id="ibBack">목록</button>')}
+  return `${head('입고 확인', '입고 예정', P.length ? '<button class="btn pri" data-act="ibCreate">입고 예정 등록</button>' : '<button class="btn" id="ibBack">목록 · 다시 올리기</button>')}
   <div class="card cntbox">
     ${excelZone('ibSheetFile', 'plan')}
     ${colPickHtml('ib')}
@@ -4610,7 +4610,7 @@ function ibDetailView(ib) {
     </div>`;
   };
   const miss = ib.extra || [];
-  return `${head('입고 확인', goodsBadge(ib) + ' ' + esc(ib.title), `<button class="btn danger" data-ibdel="${esc(ib.id)}">입고 삭제</button>${done ? '<button class="btn" id="ibBack">목록</button>' : ibConfirmButtons(ib, true)}`)}
+  return `${head('입고 확인', goodsBadge(ib) + ' ' + esc(ib.title), `<button class="btn danger" data-ibdel="${esc(ib.id)}">입고 삭제</button>${done ? '<button class="btn" id="ibBack">목록 · 다시 올리기</button>' : ibConfirmButtons(ib, true)}`)}
   <div class="card cntbox">
     ${done ? '' : '<div id="ibActualNotice">' + ibActualNotice(ib) + '</div>' + ibDuplicateHtml(ib)}
     ${ibPlanPanel(ib)}
@@ -7078,7 +7078,7 @@ function posFileSummary(pv) {
     <p class="toss-hint">막아 두지 않습니다. 파일에 없는 날짜의 기존 자료는 그대로 둡니다.</p>`;
 }
 function posDayAlerts(pv) {
-  return (pv.days || []).map(d => `<div class="al"><span class="ic">${d.ok ? '✔' : '🔺'}</span><span class="tx"><b>${fd(d.date)}</b> 매출 ${won(d.s)} · ${fmt(d.p)}건 · 상품 ${d.items}종 ${fmt(d.q)}개${d.ok ? ' — 결제 합계와 상품 합계 일치' : ` — 🔺 결제 ${won(d.s)} ≠ 상품 ${won(d.si)}`}${d.exists ? '<br>🔸 이미 올린 날짜입니다. 저장하면 덮어씁니다.' : ''}</span></div>`).join('');
+  return (pv.days || []).map(d => `<div class="al"><span class="ic">${d.ok ? '✔' : '🔺'}</span><span class="tx"><b>${fd(d.date)}</b> 매출 ${won(d.s)} · ${fmt(d.p)}건 · 상품 ${d.items}종 ${fmt(d.q)}개${d.ok ? ' — 결제 합계와 상품 합계 일치' : ` — 🔺 결제 ${won(d.s)} ≠ 상품 ${won(d.si)}`}${d.exists ? '<br>🔸 이미 올린 날짜입니다. 저장하면 매출만 바꾸고, 재고는 다시 빼지 않습니다.' : ''}</span></div>`).join('');
 }
 function posDrawer() {
   const pv = S.ui.posPreview;
