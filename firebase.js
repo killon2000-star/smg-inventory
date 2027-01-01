@@ -371,7 +371,7 @@ window.SMG_FIREBASE = function (S, X) {
     unsub.push(watchProducts());
     if (!S.user.limited) unsub.push(ls('popupProducts', db.collection('popupProducts')).onSnapshot(q => { S.popLive = q.docs.map(d => ({ id: d.id, ...d.data() })); R(); }, () => { }));
     for (const st of mine) {
-      unsub.push(ls('stores:' + st, db.collection('stores').doc(st)).onSnapshot(d => { const x = d.exists ? d.data() : {}; S.stock[st] = x.q || {}; if (st === 'suwon') S.cab = x.cab || {}; R(); }, denied));
+      unsub.push(ls('stores:' + st, db.collection('stores').doc(st)).onSnapshot(d => { const x = d.exists ? d.data() : {}; S.stock[st] = x.q || {}; (S.sharedStockBase ||= {})[st] = x.countBase || ''; if (st === 'suwon') S.cab = x.cab || {}; R(); }, denied));
       if (!S.user.limited) {
         unsub.push(watchMoves(st));
         unsub.push(ls('transfers(to)', db.collection('transfers').where('to', '==', st)).onSnapshot(q => mergeTransfers(q), () => { }));
@@ -492,6 +492,17 @@ window.SMG_FIREBASE = function (S, X) {
         if (Object.keys(patch).length) tx.set(storeRef, patch, { merge: true });
         return list;
       });
+    },
+    async saveStockBase(st, date) {
+      await db.collection('stores').doc(st).set({ countBase: date }, { merge: true });
+      (S.sharedStockBase ||= {})[st] = date;
+    },
+    async saveLoss(rec) {
+      await db.collection('stores').doc(rec.store).collection('losses').doc(rec.id).set(rec);
+    },
+    async loadLosses(st) {
+      const snap = await cg('losses:' + st, db.collection('stores').doc(st).collection('losses').get());
+      return snap.docs.map(d => d.data());
     },
     async saveSalesDay(st, date, rec) {
       await db.collection('stores').doc(st).collection('sales').doc(date.slice(0, 7)).set({ days: { [date.slice(8)]: rec } }, { merge: true });

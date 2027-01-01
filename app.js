@@ -1712,7 +1712,7 @@ async function revertUpBatchRaw(id, onlyKeys) {
   if (!(b.effects || []).some(e => !e.reverted)) {
     b.status = 'reverted';
     const lost = lossLoad().filter(x => x.batch === b.id && x.status !== 'reverted');
-    if (lost.length) { lost.forEach(x => { x.status = 'reverted'; }); lossSave(); }
+    if (lost.length) { lost.forEach(x => { x.status = 'reverted'; }); lossSave(lost); }
     if (S.ui.cntUndo && S.ui.cntUndo.batch === b.id) { S.ui.cntUndo = null; try { localStorage.removeItem('smg-count-undo'); } catch (e) {} }
     let hs = [];
     try { hs = JSON.parse(localStorage.getItem(sgKey()) || '[]'); } catch (e) { hs = []; }
@@ -5890,7 +5890,7 @@ async function countUndo(delNew) {
   if (delNew) for (const id of u.created || []) { if (!S.P[id]) continue; S.products = S.products.filter(p => p.id !== id); if (S.stock[st]) delete S.stock[st][id]; if (DB.deleteProduct) await DB.deleteProduct(id); }
   if (delNew) indexProducts();
   const undoneLoss = lossLoad().filter(x => (u.batch && x.batch === u.batch) || (u.lossId && x.id === u.lossId));
-  if (undoneLoss.length) { undoneLoss.forEach(x => { x.status = 'reverted'; }); lossSave(); }
+  if (undoneLoss.length) { undoneLoss.forEach(x => { x.status = 'reverted'; }); lossSave(undoneLoss); }
   S.ui.cntUndo = null; try { localStorage.removeItem('smg-count-undo'); } catch (e) { }
   toast(delNew ? '수량을 되돌리고 새 상품을 지웠습니다' : '직전 실사 수량을 되돌렸습니다');
   render();
@@ -5931,7 +5931,7 @@ async function countRegisterRaw() {
   try { localStorage.setItem('smg-count-undo', JSON.stringify(S.ui.cntUndo)); } catch (e) { }
   persistDemoState();
   try { S.ui.lastLoss = recordLoss(st, before); } catch (e) { console.warn(e); }
-  { const base = stockBaseLoad(); base[st] = today(); try { localStorage.setItem('smg-stock-base', JSON.stringify(base)); } catch (e) {} }
+  stockBaseSave();
   S.ui.cntPrev = null; S.ui.cntCands = null; S.ui.cntSheet = ''; S.ui.cntVend = null;
 }
 function countApply(rows, src) {
@@ -11145,19 +11145,94 @@ async function savePos() {
 
 /* ───────── v168 콜라보·상설 구분, 팝업 실사·로스, 추가 입고 ───────── */
 const LOSS_KEY = 'smg-loss-log';
+const lossRemoteLoaded = new Map();
+let lossWriteChain = Promise.resolve();
+function lossCanRead() {
+  return isOwner() || (!stockFloor() && !limited() && can('sales'));
+}
+function lossCanWrite() {
+  return isOwner() || (!limited() && can('count'));
+}
 function lossLoad() {
+  if (S.mode === 'live') {
+    const uid = S.actor ? S.actor.uid : S.user && S.user.uid;
+    if (S.lossLiveUid !== uid || !S.lossLog) { S.lossLiveUid = uid; S.lossLog = []; lossRemoteLoaded.clear(); }
+    return S.lossLog;
+  }
   if (S.lossLog) return S.lossLog;
   try { S.lossLog = JSON.parse(localStorage.getItem(LOSS_KEY) || '[]') || []; } catch (e) { S.lossLog = []; }
   return S.lossLog;
 }
-function lossSave() {
+function lossSave(records) {
+  if (S.mode === 'live') {
+    for (const rec of records || []) {
+      if (!DB.saveLoss || !(lossCanWrite() || lossCanRead())) {
+        toast('로스 기록을 다른 기기와 공유할 권한이 없어 공유하지 못했습니다.');
+        continue;
+      }
+      const copy = JSON.parse(JSON.stringify(rec));
+      lossWriteChain = lossWriteChain.then(() => DB.saveLoss(copy)).catch(err => {
+        toast('재고는 반영됐지만 로스 기록을 서버에 저장하지 못했습니다: ' + (err && err.message || '연결을 확인해 주세요'));
+      });
+    }
+    return;
+  }
   try { localStorage.setItem(LOSS_KEY, JSON.stringify(S.lossLog || [])); } catch (e) {}
   persistDemoState();
 }
+function ensureLossLoaded() {
+  if (S.mode !== 'live' || !DB.loadLosses || !S.user || stockFloor() || !lossCanRead()) return;
+  lossLoad();
+  const st = S.stores[0]; if (!st) return;
+  const key = (S.lossLiveUid || '') + '|' + st;
+  if (lossRemoteLoaded.has(key)) return;
+  lossRemoteLoaded.set(key, 'loading');
+  setTimeout(async () => {
+    try {
+      await lossWriteChain;
+      const remote = await DB.loadLosses(st);
+      if (S.mode !== 'live' || (S.lossLiveUid || '') + '|' + st !== key) return;
+      const merged = new Map(remote.map(r => [r.id, r]));
+      for (const r of lossLoad()) if (!merged.has(r.id) || (r.store === st && r.status === 'reverted')) merged.set(r.id, r);
+      S.lossLog = [...merged.values()].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+      lossRemoteLoaded.set(key, 'done');
+    } catch (e) {
+      lossRemoteLoaded.set(key, 'error');
+    }
+    if (S.user && !S.ui.locked && S.stores[0] === st && !stockFloor()) {
+      const panel = document.getElementById('lossPanel');
+      if (panel) { panel.outerHTML = lossPanelHtml(); keepNumbers(); stackWideTables(); }
+    }
+  }, 0);
+}
+function lossSyncNote() {
+  if (S.mode !== 'live') return '';
+  const key = (S.lossLiveUid || '') + '|' + S.stores[0];
+  const state = lossRemoteLoaded.get(key);
+  if (!lossCanRead()) return '<p class="src">이 계정에서는 이번 접속 중 기록한 로스만 보입니다.</p>';
+  if (state === 'loading') return '<p class="src">다른 기기의 로스 기록을 불러오는 중입니다…</p>';
+  if (state === 'error') return '<p class="src">서버의 로스 기록을 불러오지 못했습니다. 새로고침해 주세요.</p>';
+  return '';
+}
 function stockBaseLoad() {
+  if (S.mode === 'live') {
+    const out = Object.assign({}, S.sharedStockBase || {});
+    for (const [st, d] of Object.entries(S.liveStockBase || {})) if (!out[st] || d > out[st]) out[st] = d;
+    return out;
+  }
   if (S.stockBase) return S.stockBase;
   try { S.stockBase = JSON.parse(localStorage.getItem('smg-stock-base') || '{}') || {}; } catch (e) { S.stockBase = {}; }
   return S.stockBase;
+}
+function stockBaseSave() {
+  const st = S.stores[0];
+  if (S.mode === 'live') {
+    (S.liveStockBase ||= {})[st] = today();
+    if (DB.saveStockBase) DB.saveStockBase(st, today()).catch(err => toast('재고는 반영됐지만 실사 기준일을 서버에 저장하지 못했습니다: ' + (err && err.message || '')));
+    return;
+  }
+  const base = stockBaseLoad(); base[st] = today();
+  try { localStorage.setItem('smg-stock-base', JSON.stringify(base)); } catch (e) {}
 }
 function popupShort(d) { return String(d && d.name || '').replace(/\s*(The Final Season\s*)?팝업스토어\s*$/, '').trim(); }
 let _ppMemo = new Map(), _ppSig = '';
@@ -11319,7 +11394,7 @@ function recordLoss(st, before) {
   if (!rows.length) return null;
   const dow = new Date(today() + 'T00:00:00+09:00').getDay();
   const rec = {
-    id: 'L' + Date.now().toString(36), store: st, scope: sc.key, scopeName: sc.name, kind: sc.kind,
+    id: 'L' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), store: st, scope: sc.key, scopeName: sc.name, kind: sc.kind,
     date: today(), at: new Date().toISOString(), by: whoName(), type: isOnhand() ? '실재고 입력' : '실사',
     from: prev ? prev.date : '첫 입고', regularDay: sc.kind === 'collab' && [1, 3, 5].includes(dow),
     rows, counted: rows.length, scopeTotal: ids.size,
@@ -11332,7 +11407,7 @@ function recordLoss(st, before) {
   rec.final = sc.kind === 'collab' && !!(S.ui.cntPrev && S.ui.cntPrev.finalCount);
   rec.batch = S.ui.cntUndo && S.ui.cntUndo.batch || '';
   log.push(rec);
-  lossSave();
+  lossSave([rec]);
   return rec;
 }
 function lossRecords(sc, st) {
@@ -11357,12 +11432,14 @@ function fillUnlinkedWarn() {
   slot.innerHTML = unmatchedPosHtml(S.stores[0]);
 }
 function lossPanelHtml() {
+  ensureLossLoaded();
   const sc = scopeInfo();
   const recs = lossRecords(sc);
   const ended = sc.kind === 'collab' && recs.some(r => r.final);
   const sumLoss = recs.reduce((a, r) => a + r.lossQty, 0), sumAmt = recs.reduce((a, r) => a + r.lossAmt, 0), sumEx = recs.reduce((a, r) => a + r.excessQty, 0);
   const hasCost = recs.some(r => r.costAmt != null);
   let html = '<div class="card loss-card" id="lossPanel"><h2>' + (sc.kind === 'collab' ? (ended ? '최종 로스' : '로스 요약(중간)') : '로스 기록') + ' · ' + esc(sc.name) + '</h2><p class="menu-help">장부 재고(입고 실수량 − 토스포스 판매 ± 이동)와 실사 수량을 비교합니다. 직전 실사 이후부터 이번 실사까지를 한 구간으로 봅니다.</p>';
+  html += lossSyncNote();
   html += '<div id="posUnlinkedSlot"></div>';
   setTimeout(fillUnlinkedWarn, 0);
   if (!recs.length) html += '<p class="src">아직 실사 기록이 없습니다. 실사를 확정하면 구간 로스가 여기에 쌓입니다.</p>';

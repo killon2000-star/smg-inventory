@@ -116,6 +116,17 @@ service cloud.firestore {
         allow create: if store(st) && (perm('move') || perm('count') || perm('sales')) && request.resource.data.store == st;
         allow update, delete: if isOwner();
       }
+      // 실사 로스: 금액이 포함되므로 매출 권한자만 읽음
+      match /losses/{id} {
+        allow read: if isOwner() || (store(st) && !stockFloor() && perm('sales'));
+        allow create: if (isOwner() || (store(st) && perm('count')))
+          && request.resource.data.store == st && request.resource.data.id == id;
+        allow update: if (isOwner() || (store(st) && !stockFloor() && perm('sales') && (perm('count') || perm('move'))))
+          && request.resource.data.store == st && request.resource.data.id == id
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status == 'reverted';
+        allow delete: if false;
+      }
       // 매출: 매출 권한자만
       match /sales/{ym} {
         allow read: if store(st) && perm('sales') && !stockFloor();
