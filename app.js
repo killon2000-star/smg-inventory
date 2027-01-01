@@ -837,6 +837,7 @@ function render() {
   ${popZoomLayer()}
   ${S.ui.toast ? `<div class="toast" role="status">${esc(S.ui.toast)}</div>` : ''}`;
   { const tb = document.querySelector('.tabbar'), z = S.ui.textZoom || 1; if (tb) tb.style.zoom = z === 1 ? '' : String(1 / z); }   // 글자 크기를 바꿔도 아래 메뉴는 화면 폭에 딱 맞게
+  try { enhanceScopeScreens(); } catch (e) { console.warn(e); }
   keepNumbers();
   fitTimelineLabels();
   stackWideTables();
@@ -2106,13 +2107,25 @@ async function stockDownload(kind) {
   }
 }
 function stockInTop() {
-  const mode = S.ui.stockMode || 'collab';
-  const card = (id, title, sub, on) => `<section class="modecard${on ? ' on' : ''}"><button type="button" class="dirbtn ${id === 'collab' ? 'dir-out' : 'dir-back'}${on ? ' on' : ''}" data-stockmode="${id}"><b>${title}</b><small>${sub}</small></button><div class="actpair xlpair"><button type="button" class="btn pri xlbig" data-stockup="${id}">엑셀 올리기</button><button type="button" class="btn xlbig" data-sample="${id === 'collab' ? 'collab' : 'regular'}">샘플 양식 받기</button></div><button type="button" class="btn" data-stockdl="${id}">${id === 'collab' ? '현재 입고 목록으로 받기' : '현재 재고 내려받기'}</button></section>`;
   const detail = S.ui.ib && S.ui.ib !== 'new';
-  const pair = detail ? '' : `<div class="card"><p class="src stock-guide">입고 예정이 없어도 실재고를 먼저 넣을 수 있습니다. 두 값이 다 있으면 차이를 보여 줍니다.</p>${actPair('ibPlanGo','ibStockGo',true)}</div>${upBatchCard(['입고 확인', '입고 예정 등록', '실재고 입력'])}`;
-  const unified = !detail ? '<div class="card uni-start"><button type="button" class="btn pri xlbig" id="ibUnifiedGo" data-uniupload>입고 파일 올리기</button><p class="ibmap-help">예정 수량과 실입고 수량을 파일에서 함께 읽습니다. 확인한 뒤 확정하면 선택한 매장의 재고에 실입고 수량을 더합니다.</p></div>' : '';
-  return unified + pair + `<div class="modepair">${card('collab', '콜라보 상품', '입고 예정 · 실입고', mode === 'collab')}${card('regular', '상설 상품', '자유 양식 · 이름 그대로', mode === 'regular')}</div>`;
+  if (detail) return '';
+  return `<div class="card menu-card" id="ibMenuCard">
+    <h2>입고 등록</h2>
+    <button type="button" class="btn pri menu-big" id="ibUnifiedGo" data-uniupload>입고 파일 올리기</button>
+    <p class="menu-help">파일에 적힌 예정 수량과 실입고 수량을 자동으로 읽습니다.</p>
+    <div class="menu-steps" aria-label="입고 순서"><div>① 파일 올리기</div><div>② 차이 확인</div><div>③ 확정 후<br>재고에 더하기</div></div>
+    <div class="menu-grid"><button type="button" class="btn" id="ibManualGo" data-ibmanual>수량 직접 적기</button><button type="button" class="btn" id="ibSampleMenu" data-ibsamplemenu>샘플 양식 받기</button></div>
+  </div>
+  <div class="card menu-card" id="ibAutoCard">
+    <h2>자동으로 구분하는 방법</h2>
+    <div class="menu-item"><b>입고 예정만 있는 파일</b><span>입고 예정으로 등록하며 재고는 바뀌지 않습니다.</span></div>
+    <div class="menu-item"><b>실입고 수량이 있는 파일</b><span>먼저 등록한 예정과 비교하고, 예정이 없으면 바로 입고합니다.</span></div>
+    <div class="menu-item"><b>콜라보 · 상설 상품</b><span>파일을 보고 자동으로 고르며, 미리보기에서 바꿀 수 있습니다.</span></div>
+    <div class="menu-grid menu-sub"><button type="button" class="btn" data-stockdl="collab">현재 입고 목록으로 받기</button><button type="button" class="btn" data-stockdl="regular">현재 재고 내려받기</button></div>
+  </div>
+  ${upBatchCard(['입고 확인', '입고 예정 등록', '실재고 입력'])}`;
 }
+
 function regularPanel() {
   const p = S.ui.regPrev;
   if (!p) return `${head('상설 상품', '상품명 또는 바코드가 정확히 같을 때만 맞춥니다')}<p class="src">자유 양식 엑셀을 올리면 맞는 줄과 확인 필요 줄로 나뉩니다. 앞글자를 떼거나 비슷한 이름으로 맞추지 않고, 상품명도 바꾸지 않습니다.</p>`;
@@ -2707,7 +2720,7 @@ function todoBox(st) {
   const ss = saleSt(st);
   const pend = S.transfers.filter(t => t.status === 'sent' && st.includes(t.to)), pendQ = pend.reduce((a, t) => a + t.qty, 0);
   const ibs = S.inbounds.filter(x => st.includes(x.store) && x.status !== 'received');
-  const pos = ss.map(s => { const l = latestSalesDate([s]); return { s, l, d: l ? daysBetween(l, today()) : null }; }).sort((a, b) => (b.d ?? 999) - (a.d ?? 999));
+  const pos = ss.map(s => { const l = latestSalesDate([s]); return { s, l, d: l ? lossDaysBetween(l, today()) : null }; }).sort((a, b) => (b.d ?? 999) - (a.d ?? 999));
   const worst = pos[0];
   const V = velocity(ss);
   let neg = 0, low = 0; for (const p of S.products) { const has = st.some(s => (S.stock[s] || {})[p.id] != null); if (!has) continue; const t = st.reduce((a, s) => a + stockOf(s, p.id), 0); if (t < 0) neg++; else if (t > 0 && t <= LOW_QTY && V.v[p.id] > 0 && stockDays(t, V.v[p.id], V.days) <= LOW_DAYS) low++; }
@@ -2738,7 +2751,7 @@ function ceoSales(per, sum, stores, a, b) {
   const list = (L, top, isP) => `<ol class="rk">${L.map(([k, x], i) => `<li><span class="rn">${top ? i + 1 : (isP ? P : I).length - i}</span><span class="rt">${nm(k)}${isP ? `<small>${esc(x.ip || '')}</small>` : ''}</span><span class="rq">${fmt(x.q)}개</span><b class="rv">${fmt(x.s)}</b></li>`).join('')}</ol>`;
   const tb = (t, L) => L.length < 2 ? '' : `<div class="card"><h2>${t} <span class="r">${md(a)} ~ ${md(b)} · 매출(원)</span></h2><div class="grid2 tb5"><div><div class="tbh up">▲ 잘 팔린 TOP 5</div>${list(L.slice(0, 5), true, L === P)}</div><div><div class="tbh dn">▼ 덜 팔린 BOTTOM 5 <span class="muted">(1개 이상 팔린 것 중)</span></div>${list(L.slice(-5).reverse(), false, L === P)}</div></div></div>`;
   // 고른 기간 vs 바로 앞 같은 일수 (마지막 올린 날 기준의 최근 7일을 따로 보여 주지 않음)
-  const len = daysBetween(a, b) + 1, prevA = addDays(a, -len), prevB = addDays(a, -1);
+  const len = lossDaysBetween(a, b) + 1, prevA = addDays(a, -len), prevB = addDays(a, -1);
   const w1 = salesSum(sum, a, b), w0 = salesSum(sum, prevA, prevB); const c = w0.s ? pct(w1.s, w0.s) : null;
   let sent = '';
   if (w1.s || w0.s) {
@@ -2753,7 +2766,7 @@ function ceoSales(per, sum, stores, a, b) {
 // 콜라보: 일평균 · 지금 속도면 종료일 예상 재고 · 추가 발주/이동 추천 · 지난 콜라보와 비교
 function collabForecast(st, r, a, b, R) {
   const last = latestSalesDate([st]); if (!last || last < a) return '';
-  const end = b < last ? b : last, el = daysBetween(a, end) + 1, left = Math.max(0, daysBetween(last, b));
+  const end = b < last ? b : last, el = lossDaysBetween(a, end) + 1, left = Math.max(0, lossDaysBetween(last, b));
   const daily = R.posS / el, soldPerDay = R.T.sold / el;
   const rows = R.rows.map(x => { const v = x.sold / el, need = v * left; return { ...x, v, need, after: x.now - need, out: v > 0 ? (x.now <= 0 ? 0 : x.now / v) : Infinity }; });
   const exp = rows.reduce((t, x) => t + Math.max(0, x.after), 0);
@@ -2761,7 +2774,7 @@ function collabForecast(st, r, a, b, R) {
     const lack = Math.max(1, Math.ceil(left ? x.need - x.now : x.v * 7)), src = myStores().filter(s => s !== st).map(s => [s, stockOf(s, x.pid)]).filter(([, q]) => q > 0).sort((p, q) => q[1] - p[1]);
     return { ...x, lack, src };
   });
-  const past = ipPlan().filter(p => p.id !== r.id && p.end < a && myStores().includes(p.store)).map(p => { const d = daysBetween(p.start, p.end) + 1; let s = 0, q = 0, nd = 0; for (let x = p.start; x <= p.end; x = addDays(x, 1)) { const rec = dayRec(p.store, x); if (!rec) continue; nd++; for (const [ip, [qq, ss]] of Object.entries(rec.ip || {})) if (catMatch(p, ip)) { s += ss; q += qq; } } return { p, d, s, q, nd }; }).filter(x => x.s > 0).sort((x, y) => y.p.start.localeCompare(x.p.start)).slice(0, 6);
+  const past = ipPlan().filter(p => p.id !== r.id && p.end < a && myStores().includes(p.store)).map(p => { const d = lossDaysBetween(p.start, p.end) + 1; let s = 0, q = 0, nd = 0; for (let x = p.start; x <= p.end; x = addDays(x, 1)) { const rec = dayRec(p.store, x); if (!rec) continue; nd++; for (const [ip, [qq, ss]] of Object.entries(rec.ip || {})) if (catMatch(p, ip)) { s += ss; q += qq; } } return { p, d, s, q, nd }; }).filter(x => x.s > 0).sort((x, y) => y.p.start.localeCompare(x.p.start)).slice(0, 6);
   return `<div class="card fc"><h2>지금 속도라면 <span class="r">${md(a)} ~ ${md(end)} ${el}일 실적 기준${left ? ` · 종료까지 ${left}일 남음` : ' · 콜라보 종료'}</span></h2>
     <div class="tiles">
       <div class="tile"><span class="lb">일평균 매출</span><span class="v big">${fmt(daily)}<small>원</small></span><span class="d muted">하루 ${fmt(soldPerDay)}개 판매</span></div>
@@ -2903,7 +2916,7 @@ function unitDecision(b, compact) {
   if (u.profit != null && u.fcast) { const mg = u.profit / u.fcast * 100; if (mg < 10) W.push(`이익률이 ${mg.toFixed(1)}%로 낮습니다${u.profit < 0 ? ' (적자 예상)' : ''}.`); }
   if (u.ch != null && u.ch < -10) W.push(`매출이 지난 달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% 줄었습니다.`);
   if (u.goal && u.fcast < u.goal * 0.9) W.push(`지금 속도로는 목표의 ${Math.round(u.fcast / u.goal * 100)}%에 그칩니다.`);
-  const stale = daysBetween(u.last, today()); if (stale > (b.monthly ? 40 : 3)) W.push(`마지막 자료가 ${md(u.last)}(${stale}일 전)입니다. 최신 자료를 올려 주세요.`);
+  const stale = lossDaysBetween(u.last, today()); if (stale > (b.monthly ? 40 : 3)) W.push(`마지막 자료가 ${md(u.last)}(${stale}일 전)입니다. 최신 자료를 올려 주세요.`);
   // 인사이트
   if (u.ch != null) I.push(`${date2(mo)}월 매출이 지난 달 같은 기간보다 ${Math.abs(Math.round(u.ch))}% ${u.ch >= 0 ? '많습니다' : '적습니다'} (${man(u.prevSame)}원 → ${man(u.cur)}원).`);
   if (!b.monthly) { const wl = weekdayLine(u.D, u.last); if (wl) I.push(wl); else I.push('<span class="muted">요일별 패턴을 보기엔 자료가 부족합니다(5개 요일 이상 필요).</span>');
@@ -3160,7 +3173,7 @@ function homeDrawer() {
     ${ips.map(([ip, x]) => `<tr class="click ${o.ip === ip ? 'sel' : ''}" data-hdip="${esc(ip)}"><td>${esc(ip)}</td><td class="n">${fmt(x.n)}</td><td class="n ${o.k === 'neg' ? 'qty-neg' : ''}">${o.k === 'out' ? '' : fmt(x.q)}</td>${o.k === 'all' && !limited() ? `<td class="n">${fmt(x.amt)}</td><td class="hide-s"><span class="hbar"><i style="width:${totQ ? Math.max(1, x.q / totQ * 100).toFixed(1) : 0}%"></i></span></td>` : ''}</tr>`).join('')}
   </tbody></table></div></div>`;
   const sd = s => multi ? `<td class="nowrap">${sdot(s)}${esc(shortName(s))}</td>` : '';
-  const lastTxt = d => d ? `${md(d)}<span class="muted hide-s"> · ${daysBetween(d, ref)}일 전</span>` : '<span class="muted">없음</span>';
+  const lastTxt = d => d ? `${md(d)}<span class="muted hide-s"> · ${lossDaysBetween(d, ref)}일 전</span>` : '<span class="muted">없음</span>';
   let list;
   if (o.k === 'all') list = `<thead><tr><th>상품명</th><th class="hide-s">IP</th>${multi ? st.map(s => `<th class="n">${esc(shortName(s))}</th>`).join('') : ''}<th class="n">재고</th>${limited() ? '' : '<th class="n hide-s">판매가</th><th class="n">재고 금액</th>'}<th class="n">30일 판매</th></tr></thead><tbody>
     ${shown.map(r => `<tr class="click" data-pid="${esc(r.p.id)}"><td class="nm">${esc(r.p.name)}</td><td class="hide-s nowrap">${esc(r.p.ip)}</td>${multi ? r.per.map(x => `<td class="n ${x < 0 ? 'qty-neg' : x === 0 ? 'muted' : ''}">${fmt(x)}</td>`).join('') : ''}<td class="n"><b>${fmt(r.t)}</b></td>${limited() ? '' : `<td class="n hide-s">${r.p.price ? fmt(r.p.price) : '-'}</td><td class="n">${r.amt ? fmt(r.amt) : '-'}</td>`}<td class="n">${r.q30 ? fmt(r.q30) : '<span class="muted">0</span>'}</td></tr>`).join('')}</tbody>`;
@@ -3237,7 +3250,7 @@ function productsView() {
   const latestInbound = !S.ui.q && !S.ui.ip && (!S.ui.f || S.ui.f === 'all') ? (S.inbounds || []).filter(ib => ib.status === 'received' && st.includes(ib.store) && ib.kind === 'unified').slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0] : null;
   const latestPids = new Set(latestInbound ? latestInbound.items.map(x => x.pid) : []);
   const displayRows = latestPids.size ? [...rows.filter(r => latestPids.has(r.p.id)), ...rows.filter(r => !latestPids.has(r.p.id))] : rows;
-  const shown = displayRows.slice(0, 300);
+  const prSize = 30; const prPage = Math.min(S.ui.prPage || 0, Math.max(0, Math.ceil(displayRows.length / prSize) - 1)); const shown = displayRows.slice(prPage * prSize, prPage * prSize + prSize);
   const oneSuwon = st.length === 1 && st[0] === SHELF_STORE;
   const pilot = oneSuwon && !!S.ui.shelfOnly;
   const cls = n => n < 0 ? 'qty-neg' : n === 0 ? 'qty-zero' : '';
@@ -3256,9 +3269,9 @@ function productsView() {
   const heads = oneSuwon && pilot ? '<th class="n bin-wide">창고</th><th class="n bin-wide">매대</th><th class="n">실재고</th>' : `<th class="n">${multi ? '합계' : '재고'}</th>`;
   return `${head(stockFloor() ? '현재 수량 확인' : '상품·재고', `${fmt(rows.length)}종 · ${pilot ? SHELF_IPS.join(' · ') + ' · ' : ''}${freshLine(st) || '이름·바코드·품번·IP로 찾기'}`, `<button class="btn" id="scanBtn">${ic('scan')} 카메라 스캔</button>${stockFloor() ? '' : '<button class="btn pri" id="stockDoc">재고 문서 출력</button>'}`)}
   ${pendingBarcodeCard()}
-  ${canRegQty() ? `<div class="card"><h2>수량 등록</h2><p class="src">입고 예정과 실재고는 따로, 어떤 순서로든 등록할 수 있습니다. 현재 수량 화면에서도 실재고를 바로 넣을 수 있습니다.</p>${actPair('prPlanGo','prStockGo')}</div>` : ''}
-  ${upBatchCard(['현재 수량', '입고 예정 등록', '실재고 입력', '실사'])}
-  ${oneSuwon ? dirPair() : ''}${freshTable(st, { sales: false })}
+  ${canRegQty() && oneSuwon ? `<div class="card menu-card" id="prMoveCard"><h2>재고 이동</h2><p class="menu-help">매장 전체 재고는 그대로이고, 창고와 매대 사이에서만 옮깁니다.</p><div class="menu-grid"><button type="button" class="btn menu-line" id="pullOpen"><span>창고 → 매대</span><span>매대로 꺼내기</span></button><button type="button" class="btn menu-line" id="backOpen"><span>매대 → 창고</span><span>창고로 되돌리기</span></button></div></div>` : ''}
+  ${canRegQty() && !stockFloor() ? `<div class="card menu-card" id="prInboundLink"><p class="menu-help">새로 들어온 상품의 입고는 <b>입고 확인</b>에서 합니다.</p><button type="button" class="btn" data-goinbound>입고 확인으로 이동 ›</button></div>` : ''}
+  ${freshTable(st, { sales: false })}
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
     ${pilot ? `<p class="src">${esc(SHELF_IPS.join(' · '))} 상품만 보고 있습니다. 실재고 = 창고 + 매대.</p><button class="btn" type="button" id="shelfAll">전체 상품 보기</button>` : (oneSuwon ? '<button class="btn product-filter-btn" type="button" id="shelfAll">에반게리온 · 진격의 거인만</button>' : '')}
     <div class="pqrow"><div class="search">${ic('search')}<input class="inp" id="pq" type="search" placeholder="상품명, 바코드, 품번, IP" value="${esc(S.ui.q)}" autocomplete="off"></div>
@@ -3271,7 +3284,7 @@ function productsView() {
     ${rows.length ? `<div class="tw"><table><thead><tr><th>상품명</th><th class="hide-s">IP</th><th class="hide-s">바코드·품번</th>${multi ? st.map(s => `<th class="n">${sdot(s)}${esc(shortName(s))}</th>`).join('') : ''}${heads}<th class="n" title="재고 ÷ 최근 28일 하루 평균 판매">재고 일수</th><th class="hide-s">상태</th></tr></thead><tbody>
       ${shown.map(r => `<tr class="click" data-pid="${esc(r.p.id)}"><td class="nm">${esc(r.p.name)}${r.p.kind === '특전' ? '<small class="product-tag">특전 · 0원</small>' : ''}${(inboundInfo.get(r.p.id) || {}).missing && r.t <= 0 ? '<small class="product-tag">미입고</small>' : ''}</td><td class="hide-s nowrap">${esc(r.p.ip)}</td><td class="code hide-s">${esc(r.p.barcode || r.p.sku)}</td>
         ${stockCells(r)}<td class="n nowrap ${r.t > 0 && r.days <= 7 ? 'qty-neg' : r.dead ? 'muted' : ''}">${r.t <= 0 ? '–' : r.dead ? '<span class="pill p-warn">60일 무판매</span>' : !r.sold && sgSkipDead(r.p) ? (r.p.kind === '특전' ? '특전' : '<span class="pill p-mute">새 상품</span>') : daysTxt(r.days)}</td><td class="hide-s">${statusPill(r.t)}</td></tr>`).join('')}
-    </tbody></table></div>${rows.length > 300 ? `<p class="muted" style="font-size:13px">앞 300종만 보여 줍니다. 검색으로 좁혀 주세요.</p>` : ''}` : '<div class="empty">찾는 상품이 없습니다</div>'}
+    </tbody></table></div>${displayRows.length > prSize ? `<div class="scope-row"><button type="button" class="btn" data-prpage="-1" ${prPage ? '' : 'disabled'}>이전 30종</button><span class="src">${prPage * prSize + 1}–${Math.min(displayRows.length, prPage * prSize + prSize)} / ${displayRows.length}종</span><button type="button" class="btn" data-prpage="1" ${(prPage + 1) * prSize < displayRows.length ? '' : 'disabled'}>다음 30종</button></div>` : ''}` : '<div class="empty">찾는 상품이 없습니다</div>'}
   </div>`;
 }
 // 재고 현황 문서 (대표 지시 2026-11-01): IP 여러 개 · 매장 여러 곳 · 기준 날짜를 골라 엑셀 또는 인쇄·PDF
@@ -3494,6 +3507,7 @@ function productDrawer(pid) {
   const canName = !limited() && (can('move') || isOwner());
   return `<div class="hd"><div><div class="muted" style="font-size:12px">${esc(p.ip)}${p.cat ? ' · ' + esc(p.cat) : ''}</div><h3>${esc(p.name)}</h3></div>${S.ui.prevDrawer ? '<button class="btn sm" data-hback="1">← 목록</button>' : ''}<button class="x" data-close aria-label="닫기">×</button></div>
   ${canName ? `<div class="card"><div class="field"><label for="prodNameEdit">상품명</label><input class="inp" id="prodNameEdit" value="${esc(p.name)}"></div><div class="field" style="margin-top:8px"><label for="prodOptEdit">옵션명</label><input class="inp" id="prodOptEdit" value="${esc(p.opt || '')}" placeholder="없으면 비워 두세요"></div><button type="button" class="btn pri" data-prensave="${esc(pid)}" style="margin-top:8px">이름 저장</button></div>` : ''}
+  ${canName ? `<div class="card"><h2>상품 구분</h2><div class="goods-tabs"><button type="button" class="btn gtab ${productGoods(p) === 'collab' ? 'on' : ''}" data-setgoods="${esc(pid)}|collab">콜라보 팝업</button><button type="button" class="btn gtab ${productGoods(p) === 'regular' ? 'on' : ''}" data-setgoods="${esc(pid)}|regular">상설</button></div></div>` : ''}
   <div class="card"><dl class="kv"><dt>바코드</dt><dd class="num" style="text-align:left">${esc(p.barcode || '-')}</dd><dt>품번</dt><dd>${esc(p.sku || '-')}</dd>${!limited() && !stockFloor() && p.price ? `<dt>판매가</dt><dd>${won(p.price)}</dd>` : ''}${S.warehouse[pid] ? `<dt>창고 보관</dt><dd>${fmt(S.warehouse[pid])}개</dd>` : ''}${allPlaces().filter(pl => (pl.q || {})[pid]).map(pl => `<dt>외부 · ${esc(pl.kind)}</dt><dd>${esc(placeLabel(pl))} — ${fmt(pl.q[pid])}개</dd>`).join('')}</dl></div>
   <div class="card"><h2>매장별 재고</h2><table><tbody>${rows.map(r => `<tr><td class="nowrap"><span class="dot" style="background:${storeColor(r.s.id)};display:inline-block;margin-right:6px"></span>${esc(r.s.name)}${r.s.id === SHELF_STORE && r.has && onShelf(p) ? `<div class="muted" style="font-size:12px">창고 ${fmt(roomOf(r.s.id, pid))} · 매대 ${fmt(shelfOf(r.s.id, pid))} · 실재고 ${fmt(r.q)}</div>` : ''}</td><td class="n big ${r.q < 0 ? 'qty-neg' : ''}" style="font-size:18px">${r.has ? fmt(r.q) : '-'}</td><td style="width:1%">${r.has ? statusPill(r.q) : '<span class="pill p-mute">미등록</span>'}</td></tr>`).join('')}</tbody></table></div>
   ${can('move') ? `<div class="row"><button class="btn pri" data-quick="입고" data-qp="${esc(pid)}">입고 등록</button><button class="btn" data-quick="매장 이동" data-qp="${esc(pid)}">매장 이동</button>${can('count') ? `<button class="btn" data-quick="count" data-qp="${esc(pid)}">실사 입력</button>` : ''}</div>` : ''}
@@ -3767,7 +3781,7 @@ async function downloadCountXlsx() {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('실사');
   ['상품 코드', '바코드', '상품명', '전산 재고', '실사 수량'].forEach((h, i) => paintCell(ws.getRow(1).getCell(i + 1), h, i < 4));
-  S.products.filter(p => (S.stock[st] || {})[p.id] != null).forEach((p, n) => {
+  S.products.filter(p => (S.stock[st] || {})[p.id] != null && scopePids().has(p.id)).forEach((p, n) => {
     const row = ws.getRow(n + 2);
     [p.id, p.barcode || '', p.name, stockOf(st, p.id), ''].forEach((v, i) => {
       const c = row.getCell(i + 1); c.value = v;
@@ -3984,7 +3998,7 @@ async function downloadShipXlsx() {
   saveXlsx(await wb.xlsx.writeBuffer(), `출고_${today()}.xlsx`);
 }
 function inboundView() {
-  if ((S.ui.stockMode || 'collab') === 'regular') return regularPanel();
+  if ((S.ui.stockMode || 'collab') === 'regular' && S.ui.regPrev) return regularPanel();
   const list = S.inbounds.filter(x => S.stores.includes(x.store) && x.kind !== 'regular').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   if (S.ui.ib === 'new') return ibNewView();
   const ib = S.inbounds.find(x => x.id === S.ui.ib);
@@ -5077,7 +5091,10 @@ function countMatchRow(r) {
   if (!cand.length && sku) cand = findProduct(sku);
   if (!cand.length && name) cand = nameHits(name);
   if (!cand.length && name) { const hit = (S.byLoose || {})[looseKey(name)] || []; const seen = new Set(); cand = hit.filter(p => !seen.has(p.id) && seen.add(p.id)); }
-  return { ...r, bc, pid: cand.length === 1 ? cand[0].id : '', multi: cand.length > 1 };
+  if (!cand.length && name) { const al = S.saleAlias || {}; const ap = al[String(name).trim()] || al[saleKey(name)]; if (ap && S.P[ap]) cand = [S.P[ap]]; }
+  let linkCands = null;
+  if (!cand.length && name) { const cs = similarCandidates(name); if (cs.length) linkCands = cs.map(c => ({ pid: c.p.id, name: c.p.name, score: Math.round(c.score * 100) })); }
+  return { ...r, bc, pid: cand.length === 1 ? cand[0].id : '', multi: cand.length > 1, linkCands };
 }
 const COUNT_WORDS = ['실입고수량', '실제수량확인', '실제수량', '수량확인', '확인수량', '실제재고', '현장수량', '실재고', '실수량', '실입고', '실수령', '센수량', '실사'];
 function normHead(s) { return String(s ?? '').replace(/[\s\n\r\t()（）\[\]{}:：·.\-_/]/g, '').toLowerCase(); }
@@ -5684,10 +5701,15 @@ function countSetPreview(parsed, src) {
     if (prev) { prev.qty += r.qty; if (r.bins) { prev.wh = (prev.wh || 0) + (r.wh || 0); prev.cabQty = (prev.cabQty || 0) + (r.cabQty || 0); prev.bins = true; } prev.lines++; prev.diff = prev.qty - prev.book; }
     else matched.set(r.pid, { pid: r.pid, name: S.P[r.pid].name, code: S.P[r.pid].barcode || S.P[r.pid].sku || '', qty: r.qty, book, bookCab, bookWh: book - bookCab, wh: r.wh, cabQty: r.cabQty, bins: !!r.bins, diff: r.qty - book, lines: 1 });
   }
+  let outOfScope = 0;
+  if (S.view === 'count') {
+    const ids = scopePids();
+    for (const pid of [...matched.keys()]) if (!ids.has(pid)) { matched.delete(pid); outOfScope++; }
+  }
   const seen = new Set([...matched.keys()]);
   const absent = S.products.filter(p => stockOf(st, p.id) !== 0 && !seen.has(p.id)).length;
   const blankN = (parsed.items || []).filter(r => r.blank || r.qty == null).length;
-  S.ui.cntPrev = { src, store: st, matched: [...matched.values()], missing, fresh: [...fresh.values()], absent, blankN, cols: parsed.cols || [], prod: parsed.prod, qty: parsed.qty, prodLabel: parsed.prodLabel, qtyLabel: parsed.qtyLabel };
+  S.ui.cntPrev = { src, store: st, matched: [...matched.values()], missing, fresh: [...fresh.values()], absent, blankN, outOfScope, cols: parsed.cols || [], prod: parsed.prod, qty: parsed.qty, prodLabel: parsed.prodLabel, qtyLabel: parsed.qtyLabel };
   S.ui.cntLine = readLineText('', parsed.planLabel, parsed.qtyLabel) + ((parsed.items || []).some(r => r.bins) ? ' · 창고와 매대를 따로 비교' : '');
   S.ui.cntWarns = parsed.warns || [];
   S.ui.cntMsg = null;
@@ -5869,6 +5891,8 @@ async function countRegisterRaw() {
   S.ui.cntUndo = { store: st, at: new Date().toISOString(), before, beforeCab, after: Object.fromEntries(Object.keys(before).map(pid => [pid, stockOf(st, pid)])), afterCab: Object.fromEntries(Object.keys(before).map(pid => [pid, shelfOf(st, pid)])), created, batch: countBatch ? countBatch.id : '' };
   try { localStorage.setItem('smg-count-undo', JSON.stringify(S.ui.cntUndo)); } catch (e) { }
   persistDemoState();
+  try { S.ui.lastLoss = recordLoss(st, before); } catch (e) { console.warn(e); }
+  { const base = stockBaseLoad(); base[st] = today(); try { localStorage.setItem('smg-stock-base', JSON.stringify(base)); } catch (e) {} }
   S.ui.cntPrev = null; S.ui.cntCands = null; S.ui.cntSheet = ''; S.ui.cntVend = null;
 }
 function countApply(rows, src) {
@@ -5925,7 +5949,7 @@ function countScanPanel() {
       <div class="cam"><b>바코드 연속 스캔</b><p>찍을 때마다 수량이 1개 늘어납니다. 작업자 ${esc(whoName())}</p>
         <button type="button" class="btn pri" id="cntCam">📷 바코드 찍기</button></div>
       <div class="scanpair" style="margin-top:8px">
-        <button type="button" class="btn ${mode === 'plus' ? 'pri' : ''}" data-cntmode="plus">연속 스캔 (찍을 때마다 +1)</button>
+        <button type="button" class="btn ${mode === 'plus' ? 'pri' : ''}" data-cntmode="plus"><span class="nw">연속 스캔 ·</span> <span class="nw">찍을 때마다 +1</span></button>
         <button type="button" class="btn ${mode === 'qty' ? 'pri' : ''}" data-cntmode="qty">한 번 찍고 수량 적기</button>
       </div>
       <div class="pqrow" style="margin-top:8px"><input id="hqManBc" class="inp" inputmode="numeric" placeholder="바코드 번호 직접 입력" aria-label="바코드 번호 직접 입력" style="flex:1 1 160px;min-height:48px"><button type="button" class="btn pri" id="hqManGo">번호로 넣기</button></div>
@@ -5949,6 +5973,10 @@ function countScanPanel() {
     <div class="scanpair"><button type="button" class="btn" id="cntExcelRecv">실사 결과 엑셀로 받기</button><button type="button" class="btn" id="cntScanClear">스캔 기록 비우기</button>${(matched.length) ? '<button type="button" class="btn pri" data-cntgo="1">실사 결과 확인</button>' : ''}</div>
   </div>`;
 }
+function countAdjustCard() {
+  const on = isOnhand();
+  return `<div class="card menu-card" id="cntAdjustCard"><h2>실재고 맞추기</h2><div class="menu-grid"><button type="button" class="btn menu-line ${on ? '' : 'pri'}" data-cntadjust="count" aria-pressed="${!on}"><span>실사 수량 올리기</span><small>실제 센 수량과 비교</small></button><button type="button" class="btn menu-line ${on ? 'pri' : ''}" data-cntadjust="onhand" aria-pressed="${on}"><span>실재고 입력</span><small>이 수량으로 바꾸기</small></button></div><p class="menu-help">확정 전에 현재 재고와 바뀐 뒤 재고를 보여 드립니다.</p></div>`;
+}
 function countView() {
   if (S.ui.cntUndo === undefined) { try { S.ui.cntUndo = JSON.parse(localStorage.getItem('smg-count-undo') || 'null'); } catch (e) { S.ui.cntUndo = null; } }
   const st = S.stores[0];
@@ -5956,6 +5984,7 @@ function countView() {
   const kind = isOnhand() ? '실재고 입력' : '실사';
   const sel = p ? countSel(p) : { m: 0, n: 0 };
   return `${head(kind, `${esc(storeName(st))} · 바코드를 찍을 때마다 실사 수량이 1개씩 늘어요`, (sel.m || sel.n) ? `<button class="btn pri" data-cntgo="1">${countRegLabel(p)}</button>` : '')}
+  ${countAdjustCard()}
   ${isOnhand() ? '' : countScanPanel()}
   <div class="card cntbox">
     ${excelZone('cntFile', isOnhand() ? 'onhand' : 'count')}
@@ -6232,7 +6261,7 @@ function chg(ch, digits = 1) {
 const addMonths = (d, n) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(dd, last)).padStart(2, '0')}`; };
 // 비교 기간: auto = 하루면 지난주 같은 요일, 1일부터면 지난달 같은 날짜, 그 밖엔 바로 앞 같은 일수 / month = 지난달 같은 날짜 / year = 작년 같은 날짜 / prev = 바로 앞 같은 일수
 function cmpRange(a, b, mode = 'auto') {
-  const len = daysBetween(a, b) + 1;
+  const len = lossDaysBetween(a, b) + 1;
   if (mode === 'auto') mode = len === 1 ? 'week' : a.slice(8) === '01' ? 'month' : 'prev';
   if (mode === 'week') return { pa: addDays(a, -7), pb: addDays(b, -7), mode, label: len === 1 ? `지난 주 같은 요일 · ${md(addDays(a, -7))}` : `1주 전 (${md(addDays(a, -7))} ~ ${md(addDays(b, -7))})` };
   if (mode === 'month') { const pa = addMonths(a, -1); let pb = addMonths(b, -1); if (b.slice(8) >= '28' && b === addDays(addMonths(b.slice(0, 8) + '01', 1), -1)) pb = addDays(a.slice(0, 8) + '01', -1); return { pa, pb, mode, label: `지난 달 같은 날짜 (${md(pa)} ~ ${md(pb)})` }; }
@@ -6469,7 +6498,7 @@ function salesView() {
   const bs = salesBasis(sum, selA, selB);
   const a = bs.a, b = bs.b;
   const per = aggregate(stores, a, b);
-  const len = daysBetween(a, b) + 1; const cr = cmpRange(a, b, S.ui.cmpMode || 'auto'); const pa = cr.pa, pb = cr.pb;
+  const len = lossDaysBetween(a, b) + 1; const cr = cmpRange(a, b, S.ui.cmpMode || 'auto'); const pa = cr.pa, pb = cr.pb;
   const cmpLabel = cr.label.split(' (')[0] + ' 대비';
   S.ui.cmpCtx = { a, b, stores: sum };
   const prev = aggregate(stores, pa, pb);
@@ -6498,7 +6527,7 @@ function salesView() {
       <div class="fg"><div class="fl">빠른 선택</div><div class="fquick" role="group" aria-label="빠른 기간">${presetBtns}</div></div>
       <div class="fg"><div class="fl">기간</div><div class="frange srange"><div class="fd"><span>시작</span>${dateSel('ra', selA)}</div><span class="fsep">~</span><div class="fd"><span>종료</span>${dateSel('rb', selB)}</div></div></div>
     </div>
-    <p class="speriod">선택 기간 <b>${fr(selA, selB)}</b> <span class="muted">· ${daysBetween(selA, selB) + 1}일 · 시작·끝 포함 · ${how}</span>${bs.shifted ? ` <span class="muted">· 오늘은 아직 마감 전이라 <b>${basisDay(b)} 기준</b>으로 보여 줍니다</span>` : ''}</p>
+    <p class="speriod">선택 기간 <b>${fr(selA, selB)}</b> <span class="muted">· ${lossDaysBetween(selA, selB) + 1}일 · 시작·끝 포함 · ${how}</span>${bs.shifted ? ` <span class="muted">· 오늘은 아직 마감 전이라 <b>${basisDay(b)} 기준</b>으로 보여 줍니다</span>` : ''}</p>
     ${multi ? `<div class="field"><label>합산에 넣을 매장</label><div class="chips">${stores.map(s => `<label class="chip ${sum.includes(s) ? 'on' : ''}" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-sum="${s}" ${sum.includes(s) ? 'checked' : ''} style="accent-color:var(--red)"><span class="dot" style="background:${storeColor(s)}"></span>${esc(storeName(s))}</label>`).join('')}</div></div>` : ''}
   </div>
   ${noSales ? `<div class="card"><div class="empty">이 기간(${fr(a, b)}) 매출 자료가 없습니다.${last ? `<br>마지막으로 올린 날은 ${fd(last)}입니다.` : '<br>아직 올린 매출 파일이 없습니다.'}<br>다른 기간을 고르거나 [토스포스 파일 올리기]로 넣어 주세요.</div></div>` : ''}
@@ -6698,7 +6727,7 @@ async function commitPopIn(el) {
 }
 function popDday(start) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '')) return '';
-  const n = daysBetween(today(), start);
+  const n = lossDaysBetween(today(), start);
   return n > 0 ? 'D-' + n : n === 0 ? 'D-Day' : 'D+' + (-n);
 }
 function popupHub() {
@@ -7062,6 +7091,7 @@ function posDrawer() {
   ${tossStatusInDrawer()}
   ${pv ? pv.err ? `<div class="note bad">🔺 ${esc(pv.err)}</div>` : `<div class="card"><h2>확인 · ${esc(storeName(pv.store))}</h2>
     ${posFileSummary(pv)}
+    ${pv.beforeBase && pv.beforeBase.length ? `<div class="note">실재고로 맞춘 날보다 이전 판매 ${pv.beforeBase.length}일치는 이미 실재고에 반영되어 있어 다시 빼지 않습니다.</div>` : ''}
     ${pv.days.length > 10 ? `<details class="posdays"><summary>날짜별 확인 ${fmt(pv.days.length)}일</summary><div class="alerts">${posDayAlerts(pv)}</div></details>` : `<div class="alerts">${posDayAlerts(pv)}</div>`}
     ${pv.match ? `<div class="al"><span class="ic">${pv.unmatched.length ? '🔸' : '✔'}</span><span class="tx">재고 차감: 상품 <b>${fmt(pv.matchN)}종</b> 찾음${pv.newDays.length ? ` · 뺄 수량 ${fmt(pv.matchQ)}개` : ''}${pv.unmatched.length ? ` · 못 찾은 상품 <b>${pv.unmatched.length}종</b> (${fmt(pv.unmatched.reduce((a, b) => a + b.q, 0))}개) — 아래에서 이어 주지 않으면 재고에서 빼지 않습니다` : ''}</span></div>` : ''}</div>
     ${pv.unmatched.length ? `<details class="posun" ${pv.unmatched.length <= 12 ? 'open' : ''}><summary>못 찾은 상품 ${pv.unmatched.length}종 모두 보기 · 상품 이어 주기</summary>
@@ -7226,8 +7256,11 @@ async function readPos(f, store) { await needX();
     // 매장별·날짜별로 차감 기록이 없는 날만 재고에서 뺌
     const deducted = await readPosDeductedDays(store, days.map(d => d.date));
     const lastPos = lastPosSaleDate(store);
-    const newDays = [...new Set(days.map(d => d.date))].filter(d => !deducted.has(d)).sort();
-    S.ui.posPreview = posRecalc({ store, days, file: f.name, lastPos, newDays, links: {}, deduct: newDays.length > 0, negOk: false, readNotes: [...new Set(posReadNotes)], columns: posColumnInfo, createNew: true });
+    const baseDay = stockBaseLoad()[store] || '';
+    let newDays = [...new Set(days.map(d => d.date))].filter(d => !deducted.has(d)).sort();
+    const beforeBase = baseDay ? newDays.filter(d => d < baseDay) : [];
+    if (baseDay) newDays = newDays.filter(d => d >= baseDay);
+    S.ui.posPreview = posRecalc({ store, days, file: f.name, lastPos, newDays, beforeBase, links: {}, deduct: newDays.length > 0, negOk: false, readNotes: [...new Set(posReadNotes)], columns: posColumnInfo, createNew: true });
   } catch (err) {
     S.ui.posPreview = { store, err: /password|encrypted|Wrong/i.test(String(err && err.message)) ? `zip 비밀번호가 맞지 않습니다. 관리 › 파일 비밀번호에서 ${storeName(store)} 비밀번호를 확인해 주세요.` : String(err.message || err) };
   }
@@ -8756,7 +8789,7 @@ function collabView() {
   </div></div>`;
   if (!r) return top + '<div class="empty">이 매장에 등록된 IP 일정이 없습니다. IP 현황에서 일정을 추가해 주세요.</div>';
   const a = cb.a, b = cb.b, R = collabCalc(st0, r, a, b), T = R.T;
-  const days = daysBetween(a, b) + 1, cats = catsLabel(r), near = nearbyUnmatchedCats(st0, r, a, b);
+  const days = lossDaysBetween(a, b) + 1, cats = catsLabel(r), near = nearbyUnmatchedCats(st0, r, a, b);
   const eq = `<div class="card eqcard" id="cbTot" data-in="${T.in}" data-sold="${T.sold}" data-etc="${T.etc}" data-now="${T.now}">
     <h2>${esc(r.ip)} <span class="r">${md(a)} ~ ${md(b)} · ${days}일 · 토스포스 카테고리 ${cats.map(esc).join(', ')}</span></h2>
     ${near.length ? `<p class="src" id="cbCatHint">토스 매출에는 ${near.map(([ip, x]) => `‘${esc(ip)}’(${fmt(x.s)}원)`).join(', ')}이(가) 있습니다. 설정 카테고리와 이름이 달라 합계에 넣지 않았습니다. IP 현황에서 토스포스 카테고리를 맞춰 주세요.</p>` : ''}
@@ -8849,6 +8882,18 @@ function bind() {
     const pick = ev.target.closest('[data-cntpick]');
     if (pick && S.ui.cntPrev && !ev.target.closest('input.inp')) { const key = pick.dataset.cntpick; const x = (S.ui.cntPrev.fresh || []).find(f => f.key === key); if (x) { x.on = !x.on; S.ui.cntSkip = S.ui.cntSkip || {}; S.ui.cntSkip[key] = !x.on; S.ui.cntNoScroll = true; render(); } return; }
     if (d.role) { const u = previewUser(d.role); if (canPreview() && u && roleRank(u) >= roleRank(S.actor)) { setUser(u, { preview: true }); if (stockFloor()) S.view = 'home'; } render(); return; }
+    if (d.ibmanual != null) { openPlanReg('inbound'); return; }
+    if (d.ibsamplemenu != null) {
+      confirmDrawer('샘플 양식 받기', `<div class="menu-grid menu-samples"><button type="button" class="btn" data-sample="plan">입고 예정·실입고 양식</button><button type="button" class="btn" data-sample="actual">실입고 양식</button><button type="button" class="btn" data-sample="regular">상설 상품 양식</button><button type="button" class="btn" data-sample="collab">콜라보 상품 양식</button></div>`, '닫기', () => {});
+      return;
+    }
+    if (d.goinbound != null) { S.view = 'inbound'; S.ui.ib = null; S.ui.stockMode = 'collab'; S.ui.drawer = null; render(); goTop(); return; }
+    if (d.cntadjust) {
+      if ((S.ui.cntKind || 'count') !== d.cntadjust) { S.ui.cntKind = d.cntadjust; S.ui.cntPrev = null; S.ui.cntMsg = null; }
+      render();
+      const f = document.getElementById('cntFile'); if (f) f.click();
+      return;
+    }
     if (d.stockmode) { S.ui.stockMode = d.stockmode; S.ui.ib = null; render(); return; }
     if (d.stockup) { const kind = d.stockup; pickFile('.xlsx,.xls,.csv', f => stockUpload(kind, f).catch(e => toast(e.message || String(e)))); return; }
     if (d.sample) { downloadSample(d.sample).catch(e => toast(e.message || String(e))); return; }
@@ -10393,7 +10438,12 @@ function sgUniItems(u) {
     const bc = String(r.bc || '');
     let p = bc ? productByBarcode(bc) : null;
     if (!p && !bc && r.pid) p = S.P[r.pid];
-    if (!p && !bc && r.name) { const hits = nameHits(r.name); if (hits.length === 1) p = hits[0]; }
+    let linkCands = null;
+    if (!p && r.name) {
+      const lk = linkProduct(r.name, '');
+      if (lk.p) p = lk.p;
+      else if (lk.candidates && lk.candidates.length) linkCands = lk.candidates;
+    }
     const key = p ? 'p:' + p.id : 'n:' + (bc || r.sku || norm(r.name));
     const gift = r.goodsKind === '특전';
     const plan = u.plan >= 0 ? sgNum(r.plan) : null;
@@ -10412,7 +10462,7 @@ function sgUniItems(u) {
       price: gift ? 0 : (r.price == null ? null : r.price),
       goodsKind: gift ? '특전' : (r.goodsKind || ''),
       ip: ip.ip || '', cat: ip.cat || '', vendor: r.vendor || '', note: r.note || '',
-      warn: false
+      warn: false, linkCands: linkCands ? linkCands.map(c => ({ pid: c.p.id, name: c.p.name, score: Math.round(c.score * 100) })) : null
     });
   }
   return { items: [...map.values()] };
@@ -10424,6 +10474,21 @@ function sgUniMatches(u, kind) {
     .map(ib => ({ ib, overlap: (ib.items || []).filter(x => items.some(r => ibItemMatch(x, r))).length }))
     .filter(x => x.overlap > 0)
     .sort((a, b) => b.overlap - a.overlap || String(b.ib.at || '').localeCompare(String(a.ib.at || '')));
+}
+
+function sgReceivedMatches(u) {
+  const items = sgUniItems(u).items;
+  return (S.inbounds || []).filter(ib => ib.store === u.store && ib.status === 'received' && (ib.items || []).length && !ib.addOf)
+    .map(ib => ({ ib, overlap: (ib.items || []).filter(x => items.some(r => ibItemMatch(x, r))).length }))
+    .filter(x => x.overlap > 0)
+    .sort((a, b) => b.overlap - a.overlap || String(b.ib.at || '').localeCompare(String(a.ib.at || '')));
+}
+function sgRemainQty(ib) {
+  if (!ib || ib.noPlan) return 0;
+  return (ib.items || []).reduce((a, x) => a + Math.max(0, Number(x.plan || 0) - Number(x.actual || 0) - Number(x.laterActual || 0)), 0);
+}
+function sgSameFileDups(u, ib) {
+  return (S.inbounds || []).filter(o => o.id !== ib.id && o.store === ib.store && u.hash && ((o.fileHash && o.fileHash === u.hash) || (o.actHash && o.actHash === u.hash)));
 }
 function sgUniAuto(u) {
   const items = sgUniItems(u).items;
@@ -10440,6 +10505,19 @@ function sgUniAuto(u) {
   const open = sgUniMatches(u, 'open');
   if (!receivedDup && open.length) { u.mode = 'existing'; u.target = open[0].ib.id; }
   else u.mode = 'receive';
+  u.addOffer = false;
+  if (u.mode === 'receive' && !receivedDup) {
+    const prev = sgReceivedMatches(u);
+    if (prev.length) {
+      u.addOffer = true;
+      u.addTarget = prev[0].ib.id;
+      u.addRemain = sgRemainQty(prev[0].ib);
+      if (!u.addChosen) {
+        if (u.addRemain > 0) { u.mode = 'remain'; u.target = u.addTarget; }
+        else u.mode = 'receive';
+      } else if (u.mode === 'remain') u.target = u.addTarget;
+    }
+  }
 }
 function sgUniGoods(u) {
   const target = (S.inbounds || []).find(x => x.id === u.target);
@@ -10462,6 +10540,7 @@ function sgUniBuild(u) {
     });
     got.items.forEach((r, i) => { if (!used.has(i)) items.push({ ...r, plan: 0, notInPlan: true }); });
   }
+  items.forEach(x => { x.goodsSet = sgUniGoods(u); });
   const base = u.mode === 'existing' && target ? JSON.parse(JSON.stringify(target)) : {};
   const ip = items.map(x => x.ip).find(Boolean) || '';
   return {
@@ -10538,6 +10617,10 @@ async function sgUnifiedFile(file) {
       const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
       if (best && best[1] > items.length / 2) { u.popup = best[0]; u.goods = 'collab'; }
     }
+    if (u.goods === 'regular' && u.actual < 0 && u.plan >= 0) {
+      const lab = normHead(labels[u.plan] || '');
+      if (!/예정/.test(lab)) { u.actual = u.plan; u.plan = -1; u.regularReceived = true; }
+    }
     sgUniAuto(u);
     S.ui.ibUnified = u;
     sgUniShow();
@@ -10556,9 +10639,9 @@ function sgUniShow() {
     const diffs = items.filter(x => x.actual != null && Number(x.actual) !== Number(x.plan || 0));
     const blanks = items.filter(x => x.actual == null);
     const target = (S.inbounds || []).find(x => x.id === u.target);
-    const duplicates = ibDuplicates(ib);
-    const otherDups = duplicates.filter(x => u.mode !== 'plan' || x.fileHash === u.hash || ibFileBase(x.src) === ibFileBase(u.src));
-    const needsDup = u.mode === 'late' ? false : (u.mode === 'plan' || u.mode === 'receive' || u.mode === 'existing') && otherDups.some(x => u.mode !== 'existing' || x.status === 'received');
+    const duplicates = sgSameFileDups(u, ib);
+    const otherDups = duplicates;
+    const needsDup = u.mode === 'late' ? false : otherDups.length > 0;
     const h = findHeader(clipBigo(u.rows));
     const cols = ibAvailableQtyCols(u.rows, [u.plan, u.actual]);
     const select = (key, label) => '<div class="ibmap-field"><label for="uni-' + key + '">' + label + '</label><select class="inp" id="uni-' + key + '" data-unisel="' + key + '"><option value="-1"' + (u[key] < 0 ? ' selected' : '') + '>사용 안 함</option>' +
@@ -10567,7 +10650,8 @@ function sgUniShow() {
       receive: '새 입고로 등록하고 재고에 더하기',
       existing: '기존 입고 예정과 비교하고 재고에 더하기',
       plan: '입고 예정만 등록하기',
-      late: '먼저 입고된 건에 예정만 붙이기'
+      late: '먼저 입고된 건에 예정만 붙이기',
+      remain: '기존 입고의 남은 수량 입고'
     };
     const open = sgUniMatches(u, 'open'), late = sgUniMatches(u, 'late');
     const targets = u.mode === 'existing' ? open : u.mode === 'late' ? late : [];
@@ -10589,7 +10673,7 @@ function sgUniShow() {
     if (extra) warns.push('기존 입고 예정에 없는 상품 ' + extra + '종도 실제 들어온 수량만큼 재고에 더합니다.');
     const gifts = items.filter(x => x.goodsKind === '특전').length;
     const fresh = items.filter(x => !(x.pid && S.P[x.pid])).length;
-    const isReceive = u.mode === 'receive' || u.mode === 'existing';
+    const isReceive = u.mode === 'receive' || u.mode === 'existing' || u.mode === 'remain';
     const zeroBlock = isReceive ? !(actual > 0) : u.mode === 'plan' || u.mode === 'late' ? !items.some(x => Number(x.plan) > 0) : false;
     const missingTarget = (u.mode === 'existing' || u.mode === 'late') && !target;
     const block = !items.length || zeroBlock || missingTarget || ((u.ambiguous && !u.checked)) || (needsDup && !u.duplicateOk) || u.busy;
@@ -10617,9 +10701,15 @@ function sgUniShow() {
       myStores().map(s => '<option value="' + esc(s) + '"' + (s === u.store ? ' selected' : '') + '>' + esc(storeName(s)) + '</option>').join('') + '</select></div>' +
       '<div class="ibmap-field"><label>상품 구분</label><div class="ibmap-grid uni-goods"><button type="button" class="btn ' + (sgUniGoods(u) === 'collab' ? 'pri' : '') + '" data-unigoods="collab" aria-pressed="' + (sgUniGoods(u) === 'collab') + '">콜라보</button><button type="button" class="btn ' + (sgUniGoods(u) === 'regular' ? 'pri' : '') + '" data-unigoods="regular" aria-pressed="' + (sgUniGoods(u) === 'regular') + '">상설</button></div></div></div>';
     html += '<div class="ibmap-field ibdirect-map"><label for="uni-mode">처리 방법 · 자동으로 골랐습니다</label><select class="inp" id="uni-mode" data-unisel="mode">' +
-      Object.entries(choices).filter(([k]) => (k !== 'existing' || open.length) && (k !== 'late' || late.length)).map(([k, v]) => '<option value="' + k + '"' + (u.mode === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>';
+      Object.entries(choices).filter(([k]) => (k !== 'existing' || open.length) && (k !== 'late' || late.length) && (k !== 'remain' || u.addOffer) && (k !== 'receive' || true)).map(([k, v]) => '<option value="' + k + '"' + (u.mode === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>';
+    if (u.addOffer) html += '<div class="ibmap-field" id="addChoice"><label>추가 입고 방법 · 기본값을 자동으로 골랐습니다</label><div class="menu-grid"><button type="button" class="btn ' + (u.mode === 'remain' ? 'pri' : '') + '" data-addmode="remain" data-addtarget="' + esc(u.addTarget || '') + '">기존 입고의 남은 수량 입고</button><button type="button" class="btn ' + (u.mode === 'receive' ? 'pri' : '') + '" data-addmode="extra">새 추가 입고</button></div><p class="ibmap-help">' + (u.addRemain > 0 ? '기존 입고에 남은 수량 ' + fmt(u.addRemain) + '개가 있어 남은 수량 입고를 기본으로 골랐습니다.' : '기존 입고에 남은 수량이 없어 새 추가 입고를 기본으로 골랐습니다.') + ' 어느 쪽이든 재고에 더하고, 입고 기록은 따로 남깁니다.</p></div>';
     if (u.mode === 'existing' || u.mode === 'late') html += '<div class="ibmap-field ibdirect-map"><label for="uni-target">연결할 입고</label><select class="inp" id="uni-target" data-unisel="target">' +
       targets.map(c => '<option value="' + esc(c.ib.id) + '"' + (u.target === c.ib.id ? ' selected' : '') + '>' + esc(c.ib.title) + ' · 겹침 ' + c.overlap + '종</option>').join('') + '</select></div>';
+    { const pend = items.filter(x => !x.pid && x.linkCands && x.linkCands.length);
+      if (pend.length) html += '<div class="ibnotice check" id="linkCandidates"><p><b>이 상품 맞나요? 확인이 필요한 줄 ' + pend.length + '개</b></p>' + pend.map(x => '<div class="link-cand"><span>' + esc(x.name) + '</span>' + x.linkCands.map(c => '<button type="button" class="btn" data-linkalias="' + esc(x.name) + '|' + esc(c.pid) + '">' + esc(c.name) + ' · 맞음</button>').join('') + '</div>').join('') + '<p class="ibmap-help">확인하지 않아도 막지 않습니다. 확인한 연결은 다음부터 자동으로 이어집니다.</p></div>';
+      const none = items.filter(x => !x.pid && !(x.linkCands && x.linkCands.length));
+      if (none.length) html += '<p class="ibsum-note">연결하지 못한 줄 ' + none.length + '개는 새 상품으로 등록합니다. 막지 않습니다.</p>';
+    }
     html += '<h3 class="ibsum-h">상품별 확인</h3><p class="ibsum-note">새 상품 ' + fresh + '종' + (gifts ? ' · 특전 ' + gifts + '종 (판매가 0원)' : '') + '</p>';
     html += '<div class="sg-table"><div class="sg-tr sg-th"><span>상품 · 예정 / 실입고</span><span>현재 재고</span><span>반영 후</span></div>' +
       items.slice(0, 300).map(x => {
@@ -10660,6 +10750,18 @@ async function sgUniConfirm() {
     if (u.mode === 'existing' && (!target || target.status === 'received')) throw new Error('이미 확정되었거나 삭제된 입고입니다. 파일을 다시 올려 주세요.');
     if ((S.inbounds || []).some(x => x.id === u.id && x.status === 'received')) throw new Error('이미 확정한 입고입니다.');
     const ib = sgUniBuild(u);
+    if (u.mode === 'remain') {
+      const parent = (S.inbounds || []).find(x => x.id === (u.addTarget || u.target));
+      ib.addOf = parent ? parent.id : '';
+      ib.addKind = 'remain';
+      const rounds = (S.inbounds || []).filter(x => x.addOf && parent && x.addOf === parent.id).length;
+      ib.round = rounds + 2;
+      ib.title = (parent ? parent.title : ib.title) + ' · ' + ib.round + '차 추가 입고';
+      if (parent && !parent.round) parent.round = 1;
+    } else if (u.mode === 'receive' && u.addOffer) {
+      ib.addKind = 'extra';
+      ib.roundLabel = '추가 입고';
+    }
     if (u.mode === 'plan') {
       if (!ib.items.some(x => Number(x.plan) > 0)) throw new Error('등록할 예정 수량이 없습니다.');
       ib.items.forEach(x => { x.actual = null; });
@@ -10695,6 +10797,17 @@ async function sgUniConfirm() {
       }
     }
     if (u.mode !== 'plan') await ibConfirm(ib);
+    if (u.mode === 'remain' && ib.addOf) {
+      const parent = (S.inbounds || []).find(x => x.id === ib.addOf);
+      if (parent) {
+        for (const x of ib.items || []) {
+          if (!(Number(x.actual) > 0)) continue;
+          const hit = (parent.items || []).find(y => ibItemMatch(y, x));
+          if (hit) hit.laterActual = Number(hit.laterActual || 0) + Number(x.actual || 0);
+        }
+        if (DB.saveInbound) await DB.saveInbound(parent);
+      }
+    }
     else persistDemoState();
     S.ui.ibUnified = null; S.ui.drawer = null; S.view = 'inbound'; S.ui.stockMode = 'collab'; S.ui.ibForm = null; S.ui.ib = ib.id;
     persistDemoState();
@@ -10717,6 +10830,7 @@ function sgApplyInboundMeta(p, x) {
   }
   if (x.bc && !p.barcode && norm(p.name) === norm(x.name || '')) { p.barcode = String(x.bc); changed = true; }
   if (!p.ip && x.ip) { p.ip = x.ip; changed = true; }
+  if (!p.goods && x.goodsSet) { p.goods = x.goodsSet; changed = true; }
   if (changed && DB.saveProduct) DB.saveProduct(p);
 }
 document.addEventListener('click', async e => {
@@ -10746,7 +10860,7 @@ document.addEventListener('change', e => {
       if (!myStores().includes(t.value)) return;
       u.store = t.value; u.duplicateOk = false; sgUniAuto(u);
     } else if (k === 'mode') {
-      u.mode = t.value;
+      u.mode = t.value; u.addChosen = true; if (u.mode === 'remain') u.target = u.addTarget || '';
       const cs = u.mode === 'existing' ? sgUniMatches(u, 'open') : u.mode === 'late' ? sgUniMatches(u, 'late') : [];
       u.target = cs.length ? cs[0].ib.id : '';
     } else if (k === 'target') u.target = t.value;
@@ -10957,6 +11071,401 @@ async function savePos() {
   } finally { sgPosChecking = false; }
 }
 
+
+/* ───────── v168 콜라보·상설 구분, 팝업 실사·로스, 추가 입고 ───────── */
+const LOSS_KEY = 'smg-loss-log';
+function lossLoad() {
+  if (S.lossLog) return S.lossLog;
+  try { S.lossLog = JSON.parse(localStorage.getItem(LOSS_KEY) || '[]') || []; } catch (e) { S.lossLog = []; }
+  return S.lossLog;
+}
+function lossSave() {
+  try { localStorage.setItem(LOSS_KEY, JSON.stringify(S.lossLog || [])); } catch (e) {}
+  persistDemoState();
+}
+function stockBaseLoad() {
+  if (S.stockBase) return S.stockBase;
+  try { S.stockBase = JSON.parse(localStorage.getItem('smg-stock-base') || '{}') || {}; } catch (e) { S.stockBase = {}; }
+  return S.stockBase;
+}
+function popupShort(d) { return String(d && d.name || '').replace(/\s*(The Final Season\s*)?팝업스토어\s*$/, '').trim(); }
+let _ppMemo = new Map(), _ppSig = '';
+function popupPids(doc) {
+  const sig = (S.products || []).length + '|' + (S.inbounds || []).length + '|' + (S.inbounds || []).map(x => x.id + x.status).join(',');
+  if (sig !== _ppSig) { _ppMemo = new Map(); _ppSig = sig; }
+  if (doc && _ppMemo.has(doc.id)) return _ppMemo.get(doc.id);
+  const set = new Set();
+  if (!doc) return set;
+  const dn = norm(popupShort(doc));
+  const names = new Set((doc.items || []).map(x => norm(x.name || '')));
+  const loose = new Set((doc.items || []).map(x => saleKey(x.name || '')));
+  for (const p of S.products || []) {
+    const ip = norm(p.ip || '');
+    if (names.has(norm(p.name))) { set.add(p.id); continue; }
+    const samePop = dn && (norm(p.ip || '').includes(dn) || norm(p.name || '').includes(dn));
+    if (samePop && loose.has(saleKey(p.name))) set.add(p.id);
+  }
+  for (const ib of S.inbounds || []) if ((ib.popup && (norm(ib.popup) === norm(doc.name) || norm(ib.popup) === dn)) || (ib.ip && dn && norm(ib.ip) === dn) || (dn && norm(ib.title || '').includes(dn))) for (const x of ib.items || []) if (x.pid) set.add(x.pid);
+  if (doc) _ppMemo.set(doc.id, set);
+  return set;
+}
+let _pgMemo = new Map(), _pgSig = '';
+function productGoods(p) {
+  if (!p) return 'regular';
+  if (p.goods === 'collab' || p.goods === 'regular') return p.goods;
+  const sig = (S.products || []).length + '|' + (S.inbounds || []).length + '|' + ((S.inbounds || []).map(x => x.id + x.status + (x.goods || '')).join(','));
+  if (sig !== _pgSig) { _pgMemo = new Map(); _pgSig = sig; }
+  if (_pgMemo.has(p.id)) return _pgMemo.get(p.id);
+  const g = productGoodsRaw(p);
+  _pgMemo.set(p.id, g);
+  return g;
+}
+function productGoodsRaw(p) {
+  for (const ib of S.inbounds || []) {
+    const g = ib.goods;
+    if ((g === 'collab' || g === 'regular') && (ib.items || []).some(x => x.pid === p.id)) { if (g === 'collab') return 'collab'; }
+  }
+  for (const d of popupDocs()) if (popupPids(d).has(p.id)) return 'collab';
+  return 'regular';
+}
+function goodsTab() { return S.ui.goodsTab === 'regular' ? 'regular' : 'collab'; }
+function goodsTabsHtml() {
+  const t = goodsTab();
+  return '<div class="goods-tabs" role="tablist" aria-label="콜라보 팝업과 상설 구분"><button type="button" role="tab" class="btn gtab' + (t === 'collab' ? ' on' : '') + '" data-goodstab="collab" aria-selected="' + (t === 'collab') + '">콜라보 팝업</button><button type="button" role="tab" class="btn gtab' + (t === 'regular' ? ' on' : '') + '" data-goodstab="regular" aria-selected="' + (t === 'regular') + '">상설</button></div>';
+}
+function activePopups() {
+  const t = today();
+  const docs = popupDocs().filter(d => (!d.start || d.start <= t) && (!d.end || d.end >= t));
+  return docs.length ? docs : popupDocs().slice(-1);
+}
+function countPopup() {
+  const list = popupDocs();
+  const chosen = list.find(d => d.id === S.ui.countPop);
+  if (chosen) return chosen;
+  return activePopups()[0] || null;
+}
+function scopeInfo() {
+  if (goodsTab() === 'regular') {
+    const ip = S.ui.regIp || '';
+    return { kind: 'regular', key: 'regular' + (ip ? ':' + ip : ''), name: '상설' + (ip ? ' · ' + ip : ''), ip };
+  }
+  const d = countPopup();
+  return { kind: 'collab', key: 'pop:' + (d ? d.id : ''), name: d ? popupShort(d) : '콜라보 팝업', doc: d };
+}
+function scopePids(sc) {
+  sc = sc || scopeInfo();
+  const set = new Set();
+  if (sc.kind === 'collab') { for (const id of popupPids(sc.doc)) if (productGoods(S.P[id]) === 'collab') set.add(id); return set; }
+  for (const p of S.products || []) if (productGoods(p) === 'regular' && (!sc.ip || (p.ip || '(IP 없음)') === sc.ip)) set.add(p.id);
+  return set;
+}
+function scopePickerHtml() {
+  if (goodsTab() === 'regular') {
+    const ips = [...new Set((S.products || []).filter(p => productGoods(p) === 'regular').map(p => p.ip || '(IP 없음)'))].sort((a, b) => a.localeCompare(b, 'ko'));
+    return '<div class="scope-row"><label class="lb" for="regIpSel">IP(작품) 고르기 · 고른 IP만 실사합니다</label><select class="inp" id="regIpSel" data-regipsel><option value="">상설 전체</option>' + ips.map(ip => '<option value="' + esc(ip) + '"' + (S.ui.regIp === ip ? ' selected' : '') + '>' + esc(ip) + '</option>').join('') + '</select><label class="lb" for="regQ">빠른 검색 · 이름 또는 바코드</label><input class="inp" id="regQ" data-regq value="' + esc(S.ui.regQ || '') + '" placeholder="상품 이름 또는 바코드" autocomplete="off"></div>';
+  }
+  const docs = popupDocs();
+  const cur = countPopup();
+  const act = new Set(activePopups().map(d => d.id));
+  return '<div class="scope-row"><span class="lb">실사할 팝업 · 기본은 지금 진행 중인 팝업</span><div class="scope-chips">' + docs.map(d => '<button type="button" class="btn scope-chip' + (cur && cur.id === d.id ? ' on' : '') + '" data-countpop="' + esc(d.id) + '" aria-pressed="' + !!(cur && cur.id === d.id) + '">' + esc(popupShort(d)) + (act.has(d.id) ? '<small>진행 중</small>' : '') + '</button>').join('') + '</div></div>';
+}
+function scopeProgressHtml() {
+  const sc = scopeInfo();
+  const ids = scopePids(sc);
+  const p = S.ui.cntPrev;
+  const counted = new Set();
+  if (p) for (const m of p.matched || []) if (m.pid && ids.has(m.pid) && sgNum(m.qty) != null) counted.add(m.pid);
+  const scan = (S.ui.cntScan && S.ui.cntScan.rows) || [];
+  return '<p class="scope-progress" id="scopeProgress"><b>' + esc(sc.name) + '</b> · ' + fmt(ids.size) + '종 중 ' + fmt(counted.size) + '종 셈' + (ids.size > counted.size ? ' · 안 센 ' + fmt(ids.size - counted.size) + '종은 로스 계산에서 빼고 재고도 그대로 둡니다.' : '') + '</p>';
+}
+let _unlMemo = { sig: '', val: null };
+function unmatchedPosSales(store, pids) {
+  const sales = S.sales && S.sales[store] || {};
+  const sig = store + '|' + (S.products || []).length + '|' + Object.keys(S.saleAlias || {}).length + '|' + Object.keys(sales).map(k => k + ':' + Object.keys((sales[k] && sales[k].days) || {}).length).join(',');
+  if (_unlMemo.val && _unlMemo.sig === sig) return _unlMemo.val;
+  const byName = new Map();
+  const uniq = new Map();
+  for (const ym of Object.keys(sales)) {
+    const days = (sales[ym] && sales[ym].days) || {};
+    for (const dd of Object.keys(days)) {
+      const pr = days[dd].pr || {};
+      for (const [name, v] of Object.entries(pr)) {
+        const q = Number(Array.isArray(v) ? v[0] : v) || 0;
+        if (!(q > 0)) continue;
+        const ip = Array.isArray(v) ? v[2] : '';
+        const uk = name + '\u0001' + ip;
+        const u = uniq.get(uk) || { name, ip, q: 0 };
+        u.q += q; uniq.set(uk, u);
+      }
+    }
+  }
+  for (const u of uniq.values()) {
+    if (matchSaleProduct(u.name, { tossIp: u.ip })) continue;
+    const k = saleKey(u.name) || u.name;
+    const cur = byName.get(k) || { name: u.name, q: 0 };
+    cur.q += u.q; byName.set(k, cur);
+  }
+  const list = [...byName.values()];
+  const val = { n: list.length, q: list.reduce((a, x) => a + x.q, 0), list };
+  _unlMemo = { sig, val };
+  return val;
+}
+function unmatchedPosHtml(store) {
+  const u0 = unmatchedPosSales(store);
+  const sc = scopeInfo();
+  const key = sc.kind === 'collab' ? norm(sc.name || '') : '';
+  const list = sc.kind === 'collab' && key ? u0.list.filter(x => norm(x.name).includes(key)) : u0.list;
+  const u = { n: list.length, q: list.reduce((a, x) => a + x.q, 0), list };
+  if (!u.n) return '';
+  return '<div class="ibnotice check" id="posUnlinkedWarn" role="alert"><p><b>연결 안 된 판매 ' + fmt(u.n) + '종 ' + fmt(u.q) + '개</b></p><p>토스포스 상품명이 재고 상품과 이어지지 않아 장부 재고에서 빠지지 않았습니다. 이 판매가 로스처럼 보일 수 있으니 매출 화면에서 상품을 이어 주세요.</p><ul>' + u.list.slice(0, 5).map(x => '<li>' + esc(x.name) + ' · ' + fmt(x.q) + '개</li>').join('') + '</ul></div>';
+}
+function lossAmountOf(p, qty) {
+  if (!p) return { price: 0, amt: 0, cost: null };
+  const gift = p.gift || p.kind === '특전';
+  const price = gift ? 0 : Number(priceOf(p) || 0);
+  let cost = null;
+  if (gift) cost = 0;
+  else if (p.cost != null && p.cost !== '') cost = Number(p.cost) * qty;
+  else if (p.costRate != null) cost = price * qty * Number(p.costRate) / 100;
+  return { price, amt: price * qty, cost };
+}
+function recordLoss(st, before) {
+  const sc = scopeInfo();
+  const ids = scopePids(sc);
+  const log = lossLoad();
+  const prev = log.filter(x => x.store === st && x.scope === sc.key && x.status !== 'reverted').slice(-1)[0];
+  const rows = [];
+  for (const pid of Object.keys(before)) {
+    if (!ids.has(pid)) continue;
+    const p = S.P[pid];
+    const book = Number(before[pid] || 0);
+    const counted = stockOf(st, pid);
+    const diff = counted - book;
+    const loss = diff < 0 ? -diff : 0, excess = diff > 0 ? diff : 0;
+    const a = lossAmountOf(p, loss);
+    rows.push({ pid, name: p ? p.name : pid, bc: p ? p.barcode || '' : '', book, counted, loss, excess, price: a.price, lossAmt: a.amt, costAmt: a.cost, gift: !!(p && (p.gift || p.kind === '특전')) });
+  }
+  if (!rows.length) return null;
+  const dow = new Date(today() + 'T00:00:00+09:00').getDay();
+  const rec = {
+    id: 'L' + Date.now().toString(36), store: st, scope: sc.key, scopeName: sc.name, kind: sc.kind,
+    date: today(), at: new Date().toISOString(), by: whoName(), type: isOnhand() ? '실재고 입력' : '실사',
+    from: prev ? prev.date : '첫 입고', regularDay: sc.kind === 'collab' && [1, 3, 5].includes(dow),
+    rows, counted: rows.length, scopeTotal: ids.size,
+    lossQty: rows.reduce((a, r) => a + r.loss, 0), excessQty: rows.reduce((a, r) => a + r.excess, 0),
+    lossAmt: rows.reduce((a, r) => a + r.lossAmt, 0),
+    costAmt: rows.some(r => r.costAmt != null) ? rows.reduce((a, r) => a + Number(r.costAmt || 0), 0) : null,
+    unlinked: unmatchedPosSales(st)
+  };
+  rec.unlinked = { n: rec.unlinked.n, q: rec.unlinked.q };
+  log.push(rec);
+  lossSave();
+  return rec;
+}
+function lossRecords(sc, st) {
+  sc = sc || scopeInfo(); st = st || S.stores[0];
+  return lossLoad().filter(x => x.store === st && x.status !== 'reverted' && (sc.kind === 'regular' ? x.kind === 'regular' && (!sc.ip || x.scope === sc.key || x.scope === 'regular') : x.scope === sc.key));
+}
+function missedRegularDays(doc, recs) {
+  if (!doc || !doc.start) return [];
+  const end = doc.end && doc.end < today() ? doc.end : today();
+  const have = new Set(recs.map(r => r.date));
+  const miss = [];
+  for (let d = doc.start; d <= end; d = addDays(d, 1)) {
+    const dow = new Date(d + 'T00:00:00+09:00').getDay();
+    if ([1, 3, 5].includes(dow) && !have.has(d)) miss.push(d);
+  }
+  return miss;
+}
+function fillUnlinkedWarn() {
+  const slot = document.getElementById('posUnlinkedSlot');
+  if (!slot || slot.dataset.done) return;
+  slot.dataset.done = '1';
+  slot.innerHTML = unmatchedPosHtml(S.stores[0]);
+}
+function lossPanelHtml() {
+  const sc = scopeInfo();
+  const recs = lossRecords(sc);
+  const ended = sc.kind === 'collab' && sc.doc && sc.doc.end && sc.doc.end < today();
+  const sumLoss = recs.reduce((a, r) => a + r.lossQty, 0), sumAmt = recs.reduce((a, r) => a + r.lossAmt, 0), sumEx = recs.reduce((a, r) => a + r.excessQty, 0);
+  const hasCost = recs.some(r => r.costAmt != null);
+  let html = '<div class="card loss-card" id="lossPanel"><h2>로스 기록 · ' + esc(sc.name) + '</h2><p class="menu-help">장부 재고(입고 실수량 − 토스포스 판매 ± 이동)와 실사 수량을 비교합니다. 직전 실사 이후부터 이번 실사까지를 한 구간으로 봅니다.</p>';
+  html += '<div id="posUnlinkedSlot"></div>';
+  setTimeout(fillUnlinkedWarn, 0);
+  if (!recs.length) html += '<p class="src">아직 실사 기록이 없습니다. 실사를 확정하면 구간 로스가 여기에 쌓입니다.</p>';
+  else {
+    html += '<div class="tw"><table class="loss-table"><thead><tr><th>날짜</th><th class="n">장부</th><th class="n">실사</th><th class="n">구간 로스</th><th class="n">로스 금액</th><th>작업자</th></tr></thead><tbody>' +
+      recs.map(r => '<tr><td class="nowrap">' + esc(r.date.replace(/-/g, '.')) + (r.regularDay ? '<div class="code">월/수/금 정기 실사</div>' : '') + '<div class="code">' + esc(String(r.from).replace(/-/g, '.')) + ' 이후 · ' + fmt(r.counted) + '종</div></td><td class="n">' + fmt(r.rows.reduce((a, x) => a + x.book, 0)) + '</td><td class="n">' + fmt(r.rows.reduce((a, x) => a + x.counted, 0)) + '</td><td class="n">' + fmt(r.lossQty) + (r.excessQty ? '<div class="code">과잉 ' + fmt(r.excessQty) + '</div>' : '') + '</td><td class="n">' + fmt(r.lossAmt) + '원' + (r.costAmt != null ? '<div class="code">원가 ' + fmt(r.costAmt) + '원</div>' : '') + '</td><td>' + esc(r.by || '') + '</td></tr>').join('') +
+      '<tr class="tot"><td>누적 합계</td><td></td><td></td><td class="n">' + fmt(sumLoss) + '</td><td class="n">' + fmt(sumAmt) + '원</td><td></td></tr></tbody></table></div>';
+    if (sc.kind === 'collab') {
+      const miss = missedRegularDays(sc.doc, recs);
+      if (miss.length) html += '<p class="src">월/수/금 정기 실사가 없는 날 ' + miss.length + '일 (' + miss.slice(0, 6).map(d => d.slice(5).replace('-', '/')).join(', ') + (miss.length > 6 ? ' …' : '') + '). 안내만 하며 막지 않습니다.</p>';
+    }
+    const last = recs[recs.length - 1];
+    const byPid = new Map();
+    for (const r of recs) for (const x of r.rows) { const c = byPid.get(x.pid) || { name: x.name, loss: 0, amt: 0, gift: x.gift }; c.loss += x.loss; c.amt += x.lossAmt; byPid.set(x.pid, c); }
+    const top = [...byPid.values()].filter(x => x.loss > 0).sort((a, b) => b.loss - a.loss).slice(0, 10);
+    html += '<h3 class="ibsum-h">' + (ended ? '최종 로스' : '로스 요약') + '</h3><div class="ibsum-grid uni-stats"><div><span>구간 수</span><b>' + fmt(recs.length) + '회</b></div><div><span>누적 로스</span><b>' + fmt(sumLoss) + '개</b></div><div><span>로스 금액(판매가)</span><b>' + fmt(sumAmt) + '원</b></div>' + (hasCost ? '<div><span>로스 금액(원가)</span><b>' + fmt(recs.reduce((a, r) => a + Number(r.costAmt || 0), 0)) + '원</b></div>' : '') + '<div><span>과잉</span><b>' + fmt(sumEx) + '개</b></div></div>';
+    html += top.length ? '<div class="tw"><table class="loss-table"><thead><tr><th>상품별 로스 상위</th><th class="n">로스</th><th class="n">금액</th></tr></thead><tbody>' + top.map(x => '<tr><td class="nm">' + esc(x.name) + (x.gift ? ' <span class="pill p-mute">특전 · 0원</span>' : '') + '</td><td class="n">' + fmt(x.loss) + '</td><td class="n">' + fmt(x.amt) + '원</td></tr>').join('') + '</tbody></table></div>' : '<p class="src">로스가 난 상품이 없습니다.</p>';
+    html += '<button type="button" class="btn" data-lossxlsx>로스 기록 엑셀로 받기</button>';
+  }
+  return html + '</div>';
+}
+async function downloadLossXlsx() {
+  await needX();
+  const sc = scopeInfo();
+  const recs = lossRecords(sc);
+  const aoa = [['구분', sc.name], ['날짜', '구간 시작', '상품명', '바코드', '장부', '실사', '구간 로스', '과잉', '판매가', '로스 금액', '작업자', '기록 시각']];
+  for (const r of recs) for (const x of r.rows) aoa.push([r.scopeName, r.from, x.name, x.bc, x.book, x.counted, x.loss, x.excess, x.price, x.lossAmt, r.by, r.at]);
+  aoa.push([]);
+  aoa.push(['누적 합계', '', '', '', '', '', recs.reduce((a, r) => a + r.lossQty, 0), recs.reduce((a, r) => a + r.excessQty, 0), '', recs.reduce((a, r) => a + r.lossAmt, 0)]);
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '로스 기록');
+  XLSX.writeFile(wb, '로스기록_' + sc.name.replace(/[\\/:*?"<>|]/g, '') + '_' + today() + '.xlsx');
+}
+function lastInboundOf(pid, st) {
+  let best = null;
+  for (const m of S.moves || []) if (m.pid === pid && m.store === st && m.type === '입고' && m.qty > 0) if (!best || String(m.date) > String(best.date) || (m.date === best.date && String(m.at || '') > String(best.at || ''))) best = m;
+  return best;
+}
+function salesSince(pid, st, date) {
+  let q = 0, last = '';
+  for (const m of S.moves || []) if (m.pid === pid && m.store === st && m.type === '판매') {
+    if (m.date > last) last = m.date;
+    if (!date || m.date >= date) q += -Number(m.qty || 0);
+  }
+  return { q, last };
+}
+function lossDaysBetween(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }
+function regularPanelHtml() {
+  const st = S.stores[0];
+  const ip = S.ui.regIp || '';
+  const q = String(S.ui.regQ || '').trim();
+  const qn = norm(q);
+  let list = (S.products || []).filter(p => productGoods(p) === 'regular' && (S.stock[st] || {})[p.id] != null);
+  if (ip) list = list.filter(p => (p.ip || '(IP 없음)') === ip);
+  if (q) list = list.filter(p => norm(p.name).includes(qn) || String(p.barcode || '').includes(q));
+  list.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
+  const page = S.ui.regPage || 0, size = 50;
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const shown = list.slice(page * size, page * size + size);
+  const V60 = velocity([st], 60);
+  const dead = new Set(list.filter(p => stockOf(st, p.id) > 0 && !(V60.v[p.id] > 0)).map(p => p.id));
+  const rows = shown.map(p => {
+    const li = lastInboundOf(p.id, st);
+    const ss = salesSince(p.id, st, li ? li.date : '');
+    return '<tr><td class="nm">' + esc(p.name) + '<div class="code">' + esc(p.barcode || '') + ' · ' + esc(p.ip || '') + (dead.has(p.id) ? ' · <span class="pill p-warn">60일 무판매</span>' : '') + '</div></td><td class="n nowrap">' + (li ? esc(li.date.replace(/-/g, '.')) + '<div class="code">' + fmt(lossDaysBetween(li.date, today())) + '일 지남</div>' : '—') + '</td><td class="n">' + (li ? fmt(li.qty) : '—') + '</td><td class="n">' + fmt(ss.q) + '<div class="code">' + (ss.last ? esc(ss.last.replace(/-/g, '.')) : '판매 없음') + '</div></td><td class="n"><b>' + fmt(stockOf(st, p.id)) + '</b></td></tr>';
+  }).join('');
+  return '<div class="card" id="regularPanel"><h2>상설 상품 ' + fmt(list.length) + '종</h2><p class="menu-help">상설은 외부에서 새로 입고되는 일이 드물고, 판매는 토스포스로 매일 빠집니다. 가끔 들어오는 추가 입고는 기존 재고에 더합니다.</p>' +
+    '<div class="tw"><table class="loss-table"><thead><tr><th>상품</th><th class="n">마지막 입고일</th><th class="n">입고 수량</th><th class="n">입고 후 판매</th><th class="n">현재 재고</th></tr></thead><tbody>' + (rows || '<tr><td colspan="5">보이는 상품이 없습니다.</td></tr>') + '</tbody></table></div>' +
+    '<div class="menu-grid reg-pager"><button type="button" class="btn" data-regpage="-1"' + (page <= 0 ? ' disabled' : '') + '>이전 50종</button><button type="button" class="btn" data-regpage="1"' + (page >= pages - 1 ? ' disabled' : '') + '>다음 50종</button></div><p class="src">' + (page + 1) + ' / ' + pages + '쪽 · 60일 무판매(악성재고) ' + fmt(dead.size) + '종</p></div>';
+}
+function similarCandidates(name, pool) {
+  const k = saleKey(name);
+  if (!k) return [];
+  const grams = s => { const g = new Set(); for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2)); if (s.length === 1) g.add(s); return g; };
+  const a = grams(k);
+  const ips = Object.values(typeof POP_IP === 'undefined' ? {} : {}).concat(['슈가슈가룬', '주술회전', '진격의 거인', '이누야샤']);
+  const ipHit = ips.find(ip => String(name || '').includes(ip));
+  const base = (pool || S.products || []).filter(p => !ipHit || String(p.ip || '').includes(ipHit) || String(p.name || '').includes(ipHit));
+  return base.map(p => {
+    const b = grams(saleKey(p.name));
+    let inter = 0; for (const x of a) if (b.has(x)) inter++;
+    const score = (a.size + b.size) ? 2 * inter / (a.size + b.size) : 0;
+    return { p, score };
+  }).filter(x => x.score >= 0.78).sort((a, b) => b.score - a.score).slice(0, 3);
+}
+function linkProduct(name, bc) {
+  const code = String(bc || '').replace(/^'+/, '').trim();
+  if (code) { const hit = findProduct(code).filter(p => p.barcode === code || p.id === code || p.sku === code); if (hit.length === 1) return { p: hit[0], how: 'barcode' }; }
+  const raw = String(name || '').trim();
+  if (!raw) return { p: null };
+  const al = S.saleAlias || {};
+  const ap = al[raw] || al[saleKey(raw)] || al[norm(raw)];
+  if (ap && S.P[ap]) return { p: S.P[ap], how: 'alias' };
+  const exact = (S.products || []).filter(p => String(p.name || '').trim() === raw);
+  if (exact.length === 1) return { p: exact[0], how: 'exact' };
+  const k = saleKey(raw);
+  const soft = (S.products || []).filter(p => k && (saleKey(p.name) === k || looseKey(p.name) === looseKey(raw)));
+  if (soft.length === 1) return { p: soft[0], how: 'normalized' };
+  const cands = similarCandidates(raw);
+  return { p: null, candidates: cands };
+}
+
+
+function enhanceScopeScreens() {
+  const page = document.getElementById('page');
+  if (!page || stockFloor()) return;
+  const v = S.view;
+  if (!['products', 'count', 'inbound', 'collab'].includes(v)) return;
+  if (v === 'inbound' && S.ui.ib) return;
+  const ph = page.querySelector('.ph');
+  if (!ph || page.querySelector('.goods-tabs')) return;
+  if (v === 'inbound' && page.querySelector('#ibMenuCard')) page.querySelector('#ibMenuCard').insertAdjacentHTML('beforebegin', goodsTabsHtml());
+  else ph.insertAdjacentHTML('afterend', goodsTabsHtml());
+  const tabs = page.querySelector('.goods-tabs');
+  if (v === 'count') {
+    tabs.insertAdjacentHTML('afterend', '<div class="card menu-card scope-card">' + scopePickerHtml() + scopeProgressHtml() + '</div>');
+    const box = page.querySelector('.cntbox');
+    if (box) box.insertAdjacentHTML('afterend', lossPanelHtml());
+    else page.insertAdjacentHTML('beforeend', lossPanelHtml());
+  }
+  if (v === 'products') {
+    if (goodsTab() === 'regular') {
+      const link = page.querySelector('#prInboundLink');
+      (link || tabs).insertAdjacentHTML('afterend', scopePickerHtml() + regularPanelHtml());
+    } else {
+      const link = page.querySelector('#prInboundLink');
+      (link || tabs).insertAdjacentHTML('afterend', scopePickerHtml());
+    }
+  }
+  if (v === 'collab') page.insertAdjacentHTML('beforeend', lossPanelHtml());
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-goodstab],[data-countpop],[data-regpage],[data-prpage],[data-lossxlsx],[data-setgoods],[data-addmode],[data-linkalias]');
+  if (!t) return;
+  if (t.dataset.linkalias) {
+    const i = t.dataset.linkalias.lastIndexOf('|');
+    const name = t.dataset.linkalias.slice(0, i), pid = t.dataset.linkalias.slice(i + 1);
+    if (S.P[pid]) { S.saleAlias = S.saleAlias || {}; S.saleAlias[name] = pid; S.saleAlias[saleKey(name)] = pid; try { localStorage.setItem('smg-sale-alias', JSON.stringify(S.saleAlias)); } catch (e) {} if (DB.saveSaleAlias) DB.saveSaleAlias(S.saleAlias).catch(() => {}); }
+    const u = S.ui.ibUnified;
+    if (u) { u.id = u.id; }
+    render();
+    return;
+  }
+  if (t.dataset.goodstab) { S.ui.goodsTab = t.dataset.goodstab; S.ui.regPage = 0; render(); return; }
+  if (t.dataset.countpop) { S.ui.countPop = t.dataset.countpop; S.ui.cntPrev = null; render(); return; }
+  if (t.dataset.prpage) { S.ui.prPage = Math.max(0, (S.ui.prPage || 0) + Number(t.dataset.prpage)); render(); return; }
+  if (t.dataset.regpage) { S.ui.regPage = Math.max(0, (S.ui.regPage || 0) + Number(t.dataset.regpage)); render(); return; }
+  if (t.hasAttribute('data-lossxlsx')) { downloadLossXlsx().catch(err => toast(err.message || String(err))); return; }
+  if (t.dataset.setgoods) {
+    const [pid, g] = t.dataset.setgoods.split('|');
+    const p = S.P[pid]; if (p && (g === 'collab' || g === 'regular')) { p.goods = g; if (DB.saveProduct) DB.saveProduct(p); persistDemoState(); render(); }
+    return;
+  }
+  if (t.dataset.addmode && S.ui.ibUnified) {
+    const u = S.ui.ibUnified;
+    u.mode = t.dataset.addmode === 'remain' ? 'remain' : 'receive';
+    u.addChosen = true;
+    if (u.mode === 'remain') u.target = t.dataset.addtarget || u.target;
+    render();
+  }
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.matches && t.matches('[data-regipsel]')) { S.ui.regIp = t.value; S.ui.regPage = 0; S.ui.cntPrev = null; render(); }
+}, true);
+let regQTimer = null;
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.matches && t.matches('[data-regq]')) {
+    S.ui.regQ = t.value; S.ui.regPage = 0;
+    clearTimeout(regQTimer);
+    regQTimer = setTimeout(() => { render(); const n = document.getElementById('regQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 180);
+  }
+}, true);
 window.SMGApp = { isPlanQtyAlias, isActualQtyAlias, qtyCandidateColumns, unknownQtyColumn, orderInferredPair, FB, S, render, upBatchSize, esc, needX, head, tossWindowStart, saleKey, matchSaleProduct, saleMatchInfo, inboundPidSet, nameHits, saveSaleAlias, catMatch, catsOf, catsLabel, catAliases, catKeys, nearbyUnmatchedCats, collabCalc, PLAN_CATS, norm, ipPlan, tossStoreCover, tossMissing, tossStatusCard, tossStatusInDrawer, tossStatusHtml, fillDemoTossSales, applyDemoSalesPatches, savePos, readPos, excelZone, toast, confirmDrawer, pickFile, recordUpBatch, loadUpBatches, persistUpBatches, revertUpBatch, fmtWhen, get DB() { return DB; }, ibsOpen: () => (typeof ibsOpen === 'function' ? ibsOpen() : null), ibsOnFile: (f) => (typeof ibsOnFile === 'function' ? ibsOnFile(f) : null), indexProducts, setUser, salesPresetRange, resolveSalesPeriod, salesPeriodRollover, parseSchedText, parseSchedJson, schedDocs, countFromPaste, countParseRows, parsePasteTable, ibApplyCountRows, moveFromRows, ibActLoaded, chooseSheet, sheetScore, readLineText, stampList, applyStock, rememberLocalMoves, lastPosSaleDate, posMoveId, shelfOf, roomOf, stockOf, applyPagePaste, logUp, exactHit, collabKeyOf, staffAdd, staffRevoke, staffAllow, actorRevoked, lockNow, floorPerms, canPreview, previewRoles, roleRank, popImagesByRow, popRowsFromTable, popPickSheet, popReadFile, popupDocs, popGuessName, wantDemo, actPair, recordUpBatch, revertUpBatch, ensureProduct, openPlanReg, openOnhandReg, loadUpBatches, downloadSample, sampleSpec, clipMoveMsg, cancelStoreMove, rememberFile, colPickHtml, applyColPick, stockReadFile, pullFromRows, shipFromRows, pullSave, shipSave, moveSave, handleHqScan, openHqScan, pendingBarcodeList, confirmBarcode, undoBarcode };
 addEventListener('storage', e => {
   if (e.key !== 'smg-staff-reg' || !S.ready) return;

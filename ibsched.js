@@ -553,7 +553,8 @@
       const doc = ibsDoc(st);
       const prevSame = (doc.batches || []).filter(b => b.file === parsed.file && b.status !== 'reverted');
       if (prevSame.length) parsed.warns = ['같은 이름의 파일을 이미 올렸습니다. 막지는 않습니다. 같은 구분의 지금 일정이 이 파일로 바뀌고, 다른 구분은 그대로입니다.'].concat(parsed.warns || []);
-      let goods = (S.ui && S.ui.ibSchedGoods) || '';
+      // 파일마다 새로 판단합니다. 앞 파일에서 고른 구분을 다음 파일에 그대로 쓰지 않습니다.
+      let goods = '';
       if (!goods) {
         const text = [parsed.file, parsed.sheetName, (parsed.meta || {}).title].join(' ');
         goods = /상설/.test(text) ? 'regular' : /콜라보|팝업/.test(text) || (parsed.rows || []).some(r => r.ip) ? 'collab' : 'regular';

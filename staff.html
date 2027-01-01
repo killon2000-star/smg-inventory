@@ -15,6 +15,25 @@
 <script>(function(){var m=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');function apply(){var v;try{v=localStorage.getItem('smg-theme')}catch(e){}if(v!=='light'&&v!=='dark')v=m&&m.matches?'dark':'light';document.documentElement.dataset.theme=v;var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=v==='dark'?'#111113':'#FFFFFF';}apply();if(m&&m.addEventListener)m.addEventListener('change',apply);addEventListener('storage',function(e){if(e.key==='smg-theme'||e.key===null)apply()});})();</script>
 <link rel="stylesheet" href="staff.css?v=168">
 <link rel="stylesheet" href="barcode.css">
+<style>
+.menu-card{display:flex;flex-direction:column;gap:.7rem}
+.menu-card h2{margin:0;font-size:1.05rem}
+.menu-card .menu-help,.menu-card .drophint{margin:0;font-size:.875rem;line-height:1.5}
+.menu-card .xlzone{display:flex;flex-direction:column;gap:.4rem}
+.menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.menu-card button{width:100%;min-height:3rem;height:auto;margin:0;padding:.6rem .4rem;white-space:normal;word-break:keep-all}
+.menu-card button.menu-big{min-height:4rem;font-size:1.1rem;font-weight:700}
+.menu-item{border:1px solid var(--line,#d5dbe0);border-radius:8px;padding:.8rem}
+.menu-item b{display:block;margin-bottom:.4rem}
+.menu-item span{font-size:.875rem;line-height:1.5}
+.menu-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;align-items:stretch}
+.menu-steps div{display:flex;align-items:center;justify-content:center;padding:.65rem .3rem;text-align:center;border:1px solid var(--line,#d5dbe0);border-radius:8px;font-size:.8rem;line-height:1.4;word-break:keep-all}
+</style>
+<style>
+.goods-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.6rem 0}
+.goods-tabs .gtab{width:100%;min-height:2.75rem;margin:0;border:1.5px solid #0f6b62;background:#fff;color:#17332f;font-weight:700}
+.goods-tabs .gtab.on{background:#0f6b62;color:#fff}
+</style>
 </head>
 <body>
 <section class="login" id="login" hidden>
@@ -61,6 +80,8 @@
 <div class="scanwrap" id="scanWrap" hidden></div>
 <section class="view on" id="v-stock">
   <h2>재고 보기</h2>
+<div class="goods-tabs" role="tablist" aria-label="콜라보 팝업과 상설 구분"><button type="button" role="tab" class="btn gtab on" data-goodstab="collab">콜라보 팝업</button><button type="button" role="tab" class="btn gtab" data-goodstab="regular">상설</button></div>
+
   <p class="lead">수원 매장에 지금 있는 수량이에요. 합계는 창고와 매대를 더한 값이에요.</p>
   <div class="stats" id="stats"></div>
   <div class="toolbar"><div class="iprow" id="sIp"></div></div>
@@ -74,7 +95,7 @@
   <div class="listhead"><span></span><span>상품</span><span>창고</span><span>매대</span><span>합계</span><span></span></div>
   <div class="rows" id="rows"></div>
   <div class="card" id="stockUpCard">
-    <h3>실재고 엑셀로 맞추기</h3>
+    <h3>실재고 맞추기</h3><p class="hint">올린 수량으로 지금 재고를 바꿔요(덮어쓰기). 확정 전에 지금 재고와 바뀐 뒤 재고를 보여 드려요.</p>
     <p class="hint">샘플 양식의 실재고는 창고와 매대를 더한 수량이에요. 칸이 비거나 순서가 달라도 막지 않고, 경고만 보여요.</p>
     <div class="xlzone" data-kind="onhand">
       <div class="pair">
@@ -137,26 +158,29 @@
 
 <section class="view" id="v-in">
   <h2>입고 올리기</h2>
+<div class="goods-tabs" data-intabs role="tablist" aria-label="콜라보 팝업과 상설 구분"><button type="button" role="tab" class="btn gtab on" data-goodstab="collab">콜라보 팝업</button><button type="button" role="tab" class="btn gtab" data-goodstab="regular">상설</button></div>
+
   <p class="lead">물건이 수원 매장에 도착하면 개수를 세어 올려 주세요. 올린 수량은 <b>창고</b>에 들어가요.</p>
   <div class="card" id="inScanCard"></div>
-  <div class="card">
-    <h3><span class="stepno">1</span>양식 받고 칸에 적기</h3>
-    <p class="hint">샘플 양식은 바코드, 상품명, 실입고 수량, 비고예요. 열 이름이 조금 달라도 찾아요. 빈칸이 있어도 막지 않아요.</p>
-    <div id="inExample"></div>
-  </div>
-  <div class="card">
-    <h3><span class="stepno">2</span>엑셀 올리기</h3>
+  <div class="card menu-card" id="inMenuCard">
+    <h2>입고 등록</h2>
     <div class="xlzone" data-kind="in">
-      <div class="pair">
-        <button type="button" class="btn pri" id="upBtn">엑셀 파일 올리기</button>
-        <button type="button" class="btn" id="inSample">샘플 양식 받기</button>
-      </div>
-      <span class="drophint">샘플 양식을 받아 칸에 적은 뒤 올리거나, 이 칸에 파일을 끌어다 놓으세요.</span>
+      <button type="button" class="btn pri menu-big" id="upBtn">입고 파일 올리기</button>
+      <span class="drophint">파일을 이 칸에 끌어다 놓아도 돼요.</span>
     </div>
+    <p class="menu-help">파일에 적힌 실입고 수량을 자동으로 읽어요. 열 이름이 조금 달라도 찾아요.</p>
+    <div class="menu-steps" aria-label="입고 순서"><div>① 파일 올리기</div><div>② 수량 확인</div><div>③ 확정 후<br>창고에 더하기</div></div>
+    <div class="menu-grid"><button type="button" class="btn" id="inManualGo">수량 직접 적기</button><button type="button" class="btn" id="inSample">샘플 양식 받기</button></div>
     <div id="inResult"></div>
   </div>
+  <div class="card menu-card" id="inAutoCard">
+    <h2>자동으로 구분하는 방법</h2>
+    <div class="menu-item"><b>실입고 수량이 있는 파일</b><span>확인한 뒤 확정하면 창고 재고에 더해요.</span></div>
+    <div class="menu-item"><b>입고 예정만 있는 파일</b><span>실제 들어온 수량이 아니라서 재고를 바꾸지 않고 알려 드려요.</span></div>
+    <div class="menu-item"><b>콜라보 · 상설 상품</b><span>자유 양식도 같은 버튼에서 상품명과 바코드로 찾아요.</span></div>
+  </div>
   <div class="card">
-    <h3>직접 적어서 올리기</h3>
+    <h3 id="inManualTitle">수량 직접 적기</h3>
     <div class="formgrid">
       <label class="field">바코드<input id="manBc" inputmode="numeric" autocomplete="off" aria-label="바코드"></label>
       <label class="field">상품명<input id="manName" autocomplete="off" aria-label="상품명"></label>
@@ -176,9 +200,9 @@
 </div>
 <input type="file" id="filePick" accept=".xlsx,.xls,.csv,text/csv" hidden>
 <div id="toast" class="toast" hidden role="status"></div>
-<script src="staff-xlsx.js?v=168-stock2"></script>
+<script src="staff-xlsx.js?v=168-menu"></script>
 <script src="barcode.js"></script>
-<script src="staff.js?v=168-stock2"></script>
+<script src="staff.js?v=168-menu"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
 <script>

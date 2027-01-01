@@ -93,6 +93,14 @@
     sIp: '', mIp: '', pick: null, cols: {}, scanPid: null, scanQty: '1', scanBc: '',
     manOpen: false, inScan: []
   };
+
+  let staffGoodsTab = 'collab';
+  function staffIsCollab(p) {
+    if (p && (p.goods === 'collab' || p.goods === 'regular')) return p.goods === 'collab';
+    const ip = String((p && p.ip) || '');
+    return Object.values(POP_IP).some(x => ip.includes(x));
+  }
+  function staffGoodsOk(p) { return staffGoodsTab === 'collab' ? staffIsCollab(p) : !staffIsCollab(p); }
   let base = [];
   let extra = [];
   let deleted = [];
@@ -601,7 +609,7 @@
 
   function renderStock() {
     const q = ($('#sQ') && $('#sQ').value) || '';
-    const list = allProducts().filter(p => (!state.sIp || p.ip === state.sIp) && hit(p, q));
+    const list = allProducts().filter(p => staffGoodsOk(p) && (!state.sIp || p.ip === state.sIp) && hit(p, q));
     let W = 0, S = 0;
     allProducts().forEach(p => { const b = bins(p.id); W += b.wh; S += b.shelf; });
     $('#stats').innerHTML =
@@ -693,7 +701,7 @@
     const spec = sampleSpec('in');
     const head = spec.rows[0].map((h, i) => `<th${i === 2 ? ' class="r"' : ''}>${esc(h)}</th>`).join('');
     const body = spec.rows.slice(1).map(r => `<tr><td class="num">${esc(r[0])}</td><td>${esc(r[1])}</td><td class="r num">${esc(r[2])}</td><td>${esc(r[3] || '')}</td></tr>`).join('');
-    $('#inExample').innerHTML = `<div class="tblwrap"><table class="tp"><colgroup><col class="c-bc"><col class="c-nm"><col class="c-q"><col class="c-memo"></colgroup><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    if ($('#inExample')) $('#inExample').innerHTML = `<div class="tblwrap"><table class="tp"><colgroup><col class="c-bc"><col class="c-nm"><col class="c-q"><col class="c-memo"></colgroup><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
     const latest = uploads.filter(u => u.mode === 'in')[0];
     $('#inResult').innerHTML = latest ? resultHtml(latest) : '';
     $('#inHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'in'));
@@ -1656,6 +1664,7 @@
     const t = e.target.closest('button') || e.target.closest('[data-open]');
     if (!t) return;
     if (t.dataset.z != null) { setZoom(+t.dataset.z); return; }
+    if (t.dataset.goodstab) { staffGoodsTab = t.dataset.goodstab; document.querySelectorAll('[data-goodstab]').forEach(b => { const on = b.dataset.goodstab === staffGoodsTab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); render(); return; }
     if (t.dataset.tab) { setTab(t.dataset.tab); return; }
     if (t.dataset.scope) {
       const ip = t.dataset.ip || '';
@@ -1704,6 +1713,7 @@
     const samples = { inSample: 'in', pullSample: 'w2s', backSample: 's2w', onhandSample: 'onhand' };
     if (samples[t.id]) { downloadSample(samples[t.id]); return; }
     if (t.id === 'manGo') manualIn();
+    if (t.id === 'inManualGo') { const m = document.getElementById('manBc'); if (m) { m.scrollIntoView({ block: 'center', behavior: 'smooth' }); m.focus({ preventScroll: true }); } return; }
     if (t.id === 'scanOpen') { openStaffScan(); return; }
     if (t.id === 'scanManBtn') { state.manOpen = !state.manOpen; render(); const inp = $('#staffManBc'); if (inp) inp.focus(); return; }
     if (t.id === 'staffManGo') { handleScan(($('#staffManBc') && $('#staffManBc').value) || '', 'manual'); return; }

@@ -165,7 +165,7 @@ def main():
               const sw = (window.SW_VERSION || (self && self.SW_VERSION) || '');
               return {v: m && m[1], mode: window.SMGApp.S.mode, app: window.SMGApp && typeof window.SMGApp !== 'undefined'};
             }""")
-            rec('버전', '스크립트 ?v=148', meta.get('v') == '148', json.dumps(meta, ensure_ascii=False))
+            rec('버전', '스크립트 ?v=168', meta.get('v') == '168', json.dumps(meta, ensure_ascii=False))
             rec('버전', '데모 모드', meta.get('mode') == 'demo', str(meta.get('mode')))
 
             open_sched(page)
@@ -178,13 +178,15 @@ def main():
             # 고르지 않고 올리기 → 경고만, 막지 않음(저장은 고른 뒤)
             upload(page, COLLAB)
             page.wait_for_selector('#ibsConf, #ibsConfApply', timeout=15000)
-            rec('등록', '파일 후 확인창', bool(page.query_selector('#ibsConfApply')) and '골라' in page.inner_text('body'), page.inner_text('#ibsConf').replace('\n',' / ')[:180])
-            page.click('#ibsConfApply')
-            page.wait_for_timeout(600)
+            # v168: 파일(콜라보 일정)을 보고 구분을 자동으로 고르고, 확인창에서 바꿀 수 있다.
+            conf_txt = page.inner_text('#ibsConf').replace('\n', ' / ')
+            auto_col = 'on' in (page.get_attribute('#ibsConf [data-ibs-goods="collab"]', 'class') or '')
+            rec('등록', '파일 후 확인창', bool(page.query_selector('#ibsConfApply')), conf_txt[:180])
+            rec('등록', '콜라보 파일을 보고 콜라보로 자동 선택', auto_col and '콜라보 상품으로 올릴까요' in conf_txt, conf_txt[:180])
             s0 = summary(page)
-            rec('등록', '구분 없이 적용하면 저장 안 함', s0['items'] == 0, json.dumps(s0['goods'], ensure_ascii=False), s0)
+            rec('등록', '확정 전에는 저장 안 함', s0['items'] == 0, json.dumps(s0['goods'], ensure_ascii=False), s0)
             still = bool(page.query_selector('#ibsConfApply'))
-            rec('등록', '고를 때까지 확인창 유지', still)
+            rec('등록', '확정 전 확인창 유지', still)
 
             pick_conf_goods(page, "collab")
             rec('등록', '확인창에 콜라보 선택됨', '콜라보 상품으로 올릴까요' in page.inner_text('body') or 'on' in (page.get_attribute('[data-ibs-goods="collab"]', 'class') or ''))
@@ -217,7 +219,7 @@ def main():
             page.wait_for_timeout(400)
             page.wait_for_selector('#ibsSheet', timeout=8000)
             sheet = page.inner_text('#ibsSheet')
-            rec('시트', '12/1 콜라보 2품목·154', '12월 1일' in sheet and '오늘 입고 없음' not in sheet and ('2품목' in sheet or '2' in sheet) and '콜라보' in sheet,
+            rec('시트', '12/1 콜라보 2품목·154', ('12월 01일' in sheet or '12월 1일' in sheet) and '오늘 입고 없음' not in sheet and ('2품목' in sheet or '2' in sheet) and '콜라보' in sheet,
                 sheet.replace('\n',' / ')[:240])
             shot(page, 'v148_dec1_sheet.png')
             close_sheet(page)
@@ -225,6 +227,7 @@ def main():
             # 상설 파일 추가 — 콜라보를 덮어쓰지 않음
             upload(page, REGULAR)
             page.wait_for_selector('#ibsConfApply', timeout=15000)
+            rec('구분', '상설 파일을 보고 상설로 자동 선택', 'on' in (page.get_attribute('#ibsConf [data-ibs-goods="regular"]', 'class') or ''), page.inner_text('#ibsConf').replace('\n', ' / ')[:160])
             pick_conf_goods(page, "regular")
             page.click('#ibsConfApply')
             page.wait_for_timeout(900)
@@ -327,7 +330,8 @@ def main():
             }""")
             page.wait_for_timeout(400)
             ibody = page.inner_text('body')
-            rec('입고예정', '콜라보 상품·상설 상품 카드', '콜라보 상품' in ibody and '상설 상품' in ibody, ibody.replace('\n',' / ')[:200])
+            # v168 승인 메뉴: 콜라보·상설 카드는 없애고 '입고 파일 올리기' 하나에서 자동 구분
+            rec('입고예정', '입고 파일 올리기 하나·콜라보·상설 자동 구분 안내', bool(page.query_selector('#ibUnifiedGo')) and '콜라보 · 상설 상품' in ibody and not page.query_selector('.modepair') and not page.query_selector('[data-stockup]'), ibody.replace('\n',' / ')[:200])
             rec('입고예정', '목록 배지', '콜라보' in ibody)
             shot(page, 'v148_inbound_cards.png')
 
