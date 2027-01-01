@@ -76,7 +76,17 @@ const kst = iso => { if (!iso) return ''; if (/^\d{4}-\d{2}-\d{2}(T00:00)?$/.tes
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const foldText = s => String(s ?? '').normalize('NFKC').replace(/\u3000/g, ' ');
-const norm = s => foldText(s).toLowerCase().replace(/^에바30주년팝업_/, '').replace(/aot[\s_\-]*26[\s_\-]*/g, '').replace(/[\s\[\]()（）!_\-.,~·&]/g, '');
+const normMemo = new Map();
+const norm = s => {
+  if (typeof s !== 'string') return normCalc(s);
+  let v = normMemo.get(s);
+  if (v === undefined) {
+    if (normMemo.size >= 12000) normMemo.clear();
+    v = normCalc(s); normMemo.set(s, v);
+  }
+  return v;
+};
+const normCalc = s => foldText(s).toLowerCase().replace(/^에바30주년팝업_/, '').replace(/aot[\s_\-]*26[\s_\-]*/g, '').replace(/[\s\[\]()（）!_\-.,~·&]/g, '');
 const storeName = id => (STORES.find(s => s.id === id) || IP_ONLY_STORES.find(s => s.id === id) || {}).name || id;
 const storeColor = id => `var(--s-${id})`;
 const SHORT = { suwon: '수원', boxcafe: 'BOX CAFE', museum: 'MUSEUM 홍대', omake: 'CAFE 오마케', limission: '리밋션 홍대', gukdae: '국대출판물류', hongdae2: '신규 홍대 SMG STORE' };   // 오마케는 온라인쇼핑몰과 헷갈리지 않게 항상 'CAFE 오마케' (대표 지시 11/2)
@@ -129,7 +139,7 @@ try { const n = JSON.parse(localStorage.getItem('smg-nav') || 'null'); if (n && 
 /* ───────── 데이터 계층 ───────── */
 const DemoBackend = {
   async load() {
-    const r = await fetch('demo-data.json'); const d = await r.json();
+    const pre = DemoBackend.prefetch; DemoBackend.prefetch = null; const r = await (pre || fetch('demo-data.json')); const d = await r.json();
     S.asof = d.asof;
     S.products = d.products;
     S.stock = { suwon: d.stock.suwon, boxcafe: {}, museum: {}, omake: {}, limission: {}, gukdae: {} };
@@ -596,16 +606,22 @@ function goBack() {
 addEventListener('popstate', () => { if (navStack.length) goBack(); });
 
 // v166: 금액·수량·날짜 숫자가 줄 끝에서 중간 끊김 없이 보이게. 숫자 덩어리를 한 덩어리(nowrap)로 묶고, 칸보다 길면 글자를 줄인다.
+const DIGIT_RE = /\d/;
 const NUM_RE = /\d[\d,]*(?:\.\d+)?(?:[:.\-\/]\d+)*/g;
 function keepNumbers() {
   const root = document.getElementById('app'); if (!root) return;
+  const acceptedParents = new Map();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode(n) {
-    const p = n.parentElement; if (!p || !/\d/.test(n.nodeValue)) return NodeFilter.FILTER_REJECT;
-    if (p.closest('script,style,textarea,option,svg,.nwk,.kclock,.fsz')) return NodeFilter.FILTER_REJECT;
-    if (p.isContentEditable) return NodeFilter.FILTER_REJECT;
-    return NodeFilter.FILTER_ACCEPT; } });
+    const p = n.parentElement; if (!p || !DIGIT_RE.test(n.nodeValue)) return NodeFilter.FILTER_REJECT;
+    let ok = acceptedParents.get(p);
+    if (ok === undefined) {
+      ok = !p.closest('script,style,textarea,option,svg,.nwk,.kclock,.fsz') && !p.isContentEditable;
+      acceptedParents.set(p, ok);
+    }
+    return ok ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT; } });
   const nodes = []; let n; while ((n = walker.nextNode())) nodes.push(n);
   const layoutCache = new Map();
+  const pendingNums = [];
   for (const node of nodes) {
     const t = node.nodeValue; NUM_RE.lastIndex = 0; let m; const frag = document.createDocumentFragment(); let last = 0; let hit = false;
     while ((m = NUM_RE.exec(t))) {
@@ -621,18 +637,21 @@ function keepNumbers() {
     }
     if (!hit) continue;
     frag.appendChild(document.createTextNode(t.slice(last)));
+    pendingNums.push({ node, frag, meaningful: [...frag.childNodes].some(x => x.nodeType === Node.TEXT_NODE && x.nodeValue.trim()) });
+  }
+  for (const x of pendingNums) if (x.meaningful) {
+    const parent = x.node.parentElement;
+    if (parent && !layoutCache.has(parent)) layoutCache.set(parent, getComputedStyle(parent).display);
+  }
+  for (const { node, frag, meaningful } of pendingNums) {
     // 하나의 문구는 가로 배치 칸에서도 하나의 요소로 유지해 숫자와 단위 사이에 간격이 생기지 않게 함
-    const meaningful = [...frag.childNodes].some(x => x.nodeType === Node.TEXT_NODE && x.nodeValue.trim());
-    if (meaningful) {
-      const parent = node.parentElement;
-      if (!layoutCache.has(parent)) layoutCache.set(parent, getComputedStyle(parent).display);
-      if (/(^|-)(flex|grid)$/.test(layoutCache.get(parent))) {
-        const group = document.createElement('span');
-        group.className = 'nwgroup';
-        group.appendChild(frag);
-        node.parentNode.replaceChild(group, node);
-        continue;
-      }
+    const parent = node.parentElement;
+    if (meaningful && parent && /(^|-)(flex|grid)$/.test(layoutCache.get(parent))) {
+      const group = document.createElement('span');
+      group.className = 'nwgroup';
+      group.appendChild(frag);
+      node.parentNode.replaceChild(group, node);
+      continue;
     }
     node.parentNode.replaceChild(frag, node);
   }
@@ -781,6 +800,7 @@ function fitMonthControls(){
 addEventListener('resize',()=>requestAnimationFrame(()=>{fitCollabSelect();fitMonthControls();}));
 if(document.fonts)document.fonts.ready.then(()=>{fitCollabSelect();fitMonthControls();});
 
+let deferInitialHome = false;
 function render() {
   if (inChange && ptrDown) { renderPending = true; return; }
   renderPending = false;
@@ -841,7 +861,7 @@ function render() {
   keepNumbers();
   fitTimelineLabels();
   stackWideTables();
-  keepNumbers();
+  if (document.querySelector('.tlcaps')) keepNumbers();
   bind(); pinTabbar(); fitPopZoom(); fitTabLabels(); fitTabbarBox(); fitNotice(); markDropZones(); placeClock(); if (typeof ibsAfterRender === 'function') ibsAfterRender();
   document.querySelectorAll('[data-popin]').forEach(el => {
     el.focus();
@@ -851,7 +871,7 @@ function render() {
     el.addEventListener('blur', () => commitPopIn(el));
   });
   // 왼쪽 메뉴 아래가 시계에 가려지지 않게: 시계 높이만큼 아래 여백 (글자 크기 목록은 위로 펼침)
-  const kc = document.querySelector('.kclock'); if (kc && kc.offsetHeight) document.documentElement.style.setProperty('--kch', kc.offsetHeight + 'px');
+  const kc = document.querySelector('.kclock'); if (kc && kc.offsetHeight) setRootCss('--kch', kc.offsetHeight + 'px');
   fitSide();
   if (S.ui.tzOpen) { const bx = document.querySelector('.side .tzbox'); if (bx && bx.offsetParent) bx.scrollIntoView({ block: 'nearest' }); }
   fitCollabSelect();
@@ -1683,6 +1703,7 @@ async function revertUpBatch(id, onlyKeys) {
   finally { sgUndoBusy.delete(id); }
 }
 async function revertUpBatchRaw(id, onlyKeys) {
+  if ((S.upBatches || []).some(b => b.id === id && b.kind === 'pos')) S.ui.posSaved = null;
   loadUpBatches();
   const b = (S.upBatches || []).find(x => x.id === id);
   if (!b || b.status === 'reverted') return;
@@ -1690,6 +1711,8 @@ async function revertUpBatchRaw(id, onlyKeys) {
   for (const e of effects.slice().reverse()) await applyUpEffectReverse(e);
   if (!(b.effects || []).some(e => !e.reverted)) {
     b.status = 'reverted';
+    const lost = lossLoad().filter(x => x.batch === b.id && x.status !== 'reverted');
+    if (lost.length) { lost.forEach(x => { x.status = 'reverted'; }); lossSave(); }
     if (S.ui.cntUndo && S.ui.cntUndo.batch === b.id) { S.ui.cntUndo = null; try { localStorage.removeItem('smg-count-undo'); } catch (e) {} }
     let hs = [];
     try { hs = JSON.parse(localStorage.getItem(sgKey()) || '[]'); } catch (e) { hs = []; }
@@ -3000,7 +3023,7 @@ function homeView() {
   const st = S.stores;
   const al = alerts(st);
   const tot = st.map(storeStats).reduce((a, b) => ({ qty: a.qty + b.qty, kinds: a.kinds + b.kinds, out: a.out + b.out, neg: a.neg + b.neg }), { qty: 0, kinds: 0, out: 0, neg: 0 });
-  const recent = byRecent(S.moves.filter(m => st.includes(m.store))).slice(0, 8);
+  const recent = latestMoves(S.moves.filter(m => st.includes(m.store)), 8);
   const multi = st.length > 1;
   let salesBlock = '';
   if (can('sales') && !stockFloor() && saleSt(st).length) {
@@ -3017,7 +3040,7 @@ function homeView() {
       salesBlock = `<button class="tile tbtn" data-nav="sales"><span class="lb">${date2(+last.slice(5, 7))}월 총매출 <span class="go">매출 ›</span></span><span class="v big${String(fmt(posM + macM)).length > 9 ? ' long' : ''}">${fmt(posM + macM)}<small>원</small></span><span class="d muted">토스포스 ${md(last)}까지 ${man(posM)} + 기계 ${machLast ? md(machLast) + '까지 ' : ''}${man(macM)}</span></button>` + `<button class="tile tbtn" data-hday="${last}"><span class="lb">매출 · ${md(last)} <span class="go">상세 ›</span></span><span class="v big${String(fmt(s)).length>9?' long':''}">${fmt(s)}<small>원</small></span><span class="d ${ch == null ? 'muted' : ch >= 0 ? '' : ''}">${ch == null ? '지난 주 같은 요일 자료 없음' : `${chg(ch)} 지난 주 같은 요일 대비`} · ${fmt(p)}건</span></button>`;
     } }
   }
-  const bizBlock = can('sales') && !stockFloor() ? bizCards() + decisionHome() : '';
+  const bizBlock = can('sales') && !stockFloor() ? (deferInitialHome ? '<div class="card dec" id="homeDeferred"><h2>대표 요약 · 오늘의 판단</h2><p class="src">요약과 분석을 불러오는 중입니다…</p></div>' : bizCards() + decisionHome()) : '';
   return `${bizBlock}${head(multi ? `${st.length}개 매장 요약` : storeName(st[0]), `${freshLine(st) || '아직 반영된 자료가 없습니다'}${limited() ? ' · 재고 수량만 볼 수 있는 계정입니다' : ''}`, installBtn('sm'))}
   ${freshTable(st)}
   <div class="note" style="font-size:12.5px">ℹ︎ 실시간 자료가 아닙니다. 판매는 <b>토스포스 매출 파일</b>을 올려야, 입고·이동은 <b>등록</b>해야 재고에 반영됩니다. 위 시각을 확인해 주세요.</div>
@@ -3365,7 +3388,7 @@ function flowNotes(rows, from) {
   return N;
 }
 async function exportFlow(o) {
-  try { if (!window.XLSX || !XLSX.__styled) { await loadScript('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js'); XLSX.__styled = true; } } catch (e) { /* 꾸밈 없는 엑셀로라도 받기 */ }
+  try { if (!window.XLSX || !XLSX.__styled) { await loadScript('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js'); XLSX.__styled = true; } } catch (e) { await needX(); /* 꾸밈 없는 엑셀로라도 받기 */ }
   const { rows, from, to } = flowRows(o), M = flowMeta(o, rows, from, to), oneIp = o.ips.length === 1;
   const H = M.heads, nc = H.length, off = oneIp ? 0 : 1;   // IP 칸이 있으면 한 칸씩 밀림
   const col = i => XLSX.utils.encode_col(i);
@@ -3514,6 +3537,20 @@ function productDrawer(pid) {
   ${limited() ? '' : `<div class="card"><h2>입출고 기록 <span class="r">최근 30건</span></h2>${movesTable(mv, false, true)}</div>`}`;
 }
 // 최근 것부터: 날짜 → 같은 날이면 입력한 시각 순
+function latestMoves(L, n) {
+  const coll = new Intl.Collator();
+  const cmp = (a, b) => coll.compare(b[0].date || '', a[0].date || '') || coll.compare(b[0].at || '', a[0].at || '') || b[1] - a[1];
+  const top = [];
+  for (let i = 0; i < L.length; i++) {
+    const x = [L[i], i];
+    if (top.length === n && cmp(x, top[n - 1]) >= 0) continue;
+    let j = top.length;
+    while (j > 0 && cmp(x, top[j - 1]) < 0) j--;
+    top.splice(j, 0, x);
+    if (top.length > n) top.pop();
+  }
+  return top.map(x => x[0]);
+}
 function byRecent(L) { return L.map((m, i) => [m, i]).sort((a, b) => (b[0].date || '').localeCompare(a[0].date || '') || (b[0].at || '').localeCompare(a[0].at || '') || b[1] - a[1]).map(x => x[0]); }
 function movesTable(list, withName = true, compact = false) {
   if (!list.length) return '<div class="empty">기록이 없습니다</div>';
@@ -5852,6 +5889,8 @@ async function countUndo(delNew) {
   if (moves.length) { stampList(moves); await DB.saveMoves(stampMoves(moves, '실사 되돌림')); for (const m of moves) { S.moves.push(m); applyStock(m); } }
   if (delNew) for (const id of u.created || []) { if (!S.P[id]) continue; S.products = S.products.filter(p => p.id !== id); if (S.stock[st]) delete S.stock[st][id]; if (DB.deleteProduct) await DB.deleteProduct(id); }
   if (delNew) indexProducts();
+  const undoneLoss = lossLoad().filter(x => (u.batch && x.batch === u.batch) || (u.lossId && x.id === u.lossId));
+  if (undoneLoss.length) { undoneLoss.forEach(x => { x.status = 'reverted'; }); lossSave(); }
   S.ui.cntUndo = null; try { localStorage.removeItem('smg-count-undo'); } catch (e) { }
   toast(delNew ? '수량을 되돌리고 새 상품을 지웠습니다' : '직전 실사 수량을 되돌렸습니다');
   render();
@@ -6518,6 +6557,7 @@ function salesView() {
     : bs.trimmed ? `<div class="note basis-note" id="salesBasisNote">오늘은 아직 마감 전이라, 비교 기간도 <b>${basisDay(b)}까지</b>로 맞췄습니다.</div>`
     : bs.todayHas && selB >= bs.today && selA <= bs.today ? `<div class="note basis-note" id="salesBasisNote">오늘 (${basisDay(bs.today)}) 자료는 <b>집계 중</b>입니다. 마감 뒤 파일을 다시 올리면 채워집니다.</div>` : '';
   return `${head('매출', `토스포스 매출리포트 기준 · ${S.stores.length > 1 ? '매장마다 마감일이 다릅니다 (아래 표)' : `${last ? (last >= today() ? `<b>${fd(last)} 오늘 (집계 중)</b>` : `<b>${fd(last)} 마감</b>까지`) : '아직 자료 없음'}${su.up ? ` · 마지막 올림 ${kst(su.up.at)} ${esc(whoText(su.up.by, su.up.co))}` : ''}`}`, `${canSettle() ? '<button class="btn" data-nav="mclose">월말 마감 보고서</button>' : ''}<button class="btn" id="posBtn">토스포스 파일 올리기</button><button class="btn" id="machBtn">자판기·기계 매출 올리기</button>`)}${freshTable(S.stores)}
+  ${S.ui.posSaved ? '<div class="ibnotice pos-saved" id="posSaved" role="status"><b>' + esc(S.ui.posSaved) + '</b></div>' : ''}
   ${tossStatusCard(stores)}
   ${upBatchCard(['토스포스 파일 올리기'])}
   ${grandTotal(sum, a, b, pa, pb, cur.s, pre.s, cr.label, bs.shifted ? `${basisDay(bs.basis)} 기준` : bs.todayHas && b >= bs.today ? '오늘 (집계 중)' : '')}
@@ -7325,7 +7365,10 @@ async function savePosRaw() {
     }
     if (pv.createdEffects) effects.push(...pv.createdEffects);
     recordUpBatch({ menu: '토스포스 파일 올리기', kind: 'pos', file: pv.file || '', rows: pv.days.reduce((a, d) => a + ((d.L || []).length), 0), days: pv.days.length, qty: pv.days.reduce((a, d) => a + (d.q || 0), 0), effects });
-    S.ui.posPreview = null; S.ui.drawer = null; toast(`매출 ${pv.days.length}일치를 저장했습니다`);
+    const moved = new Set(effects.filter(e => e.type === 'move').map(e => e.moveId));
+    const deductedQty = (S.moves || []).reduce((a, m) => a + (m && moved.has(m.id) ? Math.abs(Number(m.qty || 0)) : 0), 0);
+    S.ui.posSaved = '토스포스 매출 ' + pv.days.length + '일치를 저장했습니다 · ' + (deductedQty ? '재고에서 ' + fmt(deductedQty) + '개를 뺐습니다.' : '재고에서 다시 빼지 않았습니다.');
+    S.ui.posPreview = null; S.ui.drawer = null; S.ui.toast = null; render();
   } catch (err) {
     pv.saving = false;
     toast('매출을 모두 저장하지 못했습니다. 다시 저장하면 아직 차감하지 않은 날짜만 재고에서 뺍니다.');
@@ -7384,7 +7427,12 @@ function pickFile(accept, cb, multi) {
   inp.addEventListener('change', () => { const fs = [...(inp.files || [])]; if (fs.length) multi ? cb(fs) : cb(fs[0]); });
   document.body.appendChild(inp); inp.click();
 }
-const needX = () => window.XLSX ? Promise.resolve() : loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');   // 엑셀 도구는 뒤에서 따로 받음
+let xlsxLoading = null;
+const needX = () => {
+  if (window.XLSX) return Promise.resolve();
+  if (!xlsxLoading) xlsxLoading = loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js').finally(() => { xlsxLoading = null; });
+  return xlsxLoading;
+};
 function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('라이브러리를 불러오지 못했습니다')); document.head.appendChild(s); }); }
 
 /* ───────── 정산 계산: 매출 파일을 올리면 바로 다시 계산 ───────── */
@@ -8925,7 +8973,7 @@ function bind() {
     if (d.sdf) { S.ui.sdoc.f = d.sdf; render(); return; }
     if (d.sdform) { S.ui.sdoc.form = d.sdform; render(); return; }
     if (d.sdfrom) { S.ui.sdoc.from = d.sdfrom; render(); return; }
-    if (t.id === 'sdXls') { if (S.ui.sdoc.form === 'simple') exportStock(S.ui.sdoc); else await exportFlow(S.ui.sdoc); return; }
+    if (t.id === 'sdXls') { if (S.ui.sdoc.form === 'simple') { await needX(); exportStock(S.ui.sdoc); } else await exportFlow(S.ui.sdoc); return; }
     if (t.id === 'sdPrint') { if (S.ui.sdoc.form === 'simple') printStock(S.ui.sdoc); else printFlow(S.ui.sdoc); return; }
     if (t.id === 'noticeBtn') { S.ui.drawer = noticeDrawer; render(); return; }
     if (t.id === 'ntSave' && isOwner()) { const v = (document.getElementById('ntText') || {}).value || ''; S.ui.drawer = null; await saveNotice(v); toast(v.trim() ? '공지를 올렸습니다' : '공지를 내렸습니다'); return; }
@@ -8984,7 +9032,7 @@ function bind() {
     if (t.dataset.bcok) { confirmBarcode(t.dataset.bcok); return; }
     if (t.dataset.bcundo) { undoBarcode(t.dataset.bcundo); return; }
     if (t.id === 'cntScanClear') { S.ui.scanLog = []; S.ui.cntPrev = null; render(); return; }
-    if (t.id === 'cntExcelRecv') { countTemplate(); return; }
+    if (t.id === 'cntExcelRecv') { await needX(); countTemplate(); return; }
     if (d.quick) {
       S.ui.drawer = null;
       if (d.quick === 'count') { S.view = 'count'; S.ui.countQ = (S.P[d.qp] || {}).barcode || (S.P[d.qp] || {}).name || ''; }
@@ -9086,7 +9134,7 @@ function bind() {
       confirmDrawer('실사 결과를 재고에 반영', `<p style="margin:0 0 8px">${esc(storeName(st))} · ${fd(today())} — 장부 수량을 세어 본 수량으로 바꿉니다. 반영한 뒤에는 '재고 조정' 기록으로 남습니다.</p>
         <div class="kv"><dt>바뀌는 상품</dt><dd class="num"><b>${df.length}종</b></dd><dt>늘어남</dt><dd class="num" style="color:var(--ok);font-weight:700">+${fmt(plus)}개</dd><dt>줄어듦</dt><dd class="num qty-neg">−${fmt(minus)}개</dd>${amt ? `<dt>금액 차이</dt><dd class="num"><b>${amt > 0 ? '+' : ''}${won(amt)}</b></dd>` : ''}</div>
         <div class="tw" style="margin-top:10px"><table><thead><tr><th>상품명</th><th class="n">장부</th><th class="n">실사</th><th class="n">차이</th></tr></thead><tbody>${df.slice(0, 15).map(x => `<tr><td class="nm">${esc(S.P[x.pid].name)}</td><td class="n">${fmt(x.b)}</td><td class="n">${fmt(x.v)}</td><td class="n" style="font-weight:700;color:${x.v < x.b ? 'var(--bad)' : 'var(--ok)'}">${x.v > x.b ? '+' : ''}${fmt(x.v - x.b)}</td></tr>`).join('')}</tbody></table></div>${df.length > 15 ? `<p class="muted" style="font-size:12.5px;margin:6px 0 0">차이 큰 순 15종만 보여 줍니다 (전체 ${df.length}종 반영)</p>` : ''}`, `${df.length}종 반영`, async () => { await saveCount(); S.ui.cntMsg = null; }); return; }
-    if (t.id === 'cntTpl') { countTemplate(); return; }
+    if (t.id === 'cntTpl') { await needX(); countTemplate(); return; }
     if (t.id === 'cntFile') { pickFile('.xlsx,.xls,.csv', f => countReadFile(f)); return; }
     if (t.id === 'cntPasteGo') { countFromPaste((document.getElementById('cntPaste') || {}).value || ''); return; }
     if (t.id === 'cntPrevClear') { S.ui.cntPrev = null; render(); return; }
@@ -9120,7 +9168,7 @@ function bind() {
     if (t.id === 'machBtn') { S.ui.machPv = null; S.ui.drawer = machDrawer; render(); return; }
     if (t.id === 'machFileBtn') { const st = ($('#machStore') || {}).value || S.stores[0]; pickFile('.pdf,.xlsx,.xls,.csv', fs => { S.ui.machStore = st; readMachFiles(fs, st).catch(e => { S.ui.machPv = { store: st, mach: [], errs: [e.message || String(e)], files: [] }; render(); }); }, true); return; }
     if (t.id === 'machSave') { document.querySelectorAll('[data-mname]').forEach(x => { S.ui.machPv.mach[+x.dataset.mname].name = x.value; }); await saveMach(); return; }
-    if (t.id === 'posBtn' || t.id === 'tossPosBtn') { S.ui.posPreview = null; S.ui.drawer = posDrawer; render(); return; }
+    if (t.id === 'posBtn' || t.id === 'tossPosBtn') { S.ui.posSaved = null; S.ui.posPreview = null; S.ui.drawer = posDrawer; render(); return; }
     if (d.tossst) { S.ui.tossSt = d.tossst; render(); const el = document.getElementById('tossStatus'); if (el) el.scrollIntoView({ block: 'nearest' }); return; }
     if (d.tossnav) { const cur = S.ui.tossYm || today().slice(0, 7); const next = addMonths(cur + '-01', +d.tossnav).slice(0, 7); const a = tossWindowStart().slice(0, 7), z = today().slice(0, 7); if (next >= a && next <= z) S.ui.tossYm = next; render(); return; }
     if (t.id === 'posSave') { await savePos(); return; }
@@ -9294,6 +9342,10 @@ function resetZoom() {
   setTimeout(() => m.setAttribute('content', orig), 400);   // 다시 손가락 확대 가능하게
 }
 // 손가락으로 확대해도 아래 메뉴는 화면 아래에 같은 크기로 붙어 있게
+function setRootCss(k, v) {
+  const s = document.documentElement.style;
+  if (s.getPropertyValue(k) !== v) s.setProperty(k, v);
+}
 function placeClock() {
   const clock = document.querySelector('.kclock') || window.__smgClock;
   const dock = document.querySelector('.phonedock');
@@ -9302,15 +9354,14 @@ function placeClock() {
   const phone = !!(dock && bar && matchMedia('(max-width: 900px)').matches && getComputedStyle(bar).display !== 'none');
   if (phone) {
     if (clock.parentElement !== dock) dock.insertBefore(clock, bar);
-    document.documentElement.style.setProperty('--tabh', bar.offsetHeight + 'px');
-    document.documentElement.style.setProperty('--kch', clock.offsetHeight + 'px');
-    document.documentElement.style.setProperty('--dockh', dock.offsetHeight + 'px');
+    const tabH = bar.offsetHeight + 'px', clockH = clock.offsetHeight + 'px', dockH = dock.offsetHeight + 'px';
+    setRootCss('--tabh', tabH); setRootCss('--kch', clockH); setRootCss('--dockh', dockH);
   } else if (clock.parentElement !== document.body) document.body.appendChild(clock);
   if (typeof window.__syncCreatorCredit === 'function') window.__syncCreatorCredit();
 }
 function pinTabbar() {
   const vv = window.visualViewport, bar = document.querySelector('.tabbar');
-  if (bar && bar.offsetHeight) document.documentElement.style.setProperty('--tabh', bar.offsetHeight + 'px');
+  if (bar && bar.offsetHeight) setRootCss('--tabh', bar.offsetHeight + 'px');
   placeClock();
   fitPopZoom();
   if (!vv || !bar) return;
@@ -9648,13 +9699,26 @@ async function popReloadSheet() {
 }
 async function start() {
   try {
-    try { S.popSeed = (await (await fetch('data/popup-products.json')).json()).popups || []; } catch (e) { S.popSeed = []; }
+    const early = window.__startData || {}; window.__startData = null;
+    if ((!FB || wantDemo()) && DB === DemoBackend) { DemoBackend.prefetch = early.demo || fetch('demo-data.json'); DemoBackend.prefetch.catch(() => {}); }
+    try { S.popSeed = (await (await (early.pop || fetch('data/popup-products.json'))).json()).popups || []; } catch (e) { S.popSeed = []; }
     try { S.popLive = JSON.parse(localStorage.getItem('smg-popup-live-v137') || '[]'); } catch (e) { S.popLive = []; }
     loadUpBatches();
     if (FB && !wantDemo()) { S.mode = 'live'; DB = FB.backend; await FB.start(); }
     else { await DB.load(); if (wantDemo() || S.mode === 'demo') restoreDemoState(); indexProducts(); setUser(S.users[0]); }
+    deferInitialHome = S.view === 'home' && !stockFloor();
     S.ready = true; render();
-    setTimeout(() => needX().catch(() => { }), 4000);   // 첫 화면이 뜬 뒤에 엑셀 도구 미리 받아두기
+    if (deferInitialHome) {
+      deferInitialHome = false;
+      requestAnimationFrame(() => setTimeout(() => {
+        const slot = document.getElementById('homeDeferred');
+        if (slot && S.view === 'home' && S.user && !S.ui.locked && can('sales') && !stockFloor()) {
+          slot.insertAdjacentHTML('afterend', bizCards() + decisionHome());
+          slot.remove();
+          keepNumbers();
+        }
+      }, 0));
+    }
   } catch (err) {
     $('#app').innerHTML = `<div class="login"><div class="note bad" style="margin:20px">🔺 앱을 여는 중 문제가 생겼습니다: ${esc(err.message || err)}</div></div>`;
   }
@@ -9822,6 +9886,8 @@ function sgDialog(opt) {
         if (b.disabled) return;
         const c = root.querySelector('#sgDupOk');
         if (dup.length && !(c && c.checked)) return;
+        const fc = root.querySelector('#sgFinalCount');
+        if (fc) opt.finalCount = fc.checked;
         close(true);
       }
     });
@@ -9875,6 +9941,7 @@ async function sgRun(key, specFn, runFn) {
       const ok = await sgDialog(spec);
       if (ok && ok.column != null && spec.onColumn) { await spec.onColumn(ok.column); continue; }
       if (!ok) { if (spec.onCancel) spec.onCancel(); return false; }
+      if (key === 'count' && S.ui.cntPrev) S.ui.cntPrev.finalCount = !!spec.finalCount;
       const current = specFn();
       const fingerprint = s => s ? JSON.stringify([s.rows, s.effect, s.block || '', s.items && s.items.map(x => [x.pid, x.qty])]) : '';
       if (fingerprint(current) !== fingerprint(spec) || (!spec.dup.length && sgFindDuplicates({ ...current }).length)) {
@@ -10212,7 +10279,11 @@ async function countRegister() {
     if (fresh) warns.push('전산에 없던 상품 ' + fresh + '종은 새 상품으로 등록합니다.');
     const blocked = p.store && p.store !== S.stores[0] ? '미리보기를 만든 뒤 매장이 바뀌었습니다. 현재 매장에서 파일을 다시 올려 주세요.' :
       !items.some(r => (sgNum(r.qty) || 0) > 0) ? kind + ' 수량이 모두 0이거나 비어 있어 재고를 바꾸지 않았습니다. 수량 열을 확인하거나 수량을 적어 주세요.' : '';
+    const csc = scopeInfo();
+    const finalChoice = csc.kind === 'collab' && csc.doc;
+    const autoFinal = finalChoice && csc.doc.end && today() >= csc.doc.end;
     return {
+      extra: finalChoice ? '<label class="sg-check"><input type="checkbox" id="sgFinalCount"' + (autoFinal ? ' checked' : '') + '><span>팝업 종료 실사로 확정<small style="display:block;font-weight:400">체크하면 ' + esc(csc.name) + '의 누적 로스를 최종 로스로 표시합니다. 평소 실사는 체크하지 않아도 됩니다.</small></span></label>' : '',
       title: kind + ' 등록 확인', src: p.src || '', op: isOnhand() ? 'onhand' : 'count', scope: st,
       effectKind: 'set', effect: storeName(st) + ' 재고를 이 수량으로 바꿉니다',
       desc: '현재 재고에 더하는 것이 아니라, 아래 상품의 재고를 입력한 수량으로 덮어씁니다.',
@@ -11258,6 +11329,8 @@ function recordLoss(st, before) {
     unlinked: unmatchedPosSales(st)
   };
   rec.unlinked = { n: rec.unlinked.n, q: rec.unlinked.q };
+  rec.final = sc.kind === 'collab' && !!(S.ui.cntPrev && S.ui.cntPrev.finalCount);
+  rec.batch = S.ui.cntUndo && S.ui.cntUndo.batch || '';
   log.push(rec);
   lossSave();
   return rec;
@@ -11286,10 +11359,10 @@ function fillUnlinkedWarn() {
 function lossPanelHtml() {
   const sc = scopeInfo();
   const recs = lossRecords(sc);
-  const ended = sc.kind === 'collab' && sc.doc && sc.doc.end && sc.doc.end < today();
+  const ended = sc.kind === 'collab' && recs.some(r => r.final);
   const sumLoss = recs.reduce((a, r) => a + r.lossQty, 0), sumAmt = recs.reduce((a, r) => a + r.lossAmt, 0), sumEx = recs.reduce((a, r) => a + r.excessQty, 0);
   const hasCost = recs.some(r => r.costAmt != null);
-  let html = '<div class="card loss-card" id="lossPanel"><h2>로스 기록 · ' + esc(sc.name) + '</h2><p class="menu-help">장부 재고(입고 실수량 − 토스포스 판매 ± 이동)와 실사 수량을 비교합니다. 직전 실사 이후부터 이번 실사까지를 한 구간으로 봅니다.</p>';
+  let html = '<div class="card loss-card" id="lossPanel"><h2>' + (sc.kind === 'collab' ? (ended ? '최종 로스' : '로스 요약(중간)') : '로스 기록') + ' · ' + esc(sc.name) + '</h2><p class="menu-help">장부 재고(입고 실수량 − 토스포스 판매 ± 이동)와 실사 수량을 비교합니다. 직전 실사 이후부터 이번 실사까지를 한 구간으로 봅니다.</p>';
   html += '<div id="posUnlinkedSlot"></div>';
   setTimeout(fillUnlinkedWarn, 0);
   if (!recs.length) html += '<p class="src">아직 실사 기록이 없습니다. 실사를 확정하면 구간 로스가 여기에 쌓입니다.</p>';
@@ -11305,7 +11378,7 @@ function lossPanelHtml() {
     const byPid = new Map();
     for (const r of recs) for (const x of r.rows) { const c = byPid.get(x.pid) || { name: x.name, loss: 0, amt: 0, gift: x.gift }; c.loss += x.loss; c.amt += x.lossAmt; byPid.set(x.pid, c); }
     const top = [...byPid.values()].filter(x => x.loss > 0).sort((a, b) => b.loss - a.loss).slice(0, 10);
-    html += '<h3 class="ibsum-h">' + (ended ? '최종 로스' : '로스 요약') + '</h3><div class="ibsum-grid uni-stats"><div><span>구간 수</span><b>' + fmt(recs.length) + '회</b></div><div><span>누적 로스</span><b>' + fmt(sumLoss) + '개</b></div><div><span>로스 금액(판매가)</span><b>' + fmt(sumAmt) + '원</b></div>' + (hasCost ? '<div><span>로스 금액(원가)</span><b>' + fmt(recs.reduce((a, r) => a + Number(r.costAmt || 0), 0)) + '원</b></div>' : '') + '<div><span>과잉</span><b>' + fmt(sumEx) + '개</b></div></div>';
+    html += '<h3 class="ibsum-h">' + (sc.kind === 'collab' ? '누적 로스 요약' : '로스 요약') + '</h3><div class="ibsum-grid uni-stats"><div><span>구간 수</span><b>' + fmt(recs.length) + '회</b></div><div><span>누적 로스</span><b>' + fmt(sumLoss) + '개</b></div><div><span>로스 금액(판매가)</span><b>' + fmt(sumAmt) + '원</b></div>' + (hasCost ? '<div><span>로스 금액(원가)</span><b>' + fmt(recs.reduce((a, r) => a + Number(r.costAmt || 0), 0)) + '원</b></div>' : '') + '<div><span>과잉</span><b>' + fmt(sumEx) + '개</b></div></div>';
     html += top.length ? '<div class="tw"><table class="loss-table"><thead><tr><th>상품별 로스 상위</th><th class="n">로스</th><th class="n">금액</th></tr></thead><tbody>' + top.map(x => '<tr><td class="nm">' + esc(x.name) + (x.gift ? ' <span class="pill p-mute">특전 · 0원</span>' : '') + '</td><td class="n">' + fmt(x.loss) + '</td><td class="n">' + fmt(x.amt) + '원</td></tr>').join('') + '</tbody></table></div>' : '<p class="src">로스가 난 상품이 없습니다.</p>';
     html += '<button type="button" class="btn" data-lossxlsx>로스 기록 엑셀로 받기</button>';
   }

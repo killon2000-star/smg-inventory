@@ -83,17 +83,6 @@
 <div class="goods-tabs" role="tablist" aria-label="콜라보 팝업과 상설 구분"><button type="button" role="tab" class="btn gtab on" data-goodstab="collab">콜라보 팝업</button><button type="button" role="tab" class="btn gtab" data-goodstab="regular">상설</button></div>
 
   <p class="lead">수원 매장에 지금 있는 수량이에요. 합계는 창고와 매대를 더한 값이에요.</p>
-  <div class="stats" id="stats"></div>
-  <div class="toolbar"><div class="iprow" id="sIp"></div></div>
-  <div class="toolbar">
-    <div class="search">
-      <div class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="sQ" type="search" placeholder="상품 이름 검색" autocomplete="off" aria-label="상품 이름 검색"></div>
-      <button type="button" class="btn" id="sClear">검색 지우기</button>
-    </div>
-  </div>
-  <div class="count" id="sCount"></div>
-  <div class="listhead"><span></span><span>상품</span><span>창고</span><span>매대</span><span>합계</span><span></span></div>
-  <div class="rows" id="rows"></div>
   <div class="card" id="stockUpCard">
     <h3>실재고 맞추기</h3><p class="hint">올린 수량으로 지금 재고를 바꿔요(덮어쓰기). 확정 전에 지금 재고와 바뀐 뒤 재고를 보여 드려요.</p>
     <p class="hint">샘플 양식의 실재고는 창고와 매대를 더한 수량이에요. 칸이 비거나 순서가 달라도 막지 않고, 경고만 보여요.</p>
@@ -106,6 +95,17 @@
     </div>
     <div id="onResult"></div>
   </div>
+  <div class="stats" id="stats"></div>
+  <div class="toolbar"><div class="iprow" id="sIp"></div></div>
+  <div class="toolbar">
+    <div class="search">
+      <div class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="sQ" type="search" placeholder="상품 이름 검색" autocomplete="off" aria-label="상품 이름 검색"></div>
+      <button type="button" class="btn" id="sClear">검색 지우기</button>
+    </div>
+  </div>
+  <div class="count" id="sCount"></div>
+  <div class="listhead"><span></span><span>상품</span><span>창고</span><span>매대</span><span>합계</span><span></span></div>
+  <div class="rows" id="rows"></div>
   <div class="card">
     <h3>올린 기록</h3>
     <p class="hint">잘못 올렸으면 파일 전체를 취소하거나, 문제 줄만 지울 수 있어요.</p>
@@ -200,9 +200,9 @@
 </div>
 <input type="file" id="filePick" accept=".xlsx,.xls,.csv,text/csv" hidden>
 <div id="toast" class="toast" hidden role="status"></div>
-<script src="staff-xlsx.js?v=168-menu"></script>
+<script src="staff-xlsx.js?v=168-light"></script>
 <script src="barcode.js"></script>
-<script src="staff.js?v=168-menu"></script>
+<script src="staff.js?v=168-light"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
 <script>

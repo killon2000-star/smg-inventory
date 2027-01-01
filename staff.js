@@ -625,7 +625,7 @@
       return `<div class="row" data-open="${esc(p.id)}" role="button" tabindex="0">${ph(p)}<div class="nm"><b>${hl(p.name, q)}</b><div class="meta"><span class="badge b-gray">${esc(p.ip || '기타')}</span>${pend}${badges(p)}</div></div><div class="nums">${nbox('w', '창고', b.wh)}${nbox('s', '매대', b.shelf)}${nbox('t', '합계', b.total)}</div><button type="button" class="btn editbtn" data-edit="${esc(p.id)}">고치기</button></div>`;
     }).join('') : '<div class="empty">찾는 상품이 없어요. 글자를 줄이거나 검색 지우기를 눌러 보세요.</div>';
     const latest = uploads.filter(u => u.mode === 'onhand')[0];
-    $('#onResult').innerHTML = latest ? resultHtml(latest) : '';
+    $('#onResult').innerHTML = state.editLoss ? '<div class="okbox staff-loss"><b>' + esc(state.editLoss) + '</b></div>' : latest ? resultHtml(latest) : '';
     $('#stockHist').innerHTML = histHtml(uploads.filter(u => u.mode === 'onhand'));
   }
   function renderMove() {
@@ -731,7 +731,26 @@
     const box = u.status === 'undone' ? `<div class="warnbox">${esc(line)}</div>` : `<div class="okbox"><b>${u.status === 'undone' ? '취소했어요.' : '저장했어요.'}</b> ${esc(line.replace(/^저장했어요\.\s*/, ''))}</div>`;
     const extra = (u.readWarns || []).concat(problems.map(r => r.line + '번째 줄: ' + r.warn));
     const warn = extra.length ? `<div class="warnbox"><b>확인해 보세요 (${extra.length}건)</b> — 막지 않고 그대로 저장했어요.<br>${extra.map(t => '· ' + esc(t)).join('<br>')}</div>` : '';
-    return box + warn;
+    const counted = u.mode === 'onhand' && u.status !== 'undone' ? u.rows.filter(r => !r.skipped && !r.reverted && r.pid) : [];
+    const loss = counted.length ? '<div class="okbox staff-loss"><b>' + esc(staffLossText(counted)) + '</b></div>' : '';
+    return box + loss + warn;
+  }
+  function staffLossText(rows) {
+    const losses = new Map();
+    rows.forEach(r => losses.set(r.pid, (losses.get(r.pid) || 0) + Number(r.dWh || 0) + Number(r.dCab || 0)));
+    let kinds = 0, qty = 0, amount = 0, unknown = 0;
+    losses.forEach((d, pid) => {
+      if (d >= 0) return;
+      const p = byId[pid];
+      kinds++; qty -= d;
+      if (p && (p.gift || p.kind === '특전')) return;
+      if (p && p.price != null && p.price !== '') amount += -d * Number(p.price || 0);
+      else unknown++;
+    });
+    const me = state.me;
+    const money = !!me && !me.limited && (me.owner || (me.perms && me.perms.sales && !['매니저', '사원'].includes(me.position)));
+    if (!money) return '이번 실사 로스 ' + kinds.toLocaleString('ko-KR') + '종 ' + qty.toLocaleString('ko-KR') + '개';
+    return '이번 실사 로스 ' + kinds.toLocaleString('ko-KR') + '종 ' + Math.round(amount).toLocaleString('ko-KR') + '원' + (unknown ? ' · 판매가 없는 상품 ' + unknown + '종 제외' : '');
   }
   function histHtml(list) {
     if (!list.length) return '<div class="empty">아직 올린 파일이 없어요.</div>';
@@ -1057,9 +1076,13 @@
         addBins(m.pid, -dWh, -cab);
       });
       toast('실제 매장 재고에 저장하지 못했어요. 화면 수량은 방금 것으로 되돌렸어요.');
+      persist();
+      render();
+      return false;
     }
     persist();
     render();
+    return true;
   }
 
   let staffPreviewOpen = false;
@@ -1256,6 +1279,7 @@
       up.labels = chosen.labels || [];
       up.readWarns = chosen.readWarns || [];
       const applied = applyItems(up, chosen.items);
+      if (mode === 'onhand') state.editLoss = '';
       uploads.unshift(up);
       await finish(applied.moves, applied.saves, []);
       toast('저장했어요.');
@@ -1431,8 +1455,14 @@
     const saved = byId[pid];
     const mv = moveFromDelta(pid, dWh, dCab, '직접 수정', 'edit');
     closeSheet();
-    finish(mv ? [mv] : [], saved ? [saved] : [], []);
-    toast(notes.length ? notes.join(' · ') : '저장했어요');
+    const lossText = mv ? staffLossText([{ pid, dWh, dCab }]) : '';
+    state.editLoss = '';
+    Promise.resolve(finish(mv ? [mv] : [], saved ? [saved] : [], [])).then(ok => {
+      if (ok === false) { state.editLoss = ''; render(); return; }
+      state.editLoss = lossText;
+      render();
+      toast((notes.length ? notes.join(' · ') : '저장했어요') + (lossText ? ' · ' + lossText : ''));
+    });
   }
   async function removeProduct(pid) {
     const target = byId[pid];
@@ -1796,7 +1826,7 @@
             id, name: x.name || id, barcode: x.barcode || '', ip: x.ip || guessIp(x.name),
             img: x.img || '', opt: x.opt || '',
             options: Array.isArray(x.options) ? x.options.map(o => ({ name: (o && o.name) || '' })) : (x.opt ? [{ name: x.opt }] : []),
-            memo: x.memo || '', price: x.price == null ? null : x.price, kind: x.kind || '',
+            memo: x.memo || '', price: x.price == null ? null : x.price, kind: x.kind || '', gift: !!x.gift,
             barcodeMeta: x.barcodeMeta || null
           };
         });

@@ -2300,6 +2300,13 @@ body.sched-on #app #page .ph .pha > .chip{
 .loss-table th,.loss-table td{text-align:center;vertical-align:middle}
 .loss-table td.nm,.loss-table th:first-child{text-align:left}
 .link-cand{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.3rem 0}
+
+.loss-card .menu-help{word-break:keep-all;overflow-wrap:break-word}
+#posSaved.pos-saved{border-color:var(--ok);background:var(--surface,#fff);color:var(--ink);word-break:keep-all}
+#stockGuard label.sg-check:has(#sgFinalCount){display:flex;align-items:flex-start;gap:10px;padding:12px;margin:12px 0;border:1px solid var(--line,#cbd5d1);border-radius:10px;cursor:pointer;min-height:44px;box-sizing:border-box}
+#stockGuard #sgFinalCount{flex:0 0 auto;width:20px;height:20px;margin:2px 0 0;accent-color:var(--accent,#087f68)}
+#stockGuard label.sg-check:has(#sgFinalCount)>span{font-weight:700!important;color:var(--ink);word-break:keep-all}
+#stockGuard label.sg-check small{margin-top:4px;line-height:1.5}
 </style>
 </head><body><div id="app"><div class="login"><div class="brand"><img src="oninter_logo.png" alt="" width="72" height="72"><b>온인터내셔널</b><span>불러오는 중…</span></div></div></div>
 <div id="creator-credit" class="no-print" data-html2canvas-ignore="true">개발자 유명훈 본부장</div>
@@ -2449,8 +2456,9 @@ body.sched-on #app #page .ph .pha > .chip{
 <link rel="stylesheet" href="barcode.css?v=168">
 <script defer src="barcode.js?v=168"></script>
 <script defer src="firebase.js?v=168"></script>
-<script defer src="app.js?v=168-menu"></script>
-<script defer src="ibsched.js?v=168-menu"></script>
+<script>(function(){try{window.__startData={};window.__startData.pop=fetch('data/popup-products.json');window.__startData.pop.catch(function(){});if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&/(?:^|[?&])demo=1(?:&|$)/.test(location.search)){window.__startData.demo=fetch('demo-data.json');window.__startData.demo.catch(function(){});}}catch(e){}})();</script>
+<script defer src="app.js?v=168-light"></script>
+<script defer src="ibsched.js?v=168-light"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 
 </body></html>
